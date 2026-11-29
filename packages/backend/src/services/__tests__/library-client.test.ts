@@ -164,6 +164,21 @@ describe('LibraryClient', () => {
       await expect(client.getCharges()).rejects.toThrow('Not authenticated');
     });
 
+    it('rejects an incomplete current charge list when completeness is required', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { list: [], totalCount: 1 },
+        }),
+      });
+
+      await expect(
+        client.getCharges({ requireComplete: true }),
+      ).rejects.toThrow('Incomplete current charge list');
+      await expect(client.getCharges()).resolves.toEqual([]);
+    });
+
     it('should paginate when more than one page of charges', async () => {
       // first login response
       mockFetch.mockResolvedValueOnce({
@@ -278,7 +293,21 @@ describe('LibraryClient', () => {
       mockFetch.mockReset();
     });
 
-    it('fetches recent charge histories (max 20)', async () => {
+    it('rejects a missing history page before the reported total', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { list: [], totalCount: 41 },
+        }),
+      });
+
+      await expect(client.getChargeHistories(20)).rejects.toThrow(
+        'Incomplete charge history',
+      );
+    });
+
+    it('fetches a page of charge histories (max 20) with its total', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -323,13 +352,14 @@ describe('LibraryClient', () => {
         }),
       });
 
-      const histories = await client.getChargeHistories();
+      const { list, totalCount } = await client.getChargeHistories(20);
 
-      expect(histories).toHaveLength(2);
-      expect(histories[0].dischargeDate).toBe('2025-07-15');
+      expect(list).toHaveLength(2);
+      expect(totalCount).toBe(2);
+      expect(list[0].dischargeDate).toBe('2025-07-15');
       expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(mockFetch).toHaveBeenCalledWith(
-        'https://lib.knue.ac.kr/pyxis-api/8/api/charge-histories?max=20&offset=0',
+        'https://lib.knue.ac.kr/pyxis-api/8/api/charge-histories?max=20&offset=20',
         expect.objectContaining({
           method: 'GET',
           headers: expect.objectContaining({

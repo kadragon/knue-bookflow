@@ -34,8 +34,9 @@ import {
   OWNER_USER_ID,
   parsePublication,
 } from '../utils';
+import { normalizeKstDate } from '../utils/date';
 
-type SyncStatus = 'added' | 'updated' | 'unchanged' | 'returned';
+type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
   | 'AUTH_FAILED'
   | 'LIBRARY_UNAVAILABLE'
@@ -114,7 +115,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
 
   // Step 2: Fetch all current charges
   console.log('[SyncHandler] Fetching all charges...');
-  const charges = await libraryClient.getCharges();
+  const charges = await libraryClient.getCharges({ requireComplete: true });
   summary.total_charges = charges.length;
 
   try {
@@ -159,6 +160,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     userId,
     libraryClient,
     bookRepository,
+    charges,
   );
   if (summary.returned > 0) {
     console.log(`[SyncHandler] Marked ${summary.returned} books as returned`);
@@ -416,90 +418,85 @@ export async function processChargesWithPlanningCleanup(
   return results;
 }
 
-/**
- * Fetches charge histories and processes returns
- * Consolidates the return processing logic used in both scheduled tasks and manual sync
- *
- * @param userId - Owner of the library account
- * @param libraryClient - Authenticated library client
- * @param bookRepository - Database repository for books
- * @returns Number of books marked as returned
- */
-export async function fetchAndProcessReturns(
+async function fetchAndProcessReturns(
   userId: number,
   libraryClient: LibraryClient,
   bookRepository: BookRepository,
+  charges: Charge[],
 ): Promise<number> {
-  const histories = await libraryClient.getChargeHistories();
-
-  if (histories.length === 0) {
-    return 0;
-  }
-
-  const results = await Promise.all(
-    histories.map((history) =>
-      processChargeHistory(userId, history, bookRepository),
-    ),
+  const currentIds = new Set(charges.map((charge) => String(charge.id)));
+  const pendingLoans = new Map(
+    (await bookRepository.findOutstandingLibraryLoans(userId))
+      .filter((loan) => !currentIds.has(loan.charge_id))
+      .map((loan) => [loan.charge_id, loan]),
   );
+  const recentFallbacks: ChargeHistory[] = [];
+  let returned = 0;
+  let offset = 0;
 
-  return results.filter((status) => status === 'returned').length;
-}
+  while (pendingLoans.size > 0) {
+    const { list, totalCount } = await libraryClient.getChargeHistories(offset);
+    for (const history of list) {
+      const chargeId = String(history.id);
+      if (
+        currentIds.has(chargeId) ||
+        !normalizeKstDate(history.dischargeDate)
+      ) {
+        continue;
+      }
 
-export async function processChargeHistory(
-  userId: number,
-  history: ChargeHistory,
-  bookRepository: BookRepository,
-): Promise<SyncStatus> {
-  const chargeId = String(history.id);
-  const dischargeDate = history.dischargeDate;
+      if (!pendingLoans.has(chargeId)) {
+        if (offset === 0 && history.biblio.isbn) {
+          recentFallbacks.push(history);
+        }
+        continue;
+      }
 
-  if (!dischargeDate) {
-    return 'unchanged';
-  }
+      if (
+        await bookRepository.markLibraryLoanReturned(userId, chargeId, history)
+      ) {
+        returned++;
+      }
+      pendingLoans.delete(chargeId);
+    }
 
-  let existing = await bookRepository.findByChargeId(userId, chargeId);
-
-  // ISBN fallback with chargeDate comparison for data consistency
-  if (!existing && history.biblio.isbn) {
-    // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-076
-    existing = await bookRepository.findByIsbnAndChargeDate(
-      userId,
-      history.biblio.isbn,
-      history.chargeDate,
-    );
-    if (existing) {
-      console.log(
-        `[SyncHandler] Matched return ${chargeId} via ISBN fallback: ${history.biblio.isbn}`,
-      );
+    offset += list.length;
+    if (list.length === 0 || offset >= totalCount) {
+      break;
     }
   }
 
-  if (!existing) {
-    console.log(
-      `[SyncHandler] Return history ${chargeId} has no matching book; skipping`,
+  // Keep the recent-history fallback after exact matches, including older pages.
+  for (const history of recentFallbacks) {
+    const isbn = history.biblio.isbn;
+    const chargeDate = history.chargeDate;
+    const possibleMatch = Array.from(pendingLoans.values()).some(
+      (loan) => loan.isbn === isbn,
     );
-    return 'unchanged';
-  }
-
-  if (existing.discharge_date) {
-    return 'unchanged';
-  }
-
-  const recordToUpdate = {
-    ...existing,
-    discharge_date: dischargeDate,
-    due_date: history.dueDate,
-    renew_count: existing.renew_count ?? history.renewCnt ?? 0,
-  };
-
-  try {
-    await bookRepository.saveBook(userId, recordToUpdate, existing);
-    return 'returned';
-  } catch (error) {
-    console.error(
-      `[SyncHandler] Failed to mark ${chargeId} as returned:`,
-      error,
+    if (
+      !possibleMatch ||
+      (await bookRepository.findByChargeId(userId, String(history.id)))
+    ) {
+      continue;
+    }
+    const match = await bookRepository.findByIsbnAndChargeDate(
+      userId,
+      isbn,
+      chargeDate,
     );
-    return 'unchanged';
+    if (match && pendingLoans.has(match.charge_id)) {
+      if (
+        await bookRepository.markLibraryLoanReturned(
+          userId,
+          match.charge_id,
+          history,
+        )
+      ) {
+        returned++;
+      }
+      pendingLoans.delete(match.charge_id);
+    }
   }
+
+  return returned;
 }
