@@ -5,7 +5,7 @@
  * Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-001, TASK-007, TASK-012, TASK-016, TASK-023, TASK-079, TASK-081
  */
 
-import { handleGetBookByIsbn } from './handlers/aladin-handler';
+import { handleGetBookByIsbn } from './handlers/book-info-handler';
 import {
   handleCreateBookRequest,
   handleDeleteBookRequest,
@@ -43,9 +43,9 @@ import {
   authenticateRequest,
   broadcastDueSoonBooks,
   checkAndRenewBooks,
-  createAladinClient,
   createBookRepository,
   createCronRunRepository,
+  createKakaoClient,
   createLibraryClient,
   DAILY_CRON,
   type ICronRunRepository,
@@ -255,15 +255,15 @@ async function routeAuthenticatedRequest(
     return handleSearchBooksApi(request);
   }
 
-  // External (Aladin) keyword search — books the library does not hold
+  // External (Kakao) keyword search — books the library does not hold
   if (url.pathname === '/api/external-search' && request.method === 'GET') {
     return handleExternalSearch(env, request);
   }
 
-  // Aladin book lookup by ISBN
-  const aladinIsbnMatch = url.pathname.match(/^\/api\/aladin\/isbn\/(.+)$/);
-  if (aladinIsbnMatch && request.method === 'GET') {
-    const isbn = decodeURIComponent(aladinIsbnMatch[1]);
+  // Book metadata lookup by ISBN (Kakao)
+  const isbnMatch = url.pathname.match(/^\/api\/isbn\/(.+)$/);
+  if (isbnMatch && request.method === 'GET') {
+    const isbn = decodeURIComponent(isbnMatch[1]);
     return handleGetBookByIsbn(env, isbn);
   }
 

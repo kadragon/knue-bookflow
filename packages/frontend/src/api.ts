@@ -1,10 +1,10 @@
 // Trace: spec_id: SPEC-frontend-001, task_id: TASK-019
 import type {
-  AladinBookInfo,
-  AladinBookResponse,
   ApiResponse,
   BookDetailResponse,
   BookItem,
+  BookLookupInfo,
+  BookLookupResponse,
   BookRequestsResponse,
   BookRequestViewModel,
   BookSource,
@@ -43,11 +43,11 @@ export class ApiError extends Error {
 }
 
 export type {
-  AladinBookInfo,
-  AladinBookResponse,
   ApiResponse,
   BookDetailResponse,
   BookItem,
+  BookLookupInfo,
+  BookLookupResponse,
   BookRequestsResponse,
   BookRequestViewModel,
   BookSource,
@@ -310,8 +310,8 @@ export const deletePlannedLoan = async (
 
 export const getBookByIsbn = async (
   isbn: string,
-): Promise<AladinBookResponse> => {
-  const res = await fetch(`/api/aladin/isbn/${encodeURIComponent(isbn)}`, {
+): Promise<BookLookupResponse> => {
+  const res = await fetch(`/api/isbn/${encodeURIComponent(isbn)}`, {
     headers: { Accept: 'application/json' },
   });
 

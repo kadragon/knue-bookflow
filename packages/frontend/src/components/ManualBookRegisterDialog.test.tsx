@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import theme from '../theme';
 import { ManualBookRegisterDialog } from './ManualBookRegisterDialog';
 
-const aladinItem = {
+const externalItem = {
   isbn13: '9788966262472',
   isbn: '8966262473',
   title: '클린 코드',
@@ -13,7 +13,7 @@ const aladinItem = {
   publisher: '인사이트',
   pubDate: '2013-12-24',
   coverUrl: null,
-  aladinLink: 'https://www.aladin.co.kr/shop/1',
+  infoLink: 'https://search.daum.net/search?q=1',
   description: 'desc',
 };
 
@@ -54,7 +54,7 @@ function renderDialog(onRegistered = vi.fn()) {
 }
 
 function submitSearch(query: string) {
-  fireEvent.change(screen.getByLabelText('알라딘 검색'), {
+  fireEvent.change(screen.getByLabelText('도서 검색'), {
     target: { value: query },
   });
   fireEvent.click(screen.getByRole('button', { name: '검색' }));
@@ -78,14 +78,14 @@ describe('ManualBookRegisterDialog', () => {
     fetchMock.mockResolvedValueOnce(json({ message: 'Unavailable' }, 502));
     fetchMock.mockResolvedValueOnce(
       json({
-        items: [aladinItem],
+        items: [externalItem],
         meta: { count: 1, totalResults: 1, offset: 0, max: 10 },
       }),
     );
 
     renderDialog();
     submitSearch('클린 코드');
-    await screen.findByText(/알라딘 검색에 실패했어요/);
+    await screen.findByText(/도서 검색에 실패했어요/);
     submitSearch(' 클린 코드 ');
 
     await screen.findByText('클린 코드');
@@ -103,7 +103,7 @@ describe('ManualBookRegisterDialog', () => {
       const items =
         offset === 10
           ? []
-          : [{ ...aladinItem, title: `${query} 결과 ${offset}` }];
+          : [{ ...externalItem, title: `${query} 결과 ${offset}` }];
       return json({
         items,
         meta: {
@@ -142,12 +142,12 @@ describe('ManualBookRegisterDialog', () => {
     ]);
   });
 
-  it('stops at the Aladin search limit when there are more matches', async () => {
+  it('stops at the external search limit when there are more matches', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const params = new URL(urlOf(input), 'http://x').searchParams;
       const offset = Number(params.get('offset'));
       return json({
-        items: [{ ...aladinItem, title: `Result at ${offset}` }],
+        items: [{ ...externalItem, title: `Result at ${offset}` }],
         meta: { count: 1, totalResults: 208, offset, max: 10 },
       });
     });
@@ -167,7 +167,7 @@ describe('ManualBookRegisterDialog', () => {
     expect(fetchMock).toHaveBeenCalledTimes(20);
   });
 
-  it('searches Aladin and registers the selected book', async () => {
+  it('searches external books and registers the selected book', async () => {
     const posted: unknown[] = [];
     fetchMock.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -177,7 +177,7 @@ describe('ManualBookRegisterDialog', () => {
             '클린 코드',
           );
           return json({
-            items: [aladinItem],
+            items: [externalItem],
             meta: {
               count: 1,
               totalResults: 1,
@@ -223,7 +223,7 @@ describe('ManualBookRegisterDialog', () => {
       const url = urlOf(input);
       if (url.startsWith('/api/external-search')) {
         return json({
-          items: [aladinItem],
+          items: [externalItem],
           meta: { count: 1, totalResults: 1, offset: 0, max: 10, query: 'x' },
         });
       }

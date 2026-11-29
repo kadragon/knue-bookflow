@@ -204,7 +204,7 @@ describe('broadcastDueSoonBooks', () => {
     ASSETS: {} as Fetcher,
     LIBRARY_USER_ID: '',
     LIBRARY_PASSWORD: '',
-    ALADIN_API_KEY: '',
+    KAKAO_REST_API_KEY: '',
     ENVIRONMENT: 'test',
   } as Env;
 

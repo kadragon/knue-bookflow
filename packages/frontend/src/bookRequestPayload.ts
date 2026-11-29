@@ -1,6 +1,6 @@
 /**
- * Aladin payload builders.
- * Convert an Aladin external-search result into a book-request or a manual
+ * External-search payload builders.
+ * Convert an external-search result into a book-request or a manual
  * book registration payload.
  */
 
@@ -10,7 +10,7 @@ import type {
   ExternalSearchResultItem,
 } from './api';
 
-export function buildFromAladinItem(
+export function buildFromExternalItem(
   item: ExternalSearchResultItem,
 ): CreateBookRequestPayload {
   return {
@@ -21,11 +21,11 @@ export function buildFromAladinItem(
     publisher: item.publisher ?? undefined,
     pubDate: item.pubDate ?? undefined,
     coverUrl: item.coverUrl ?? undefined,
-    aladinLink: item.aladinLink ?? undefined,
+    infoLink: item.infoLink ?? undefined,
   };
 }
 
-export function buildManualBookFromAladinItem(
+export function buildManualBookFromExternalItem(
   item: ExternalSearchResultItem,
 ): CreateManualBookPayload {
   return {

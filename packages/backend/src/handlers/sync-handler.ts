@@ -6,15 +6,15 @@
  */
 
 import {
-  createAladinClient,
   createBookRecord,
   createBookRepository,
+  createKakaoClient,
   createLibraryClient,
   createPlannedLoanDismissalRepository,
   createPlannedLoanRepository,
 } from '../services';
-import type { AladinClient } from '../services/aladin-client';
 import type { BookRepository } from '../services/book-repository';
+import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
@@ -30,12 +30,13 @@ import type {
   SyncSummary,
 } from '../types';
 import {
-  ALADIN_LOOKUP_CONCURRENCY,
+  KAKAO_LOOKUP_CONCURRENCY,
   OWNER_USER_ID,
   parsePublication,
 } from '../utils';
+import { normalizeKstDate } from '../utils/date';
 
-type SyncStatus = 'added' | 'updated' | 'unchanged' | 'returned';
+type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
   | 'AUTH_FAILED'
   | 'LIBRARY_UNAVAILABLE'
@@ -90,7 +91,7 @@ function classifySyncError(error: unknown): {
 export async function syncBooksCore(env: Env): Promise<SyncSummary> {
   const userId = OWNER_USER_ID;
   const libraryClient = createLibraryClient();
-  const aladinClient = createAladinClient(env.ALADIN_API_KEY);
+  const kakaoClient = createKakaoClient(env.KAKAO_REST_API_KEY);
   const bookRepository = createBookRepository(env.DB);
   const plannedLoanRepository = createPlannedLoanRepository(env.DB);
   const plannedLoanDismissalRepository = createPlannedLoanDismissalRepository(
@@ -114,7 +115,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
 
   // Step 2: Fetch all current charges
   console.log('[SyncHandler] Fetching all charges...');
-  const charges = await libraryClient.getCharges();
+  const charges = await libraryClient.getCharges({ requireComplete: true });
   summary.total_charges = charges.length;
 
   try {
@@ -123,7 +124,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
       libraryClient,
       plannedLoanRepository,
       plannedLoanDismissalRepository,
-      aladinClient,
+      kakaoClient,
     );
     if (added > 0) {
       console.log(
@@ -144,7 +145,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     userId,
     charges,
     bookRepository,
-    aladinClient,
+    kakaoClient,
     plannedLoanRepository,
   );
 
@@ -159,6 +160,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     userId,
     libraryClient,
     bookRepository,
+    charges,
   );
   if (summary.returned > 0) {
     console.log(`[SyncHandler] Marked ${summary.returned} books as returned`);
@@ -189,7 +191,7 @@ export async function syncRequestBooksToPlannedLoans(
   libraryClient: Pick<LibraryClient, 'getAllAcqRequests'>,
   plannedLoanRepository: PlannedLoanCreateRepo,
   dismissalRepository: PlannedLoanDismissalReadRepo,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
 ): Promise<number> {
   const acqRequests = await libraryClient.getAllAcqRequests();
   const onShelfRequests = acqRequests.filter(
@@ -226,7 +228,7 @@ export async function syncRequestBooksToPlannedLoans(
 
   const bookInfos = await Promise.all(
     requestsToAdd.map((request) =>
-      fetchBookInfo(request.biblio.isbn, aladinClient, 'request book'),
+      fetchBookInfo(request.biblio.isbn, kakaoClient, 'request book'),
     ),
   );
 
@@ -284,11 +286,11 @@ export async function handleSyncBooks(env: Env): Promise<Response> {
 }
 
 /**
- * Fetch book metadata from Aladin with error handling
+ * Fetch book metadata from Kakao with error handling
  */
 async function fetchBookInfo(
   isbn: string | null,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
   context: string,
 ): Promise<BookInfo | null> {
   if (!isbn) {
@@ -297,12 +299,12 @@ async function fetchBookInfo(
 
   try {
     console.log(`[SyncHandler] Looking up ISBN: ${isbn} (${context})`);
-    return await aladinClient.lookupByIsbn(isbn);
+    return await kakaoClient.lookupByIsbn(isbn);
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error';
     console.error(
-      `[SyncHandler] Aladin lookup failed for ${isbn}: ${errorMessage}`,
+      `[SyncHandler] Kakao lookup failed for ${isbn}: ${errorMessage}`,
     );
     return null;
   }
@@ -315,19 +317,19 @@ export async function processCharge(
   userId: number,
   charge: Charge,
   bookRepository: BookRepository,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
 ): Promise<SyncStatus> {
   const chargeId = String(charge.id);
   const existing = await bookRepository.findByChargeId(userId, chargeId);
   const isbn = charge.biblio.isbn;
 
   if (!existing) {
-    // Book not in DB - add with Aladin metadata
+    // Book not in DB - add with Kakao metadata
     console.log(
       `[SyncHandler] New book found: ${charge.biblio.titleStatement}`,
     );
 
-    const bookInfo = await fetchBookInfo(isbn, aladinClient, 'new book');
+    const bookInfo = await fetchBookInfo(isbn, kakaoClient, 'new book');
     const record = createBookRecord(charge, bookInfo);
     await bookRepository.saveBook(userId, record, null);
 
@@ -340,9 +342,9 @@ export async function processCharge(
 
   if (needsMetadataRecovery) {
     console.log(
-      `[SyncHandler] Metadata missing for ${charge.biblio.titleStatement}, fetching from Aladin`,
+      `[SyncHandler] Metadata missing for ${charge.biblio.titleStatement}, fetching from Kakao`,
     );
-    bookInfo = await fetchBookInfo(isbn, aladinClient, 'metadata recovery');
+    bookInfo = await fetchBookInfo(isbn, kakaoClient, 'metadata recovery');
   }
 
   const metadataRecovered = needsMetadataRecovery && !!bookInfo?.coverUrl;
@@ -358,7 +360,7 @@ export async function processCharge(
   if (needsUpdate) {
     console.log(`[SyncHandler] Updating book: ${charge.biblio.titleStatement}`);
 
-    // Preserve existing metadata when Aladin lookup was not attempted or failed
+    // Preserve existing metadata when Kakao lookup was not attempted or failed
     if (!bookInfo) {
       record.publisher = existing.publisher;
       record.cover_url = existing.cover_url;
@@ -382,13 +384,13 @@ export async function processChargesWithPlanningCleanup(
   userId: number,
   charges: Charge[],
   bookRepository: BookRepository,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
   plannedLoanRepository?: PlannedLoanRepository,
   options?: { concurrency?: number },
 ): Promise<SyncStatus[]> {
   const batchSize = Math.max(
     1,
-    options?.concurrency ?? ALADIN_LOOKUP_CONCURRENCY,
+    options?.concurrency ?? KAKAO_LOOKUP_CONCURRENCY,
   );
   const results: SyncStatus[] = [];
 
@@ -396,7 +398,7 @@ export async function processChargesWithPlanningCleanup(
     const batch = charges.slice(i, i + batchSize);
     const batchResults = await Promise.all(
       batch.map((charge) =>
-        processCharge(userId, charge, bookRepository, aladinClient),
+        processCharge(userId, charge, bookRepository, kakaoClient),
       ),
     );
     results.push(...batchResults);
@@ -416,90 +418,85 @@ export async function processChargesWithPlanningCleanup(
   return results;
 }
 
-/**
- * Fetches charge histories and processes returns
- * Consolidates the return processing logic used in both scheduled tasks and manual sync
- *
- * @param userId - Owner of the library account
- * @param libraryClient - Authenticated library client
- * @param bookRepository - Database repository for books
- * @returns Number of books marked as returned
- */
-export async function fetchAndProcessReturns(
+async function fetchAndProcessReturns(
   userId: number,
   libraryClient: LibraryClient,
   bookRepository: BookRepository,
+  charges: Charge[],
 ): Promise<number> {
-  const histories = await libraryClient.getChargeHistories();
-
-  if (histories.length === 0) {
-    return 0;
-  }
-
-  const results = await Promise.all(
-    histories.map((history) =>
-      processChargeHistory(userId, history, bookRepository),
-    ),
+  const currentIds = new Set(charges.map((charge) => String(charge.id)));
+  const pendingLoans = new Map(
+    (await bookRepository.findOutstandingLibraryLoans(userId))
+      .filter((loan) => !currentIds.has(loan.charge_id))
+      .map((loan) => [loan.charge_id, loan]),
   );
+  const recentFallbacks: ChargeHistory[] = [];
+  let returned = 0;
+  let offset = 0;
 
-  return results.filter((status) => status === 'returned').length;
-}
+  while (pendingLoans.size > 0) {
+    const { list, totalCount } = await libraryClient.getChargeHistories(offset);
+    for (const history of list) {
+      const chargeId = String(history.id);
+      if (
+        currentIds.has(chargeId) ||
+        !normalizeKstDate(history.dischargeDate)
+      ) {
+        continue;
+      }
 
-export async function processChargeHistory(
-  userId: number,
-  history: ChargeHistory,
-  bookRepository: BookRepository,
-): Promise<SyncStatus> {
-  const chargeId = String(history.id);
-  const dischargeDate = history.dischargeDate;
+      if (!pendingLoans.has(chargeId)) {
+        if (offset === 0 && history.biblio.isbn) {
+          recentFallbacks.push(history);
+        }
+        continue;
+      }
 
-  if (!dischargeDate) {
-    return 'unchanged';
-  }
+      if (
+        await bookRepository.markLibraryLoanReturned(userId, chargeId, history)
+      ) {
+        returned++;
+      }
+      pendingLoans.delete(chargeId);
+    }
 
-  let existing = await bookRepository.findByChargeId(userId, chargeId);
-
-  // ISBN fallback with chargeDate comparison for data consistency
-  if (!existing && history.biblio.isbn) {
-    // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-076
-    existing = await bookRepository.findByIsbnAndChargeDate(
-      userId,
-      history.biblio.isbn,
-      history.chargeDate,
-    );
-    if (existing) {
-      console.log(
-        `[SyncHandler] Matched return ${chargeId} via ISBN fallback: ${history.biblio.isbn}`,
-      );
+    offset += list.length;
+    if (list.length === 0 || offset >= totalCount) {
+      break;
     }
   }
 
-  if (!existing) {
-    console.log(
-      `[SyncHandler] Return history ${chargeId} has no matching book; skipping`,
+  // Keep the recent-history fallback after exact matches, including older pages.
+  for (const history of recentFallbacks) {
+    const isbn = history.biblio.isbn;
+    const chargeDate = history.chargeDate;
+    const possibleMatch = Array.from(pendingLoans.values()).some(
+      (loan) => loan.isbn === isbn,
     );
-    return 'unchanged';
-  }
-
-  if (existing.discharge_date) {
-    return 'unchanged';
-  }
-
-  const recordToUpdate = {
-    ...existing,
-    discharge_date: dischargeDate,
-    due_date: history.dueDate,
-    renew_count: existing.renew_count ?? history.renewCnt ?? 0,
-  };
-
-  try {
-    await bookRepository.saveBook(userId, recordToUpdate, existing);
-    return 'returned';
-  } catch (error) {
-    console.error(
-      `[SyncHandler] Failed to mark ${chargeId} as returned:`,
-      error,
+    if (
+      !possibleMatch ||
+      (await bookRepository.findByChargeId(userId, String(history.id)))
+    ) {
+      continue;
+    }
+    const match = await bookRepository.findByIsbnAndChargeDate(
+      userId,
+      isbn,
+      chargeDate,
     );
-    return 'unchanged';
+    if (match && pendingLoans.has(match.charge_id)) {
+      if (
+        await bookRepository.markLibraryLoanReturned(
+          userId,
+          match.charge_id,
+          history,
+        )
+      ) {
+        returned++;
+      }
+      pendingLoans.delete(match.charge_id);
+    }
   }
+
+  return returned;
 }

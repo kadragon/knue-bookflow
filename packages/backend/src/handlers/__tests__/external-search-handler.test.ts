@@ -1,9 +1,9 @@
 /**
- * External search handler tests (Aladin keyword search)
+ * External search handler tests (Kakao keyword search)
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { AladinSearchItem, Env } from '../../types';
+import type { Env, KakaoBookDocument } from '../../types';
 import { handleExternalSearch } from '../external-search-handler';
 
 function makeEnv(): Env {
@@ -12,29 +12,22 @@ function makeEnv(): Env {
     ASSETS: { fetch: async () => new Response('') } as unknown as Fetcher,
     LIBRARY_USER_ID: '',
     LIBRARY_PASSWORD: '',
-    ALADIN_API_KEY: 'test-key',
+    KAKAO_REST_API_KEY: 'test-key',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',
     ENVIRONMENT: 'test',
   };
 }
 
-const item: AladinSearchItem = {
+const item: KakaoBookDocument = {
   title: '클린 코드',
-  link: 'https://www.aladin.co.kr/shop/1',
-  author: '로버트 마틴',
-  pubDate: '2013-12-24',
-  description: 'desc',
-  isbn: '8966262473',
-  isbn13: '9788966262472',
-  itemId: 1,
-  priceSales: 0,
-  priceStandard: 0,
-  stockStatus: '',
-  cover: 'https://image.aladin.co.kr/1.jpg',
-  categoryId: 0,
-  categoryName: '',
+  contents: 'desc',
+  url: 'https://search.daum.net/search?w=bookpage&bookId=1',
+  isbn: '8966262473 9788966262472',
+  datetime: '2013-12-24T00:00:00.000+09:00',
+  authors: ['로버트 마틴', '공저자'],
   publisher: '인사이트',
+  thumbnail: 'https://search1.kakaocdn.net/thumb/1.jpg',
 };
 
 describe('handleExternalSearch', () => {
@@ -47,7 +40,7 @@ describe('handleExternalSearch', () => {
     expect(search).not.toHaveBeenCalled();
   });
 
-  it('returns mapped Aladin items and the real totalResults', async () => {
+  it('returns mapped Kakao items and the real totalResults', async () => {
     const search = vi
       .fn()
       .mockResolvedValue({ items: [item], totalResults: 42 });
@@ -66,19 +59,38 @@ describe('handleExternalSearch', () => {
       isbn13: '9788966262472',
       isbn: '8966262473',
       title: '클린 코드',
-      author: '로버트 마틴',
+      author: '로버트 마틴, 공저자',
       publisher: '인사이트',
       pubDate: '2013-12-24',
-      coverUrl: 'https://image.aladin.co.kr/1.jpg',
-      aladinLink: 'https://www.aladin.co.kr/shop/1',
+      coverUrl: 'https://search1.kakaocdn.net/thumb/1.jpg',
+      infoLink: 'https://search.daum.net/search?w=bookpage&bookId=1',
+      description: 'desc',
     });
     expect(body.meta.totalResults).toBe(42);
     expect(search).toHaveBeenCalledWith('클린 코드', 10, 0);
   });
 
+  it('derives the ISBN-13 for items that only carry an ISBN-10', async () => {
+    const search = vi.fn().mockResolvedValue({
+      items: [{ ...item, isbn: '8966262473' }],
+      totalResults: 1,
+    });
+    const req = new Request('http://localhost/api/external-search?query=x');
+    const res = await handleExternalSearch(makeEnv(), req, search);
+
+    const body = (await res.json()) as {
+      items: { isbn13: string; isbn: string }[];
+    };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({
+      isbn13: '9788966262472',
+      isbn: '8966262473',
+    });
+  });
+
   it('filters out items without isbn13', async () => {
     const search = vi.fn().mockResolvedValue({
-      items: [item, { ...item, isbn13: '' }],
+      items: [item, { ...item, isbn: '' }],
       totalResults: 2,
     });
     const req = new Request('http://localhost/api/external-search?query=x');
@@ -88,7 +100,7 @@ describe('handleExternalSearch', () => {
     expect(body.items).toHaveLength(1);
   });
 
-  it('returns 200 with empty items when Aladin has no results', async () => {
+  it('returns 200 with empty items when Kakao has no results', async () => {
     const search = vi.fn().mockResolvedValue({ items: [], totalResults: 0 });
     const req = new Request('http://localhost/api/external-search?query=zzz');
     const res = await handleExternalSearch(makeEnv(), req, search);
@@ -98,7 +110,7 @@ describe('handleExternalSearch', () => {
     expect(body.items).toEqual([]);
   });
 
-  it('returns 502 with an UPSTREAM_ERROR code when the Aladin upstream fails', async () => {
+  it('returns 502 with an UPSTREAM_ERROR code when the Kakao upstream fails', async () => {
     const search = vi.fn().mockRejectedValue(new Error('boom'));
     const req = new Request('http://localhost/api/external-search?query=x');
     const res = await handleExternalSearch(makeEnv(), req, search);

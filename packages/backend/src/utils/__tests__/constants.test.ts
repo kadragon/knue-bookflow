@@ -5,14 +5,14 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  ALADIN_CACHE_TTL_MS,
-  ALADIN_LOOKUP_CONCURRENCY,
-  ALADIN_LOOKUP_TIMEOUT_MS,
   AVAILABILITY_TTL_MS,
   DAY_MS,
   DEFAULT_RENEWAL_DAYS_BEFORE_DUE,
   DEFAULT_RENEWAL_MAX_COUNT,
   DUE_SOON_DAYS,
+  KAKAO_CACHE_TTL_MS,
+  KAKAO_LOOKUP_CONCURRENCY,
+  KAKAO_LOOKUP_TIMEOUT_MS,
   KST_OFFSET_MINUTES,
   MAX_AVAILABILITY_CACHE_SIZE,
 } from '../constants';
@@ -29,10 +29,10 @@ describe('shared constants', () => {
     expect(DUE_SOON_DAYS).toBe(3);
   });
 
-  it('defines Aladin and availability constants', () => {
-    expect(ALADIN_LOOKUP_TIMEOUT_MS).toBe(3000);
-    expect(ALADIN_LOOKUP_CONCURRENCY).toBe(10);
-    expect(ALADIN_CACHE_TTL_MS).toBe(60 * 60 * 1000);
+  it('defines Kakao and availability constants', () => {
+    expect(KAKAO_LOOKUP_TIMEOUT_MS).toBe(3000);
+    expect(KAKAO_LOOKUP_CONCURRENCY).toBe(10);
+    expect(KAKAO_CACHE_TTL_MS).toBe(60 * 60 * 1000);
     expect(AVAILABILITY_TTL_MS).toBe(5 * 60 * 1000);
     expect(MAX_AVAILABILITY_CACHE_SIZE).toBe(500);
   });

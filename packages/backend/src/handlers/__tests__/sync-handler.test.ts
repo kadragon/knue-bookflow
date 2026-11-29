@@ -4,8 +4,16 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AladinClient } from '../../services/aladin-client';
-import type { BookRepository } from '../../services/book-repository';
+import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
+import { createBookRepository } from '../../services';
+import {
+  BookRepository,
+  createBookRecord,
+} from '../../services/book-repository';
+import type { KakaoClient } from '../../services/kakao-client';
 import { LibraryApiError } from '../../services/library-client';
 import type { PlannedLoanRepository } from '../../services/planned-loan-repository';
 import type { Charge, ChargeHistory, Env } from '../../types';
@@ -13,7 +21,6 @@ import { OWNER_USER_ID, parsePublication } from '../../utils';
 import {
   handleSyncBooks,
   processCharge,
-  processChargeHistory,
   processChargesWithPlanningCleanup,
   syncBooksCore,
   syncRequestBooksToPlannedLoans,
@@ -25,13 +32,15 @@ const mockLibraryClient = {
   getChargeHistories: vi.fn(),
   getAllAcqRequests: vi.fn(),
 };
-const mockAladinClient = {
+const mockKakaoClient = {
   lookupByIsbn: vi.fn(),
 };
 const mockBookRepository = {
   findByChargeId: vi.fn(),
   findByIsbn: vi.fn(),
   findByIsbnAndChargeDate: vi.fn(),
+  findOutstandingLibraryLoans: vi.fn(),
+  markLibraryLoanReturned: vi.fn(),
   saveBook: vi.fn(),
 };
 const mockPlannedLoanRepository = {
@@ -49,8 +58,8 @@ vi.mock('../../services', async (importOriginal) => {
   return {
     ...actual,
     createLibraryClient: () => mockLibraryClient,
-    createAladinClient: () => mockAladinClient,
-    createBookRepository: () => mockBookRepository,
+    createKakaoClient: () => mockKakaoClient,
+    createBookRepository: vi.fn(() => mockBookRepository),
     createPlannedLoanRepository: () => mockPlannedLoanRepository,
     createPlannedLoanDismissalRepository: () =>
       mockPlannedLoanDismissalRepository,
@@ -60,7 +69,7 @@ vi.mock('../../services', async (importOriginal) => {
 const baseEnv: Env = {
   LIBRARY_USER_ID: 'user',
   LIBRARY_PASSWORD: 'pass' as never,
-  ALADIN_API_KEY: 'key' as never,
+  KAKAO_REST_API_KEY: 'key' as never,
   DB: {} as D1Database,
   ASSETS: {} as Fetcher,
   TELEGRAM_BOT_TOKEN: 'token',
@@ -70,8 +79,12 @@ const baseEnv: Env = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockLibraryClient.getChargeHistories.mockResolvedValue([]);
+  mockLibraryClient.getChargeHistories.mockResolvedValue({
+    list: [],
+    totalCount: 0,
+  });
   mockBookRepository.findByChargeId.mockResolvedValue(null);
+  mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([]);
   mockPlannedLoanRepository.findAllLibraryBiblioIds.mockResolvedValue([]);
   mockPlannedLoanRepository.create.mockResolvedValue({});
   mockPlannedLoanDismissalRepository.findAllLibraryBiblioIds.mockResolvedValue(
@@ -175,7 +188,7 @@ function createMockCharge(overrides: Partial<Charge> = {}): Charge {
     isMediaCharge: false,
     supplementNote: null,
     isRenewed: false,
-    isRenewable: true,
+    isRenewable: overrides.isRenewable ?? true,
   };
 }
 
@@ -218,13 +231,13 @@ function createMockBookRepository(existing: unknown) {
   } as unknown as BookRepository;
 }
 
-function createMockAladinClient(result: unknown) {
+function createMockKakaoClient(result: unknown) {
   return {
     lookupByIsbn: vi.fn().mockResolvedValue(result),
-  } as unknown as AladinClient;
+  } as unknown as KakaoClient;
 }
 
-const mockAladinResponse = {
+const mockKakaoResponse = {
   isbn: '9781234567890',
   isbn13: '9781234567890',
   title: 'Test Book',
@@ -232,7 +245,7 @@ const mockAladinResponse = {
   publisher: 'Publisher',
   pubDate: '2025-01-01',
   description: 'Desc',
-  coverUrl: 'https://covers.aladin.co.kr/Big/9781234567890.jpg',
+  coverUrl: 'https://search1.kakaocdn.net/thumb/9781234567890.jpg',
 };
 
 describe('processCharge', () => {
@@ -254,29 +267,29 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('updated');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalledWith(
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalledWith(
       charge.biblio.isbn,
     );
     expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: 'https://covers.aladin.co.kr/Big/9781234567890.jpg',
+        cover_url: 'https://search1.kakaocdn.net/thumb/9781234567890.jpg',
       }),
       expect.anything(),
     );
   });
 
-  it('skips Aladin lookup when cover already exists', async () => {
+  it('skips Kakao lookup when cover already exists', async () => {
     const charge = createMockCharge();
 
     const mockBookRepository = createMockBookRepository({
@@ -295,17 +308,17 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
     expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
   });
 
@@ -327,17 +340,17 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('updated');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
     expect(mockBookRepository.saveBook).toHaveBeenCalled();
   });
 
@@ -363,7 +376,7 @@ describe('processCharge', () => {
         OWNER_USER_ID,
         charge,
         mockBookRepository,
-        createMockAladinClient(null),
+        createMockKakaoClient(null),
       );
 
       expect(status).toBe('updated');
@@ -379,19 +392,19 @@ describe('processCharge', () => {
     const charge = createMockCharge({ id: 777 });
 
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
 
     await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(mockBookRepository.saveBook).toHaveBeenCalled();
   });
 
-  it('returns unchanged when Aladin returns null for metadata recovery', async () => {
+  it('returns unchanged when Kakao returns null for metadata recovery', async () => {
     const charge = createMockCharge();
 
     const mockBookRepository = createMockBookRepository({
@@ -410,21 +423,21 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalled();
     expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
   });
 
-  it('skips Aladin lookup when book has no ISBN', async () => {
+  it('skips Kakao lookup when book has no ISBN', async () => {
     const charge = createMockCharge({
       biblio: {
         id: 1,
@@ -450,40 +463,40 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
   });
 
-  it('adds new book with Aladin metadata', async () => {
+  it('adds new book with Kakao metadata', async () => {
     const charge = createMockCharge();
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('added');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalledWith(
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalledWith(
       charge.biblio.isbn,
     );
     expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: mockAladinResponse.coverUrl,
-        description: mockAladinResponse.description,
+        cover_url: mockKakaoResponse.coverUrl,
+        description: mockKakaoResponse.description,
       }),
       null,
     );
@@ -602,7 +615,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      createMockAladinClient(null),
+      createMockKakaoClient(null),
     );
 
     expect(added).toBe(1);
@@ -650,7 +663,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      createMockAladinClient(null),
+      createMockKakaoClient(null),
     );
 
     expect(plannedRepo.create).toHaveBeenCalledWith(
@@ -662,7 +675,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
   });
 
-  it('fetches cover_url from Aladin when ISBN is present', async () => {
+  it('fetches cover_url from Kakao when ISBN is present', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
@@ -689,8 +702,8 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = createMockAladinClient({
-      coverUrl: 'https://covers.aladin.co.kr/test.jpg',
+    const kakaoMock = createMockKakaoClient({
+      coverUrl: 'https://search1.kakaocdn.net/thumb/test.jpg',
     });
 
     await syncRequestBooksToPlannedLoans(
@@ -698,19 +711,19 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
-    expect(aladinMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
+    expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: 'https://covers.aladin.co.kr/test.jpg',
+        cover_url: 'https://search1.kakaocdn.net/thumb/test.jpg',
       }),
     );
   });
 
-  it('skips Aladin lookup and sets cover_url null when ISBN is null', async () => {
+  it('skips Kakao lookup and sets cover_url null when ISBN is null', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
@@ -737,17 +750,17 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = createMockAladinClient(null);
+    const kakaoMock = createMockKakaoClient(null);
 
     await syncRequestBooksToPlannedLoans(
       OWNER_USER_ID,
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
-    expect(aladinMock.lookupByIsbn).not.toHaveBeenCalled();
+    expect(kakaoMock.lookupByIsbn).not.toHaveBeenCalled();
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
@@ -756,14 +769,14 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
   });
 
-  it('sets cover_url null when Aladin lookup fails', async () => {
+  it('sets cover_url null when Kakao lookup fails', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
           id: 1,
           biblio: {
             id: 100,
-            titleStatement: 'Aladin 실패 도서',
+            titleStatement: 'Kakao 실패 도서',
             author: '저자',
             publication: '서울 : 테스트출판, 2025',
             isbn: '9781234567890',
@@ -783,20 +796,20 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = {
-      lookupByIsbn: vi.fn().mockRejectedValue(new Error('Aladin API error')),
-    } as unknown as AladinClient;
+    const kakaoMock = {
+      lookupByIsbn: vi.fn().mockRejectedValue(new Error('Kakao API error')),
+    } as unknown as KakaoClient;
 
     const added = await syncRequestBooksToPlannedLoans(
       OWNER_USER_ID,
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
     expect(added).toBe(1);
-    expect(aladinMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
+    expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
@@ -839,7 +852,7 @@ describe('processChargesWithPlanningCleanup', () => {
     ];
 
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
     const plannedRepo = {
       deleteByLibraryBiblioIds: vi.fn().mockResolvedValue(2),
     } as unknown as PlannedLoanRepository;
@@ -848,7 +861,7 @@ describe('processChargesWithPlanningCleanup', () => {
       OWNER_USER_ID,
       charges,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
       plannedRepo,
     );
 
@@ -860,7 +873,93 @@ describe('processChargesWithPlanningCleanup', () => {
   });
 });
 
-describe('syncBooksCore request book sync behavior', () => {
+describe('syncBooksCore return reconciliation', () => {
+  it('reconciles an older return with its recorded date', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const env = { ...baseEnv, DB: createSqliteD1(db) };
+      const repository = new BookRepository(env.DB);
+      const returned = createMockCharge({ id: 99, isRenewable: false });
+      await repository.saveBook(OWNER_USER_ID, createBookRecord(returned));
+      const active = createMockCharge({
+        id: 98,
+        isRenewable: false,
+        chargeDate: '2025-01-02',
+      });
+      await repository.saveBook(OWNER_USER_ID, createBookRecord(active));
+      await repository.saveBook(OWNER_USER_ID, {
+        ...createBookRecord(createMockCharge({ id: 97, isRenewable: false })),
+        source: 'manual',
+      });
+      db.exec(
+        "INSERT INTO users (id, email, access_sub) VALUES (2, 'member@example.com', 'member')",
+      );
+      await repository.saveBook(
+        2,
+        createBookRecord(createMockCharge({ id: 96 })),
+      );
+      expect(
+        await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
+      ).toHaveLength(2);
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([active]);
+      mockLibraryClient.getChargeHistories
+        .mockResolvedValueOnce({
+          list: [
+            // The same ISBN and charge date can belong to different copies.
+            createMockChargeHistory({ id: 95 }),
+            ...Array.from({ length: 19 }, (_, index) =>
+              createMockChargeHistory({
+                id: index + 1,
+                chargeDate: '2026-01-01',
+              }),
+            ),
+          ],
+          totalCount: 60,
+        })
+        .mockResolvedValueOnce({
+          list: [
+            ...[98, 97, 96, 94].map((id) => createMockChargeHistory({ id })),
+            createMockChargeHistory({
+              id: 99,
+              dischargeDate: '2025-01-23 15:00:00',
+            }),
+          ],
+          totalCount: 60,
+        });
+
+      expect((await syncBooksCore(env)).returned).toBe(1);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, '99'),
+      ).toMatchObject({
+        discharge_date: '2025-01-23 15:00:00',
+      });
+      expect(
+        await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
+      ).toHaveLength(1);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, '98'),
+      ).toMatchObject({ discharge_date: null });
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, '97'),
+      ).toMatchObject({ discharge_date: null });
+      expect(await repository.findByChargeId(2, '96')).toMatchObject({
+        discharge_date: null,
+      });
+      expect(mockLibraryClient.getChargeHistories.mock.calls).toEqual([
+        [0],
+        [20],
+      ]);
+
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      expect((await syncBooksCore(env)).returned).toBe(0);
+      expect(mockLibraryClient.getChargeHistories).toHaveBeenCalledTimes(2);
+    } finally {
+      db.close();
+    }
+  });
+
   it('records the last return when there are no current charges', async () => {
     const history = createMockChargeHistory({
       id: 999,
@@ -868,23 +967,45 @@ describe('syncBooksCore request book sync behavior', () => {
     });
     mockLibraryClient.login.mockResolvedValue(undefined);
     mockLibraryClient.getCharges.mockResolvedValue([]);
-    mockLibraryClient.getChargeHistories.mockResolvedValue([history]);
-    mockBookRepository.findByChargeId.mockResolvedValue({
-      charge_id: String(history.id),
-      discharge_date: null,
+    mockLibraryClient.getChargeHistories.mockResolvedValue({
+      list: [history],
+      totalCount: 1,
     });
+    mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([
+      {
+        charge_id: String(history.id),
+      },
+    ]);
+    mockBookRepository.markLibraryLoanReturned.mockResolvedValue(true);
 
     const summary = await syncBooksCore(baseEnv);
 
     expect(summary.total_charges).toBe(0);
     expect(summary.returned).toBe(1);
-    expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
+    expect(mockBookRepository.markLibraryLoanReturned).toHaveBeenCalledWith(
       OWNER_USER_ID,
-      expect.objectContaining({ discharge_date: history.dischargeDate }),
-      expect.objectContaining({ charge_id: String(history.id) }),
+      String(history.id),
+      history,
     );
   });
 
+  it('keeps an absent loan when return history does not confirm a match', async () => {
+    mockLibraryClient.login.mockResolvedValue(undefined);
+    mockLibraryClient.getCharges.mockResolvedValue([]);
+    mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([
+      { charge_id: '99', isbn: '123', charge_date: '2025-01-01' },
+    ]);
+    mockLibraryClient.getChargeHistories.mockResolvedValue({
+      list: [createMockChargeHistory({ id: 99, dischargeDate: '' })],
+      totalCount: 1,
+    });
+
+    expect((await syncBooksCore(baseEnv)).returned).toBe(0);
+    expect(mockBookRepository.markLibraryLoanReturned).not.toHaveBeenCalled();
+  });
+});
+
+describe('syncBooksCore request book sync behavior', () => {
   it('runs request-book sync even when there are no charges', async () => {
     mockLibraryClient.login.mockResolvedValue(undefined);
     mockLibraryClient.getCharges.mockResolvedValue([]);
@@ -923,13 +1044,12 @@ describe('syncBooksCore request book sync behavior', () => {
     mockLibraryClient.getCharges.mockResolvedValue([
       createMockCharge({ id: 10 }),
     ]);
-    mockLibraryClient.getChargeHistories.mockResolvedValue([]);
     mockLibraryClient.getAllAcqRequests.mockRejectedValue(
       new Error('acq failed'),
     );
     mockBookRepository.findByChargeId.mockResolvedValue(null);
     mockBookRepository.saveBook.mockResolvedValue(undefined);
-    mockAladinClient.lookupByIsbn.mockResolvedValue(null);
+    mockKakaoClient.lookupByIsbn.mockResolvedValue(null);
 
     const summary = await syncBooksCore(baseEnv);
 
@@ -939,181 +1059,81 @@ describe('syncBooksCore request book sync behavior', () => {
   });
 });
 
-describe('processChargeHistory', () => {
-  it('marks book as returned using charge_id match', async () => {
-    const history = createMockChargeHistory({
-      id: 999,
-      dischargeDate: '2025-09-16 00:00:00',
-    });
+describe('syncBooksCore return history ISBN fallback', () => {
+  it.each([
+    ['date-only', '2025-01-01'],
+    ['timestamp', '2025-01-01 08:00:00'],
+  ])(
+    'requires a unique ISBN fallback for a %s loan date',
+    async (_, storedChargeDate) => {
+      const db = createMigratedDatabase();
+      try {
+        const env = { ...baseEnv, DB: createSqliteD1(db) };
+        const repository = new BookRepository(env.DB);
+        const first = createMockCharge({ id: 100 });
+        const second = createMockCharge({ id: 101, chargeDate: '2025-01-02' });
+        await repository.saveBook(OWNER_USER_ID, {
+          ...createBookRecord(first),
+          charge_date: storedChargeDate,
+        });
+        await repository.saveBook(OWNER_USER_ID, {
+          ...createBookRecord({ ...second, id: 102 }),
+          charge_date: '2025-01-02 08:00:00',
+        });
+        await repository.saveBook(OWNER_USER_ID, createBookRecord(second));
 
-    const existingRecord = {
-      id: 10,
-      charge_id: String(history.id),
-      isbn: history.biblio.isbn,
-      isbn13: null,
-      title: history.biblio.titleStatement,
-      author: 'Author',
-      publisher: 'Publisher',
-      cover_url: 'https://existing-cover.jpg',
-      description: 'Existing desc',
-      pub_date: null,
-      charge_date: history.chargeDate,
-      due_date: history.dueDate,
-      discharge_date: null,
-      renew_count: 0,
-      is_read: 0,
-    };
+        const fallback = createMockChargeHistory({
+          id: 999,
+          chargeDate: '2025-01-01 08:00:00',
+          dischargeDate: '2025-01-11 15:00:00',
+        });
+        const ambiguous = createMockChargeHistory({
+          id: 998,
+          chargeDate: '2025-01-02 08:00:00',
+        });
+        const exact = createMockChargeHistory({
+          id: 102,
+          chargeDate: second.chargeDate,
+        });
 
-    const mockBookRepository = {
-      findByChargeId: vi.fn().mockResolvedValue(existingRecord),
-      findByIsbn: vi.fn(),
-      findByIsbnAndChargeDate: vi.fn(),
-      saveBook: vi.fn(),
-    } as unknown as BookRepository;
+        vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+        mockLibraryClient.login.mockResolvedValue(undefined);
+        mockLibraryClient.getCharges.mockResolvedValue([]);
+        mockLibraryClient.getChargeHistories.mockResolvedValue({
+          list: [fallback, ambiguous, exact, exact],
+          totalCount: 4,
+        });
 
-    const status = await processChargeHistory(
-      OWNER_USER_ID,
-      history,
-      mockBookRepository,
-    );
+        expect((await syncBooksCore(env)).returned).toBe(2);
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '100'),
+        ).toMatchObject({
+          discharge_date: fallback.dischargeDate,
+        });
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '102'),
+        ).toMatchObject({
+          discharge_date: exact.dischargeDate,
+        });
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '101'),
+        ).toMatchObject({
+          discharge_date: null,
+        });
+        expect(
+          await repository.markLibraryLoanReturned(OWNER_USER_ID, '102', exact),
+        ).toBe(false);
 
-    expect(status).toBe('returned');
-    expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
-      OWNER_USER_ID,
-      expect.objectContaining({
-        charge_id: String(history.id),
-        discharge_date: '2025-09-16 00:00:00',
-      }),
-      existingRecord,
-    );
-  });
-
-  it('falls back to ISBN match with chargeDate comparison when charge_id is unknown', async () => {
-    const history = createMockChargeHistory({
-      id: 777,
-      chargeDate: '2025-01-01',
-      dischargeDate: '2025-09-17 00:00:00',
-      biblio: {
-        id: 2,
-        titleStatement: 'No Charge Match',
-        isbn: '9780000000002',
-        thumbnail: null,
-      },
-    });
-
-    const existingRecord = {
-      id: 11,
-      charge_id: 'other',
-      isbn: '9780000000002',
-      isbn13: null,
-      title: 'No Charge Match',
-      author: 'Author',
-      publisher: 'Publisher',
-      cover_url: null,
-      description: null,
-      pub_date: null,
-      charge_date: '2025-01-01', // Must match history.chargeDate
-      due_date: history.dueDate,
-      discharge_date: null,
-      renew_count: 0,
-      is_read: 0,
-    };
-
-    const mockBookRepository = {
-      findByChargeId: vi.fn().mockResolvedValue(null),
-      findByIsbn: vi.fn(),
-      findByIsbnAndChargeDate: vi.fn().mockResolvedValue(existingRecord),
-      saveBook: vi.fn(),
-    } as unknown as BookRepository;
-
-    const status = await processChargeHistory(
-      OWNER_USER_ID,
-      history,
-      mockBookRepository,
-    );
-
-    expect(status).toBe('returned');
-    expect(mockBookRepository.findByIsbnAndChargeDate).toHaveBeenCalledWith(
-      OWNER_USER_ID,
-      history.biblio.isbn,
-      history.chargeDate,
-    );
-    expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
-      OWNER_USER_ID,
-      expect.objectContaining({
-        discharge_date: '2025-09-17 00:00:00',
-      }),
-      existingRecord,
-    );
-  });
-
-  it('skips when ISBN+chargeDate fallback has no match', async () => {
-    const history = createMockChargeHistory({
-      id: 888,
-      chargeDate: '2025-01-01',
-      dischargeDate: '2025-09-18 00:00:00',
-      biblio: {
-        id: 3,
-        titleStatement: 'Different Loan Cycle',
-        isbn: '9780000000003',
-        thumbnail: null,
-      },
-    });
-
-    const mockBookRepository = {
-      findByChargeId: vi.fn().mockResolvedValue(null),
-      findByIsbn: vi.fn(),
-      findByIsbnAndChargeDate: vi.fn().mockResolvedValue(null),
-      saveBook: vi.fn(),
-    } as unknown as BookRepository;
-
-    const status = await processChargeHistory(
-      OWNER_USER_ID,
-      history,
-      mockBookRepository,
-    );
-
-    expect(status).toBe('unchanged');
-    expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
-  });
-
-  it('ignores already returned books', async () => {
-    const history = createMockChargeHistory({
-      dischargeDate: '2025-09-18 00:00:00',
-    });
-
-    const existingRecord = {
-      id: 12,
-      charge_id: String(history.id),
-      isbn: history.biblio.isbn,
-      isbn13: null,
-      title: history.biblio.titleStatement,
-      author: 'Author',
-      publisher: 'Publisher',
-      cover_url: null,
-      description: null,
-      pub_date: null,
-      charge_date: history.chargeDate,
-      due_date: history.dueDate,
-      discharge_date: '2025-09-18 00:00:00',
-      renew_count: 0,
-      is_read: 0,
-    };
-
-    const mockBookRepository = {
-      findByChargeId: vi.fn().mockResolvedValue(existingRecord),
-      findByIsbn: vi.fn(),
-      findByIsbnAndChargeDate: vi.fn(),
-      saveBook: vi.fn(),
-    } as unknown as BookRepository;
-
-    const status = await processChargeHistory(
-      OWNER_USER_ID,
-      history,
-      mockBookRepository,
-    );
-
-    expect(status).toBe('unchanged');
-    expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
-  });
+        vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+        expect((await syncBooksCore(env)).returned).toBe(0);
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '101'),
+        ).toMatchObject({
+          discharge_date: null,
+        });
+      } finally {
+        db.close();
+      }
+    },
+  );
 });

@@ -65,7 +65,7 @@ function makeEnv(): Env {
     ASSETS: { fetch: async () => new Response('') } as unknown as Fetcher,
     LIBRARY_USER_ID: '',
     LIBRARY_PASSWORD: '',
-    ALADIN_API_KEY: '',
+    KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',
     ENVIRONMENT: 'test',
@@ -79,8 +79,8 @@ const payload = {
   author: '로버트 마틴',
   publisher: '인사이트',
   pubDate: '2013-12-24',
-  coverUrl: 'https://image.aladin.co.kr/1.jpg',
-  aladinLink: 'https://www.aladin.co.kr/shop/1',
+  coverUrl: 'https://search1.kakaocdn.net/thumb/1.jpg',
+  infoLink: 'https://search.daum.net/search?q=1',
 };
 
 function postReq(body: unknown): Request {
@@ -109,7 +109,7 @@ describe('handleCreateBookRequest', () => {
       author: payload.author,
       pubDate: payload.pubDate,
       coverUrl: payload.coverUrl,
-      aladinLink: payload.aladinLink,
+      infoLink: payload.infoLink,
     });
     expect(body.item.id).toBeGreaterThan(0);
   });

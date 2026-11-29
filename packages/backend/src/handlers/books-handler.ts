@@ -183,7 +183,7 @@ const createManualBookSchema = z.object({
 });
 
 /**
- * Register a book by hand from an Aladin search result. It starts on loan
+ * Register a book by hand from an external search result. It starts on loan
  * (unread, no discharge date) with charge_date = due_date = registration date,
  * and leaves the on-loan list once it is finished or abandoned.
  */

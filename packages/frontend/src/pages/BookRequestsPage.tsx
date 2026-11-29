@@ -97,9 +97,9 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
         >
           ISBN: {item.isbn13}
         </Typography>
-        {item.aladinLink && (
+        {item.infoLink && (
           <Link
-            href={item.aladinLink}
+            href={item.infoLink}
             target="_blank"
             rel="noopener noreferrer"
             variant="caption"
@@ -110,7 +110,7 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
               mt: 0.5,
             }}
           >
-            알라딘에서 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
+            도서 정보 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
           </Link>
         )}
         <Typography
@@ -225,7 +225,7 @@ export default function BookRequestsPage() {
               신청한 책이 없습니다.
             </Typography>
             <Typography variant="body2">
-              검색 결과가 없을 때 표시되는 알라딘 도서에서 신청해보세요.
+              검색 결과가 없을 때 표시되는 외부 검색 도서에서 신청해보세요.
             </Typography>
           </Box>
         )}

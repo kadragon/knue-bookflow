@@ -46,14 +46,14 @@ const ctx = {
   passThroughOnException: vi.fn(),
 } as unknown as ExecutionContext;
 
-const aladinBook = {
+const externalBook = {
   isbn13: '9788966262472',
   isbn: '8966262473',
   title: '클린 코드',
   author: '로버트 마틴',
   publisher: '인사이트',
   pubDate: '2013-12-24',
-  coverUrl: 'https://image.aladin.co.kr/1.jpg',
+  coverUrl: 'https://search1.kakaocdn.net/thumb/1.jpg',
   description: 'desc',
 };
 
@@ -83,7 +83,7 @@ beforeEach(() => {
     } as unknown as Fetcher,
     LIBRARY_USER_ID: 'library-user',
     LIBRARY_PASSWORD: 'library-pass',
-    ALADIN_API_KEY: 'aladin',
+    KAKAO_REST_API_KEY: 'kakao',
     TELEGRAM_BOT_TOKEN: 'bot',
     TELEGRAM_CHAT_ID: 'chat',
     ENVIRONMENT: 'production',
@@ -127,7 +127,7 @@ async function call(
   );
 }
 
-function register(body: unknown = aladinBook, as = MEMBER) {
+function register(body: unknown = externalBook, as = MEMBER) {
   return call('/api/books/manual', { as, method: 'POST', body });
 }
 
@@ -220,8 +220,8 @@ describe('POST /api/books/manual', () => {
 
   it.each([
     ['a missing title', { isbn13: '9788966262472' }],
-    ['a blank title', { ...aladinBook, title: '   ' }],
-    ['a non-string field', { ...aladinBook, author: 42 }],
+    ['a blank title', { ...externalBook, title: '   ' }],
+    ['a non-string field', { ...externalBook, author: 42 }],
   ])('rejects %s with 400 and writes nothing', async (_label, body) => {
     const response = await register(body);
 
@@ -250,7 +250,7 @@ describe('POST /api/books/manual', () => {
       code: 'DUPLICATE_MANUAL_BOOK',
     });
 
-    expect((await register(aladinBook, ADMIN)).status).toBe(201);
+    expect((await register(externalBook, ADMIN)).status).toBe(201);
 
     expect((await setReadStatus(first.item.dbId, 'finished')).status).toBe(200);
     expect((await register()).status).toBe(201);
@@ -270,7 +270,7 @@ describe('POST /api/books/manual', () => {
       MEMBER_ID,
       new Request('https://book.example.com/api/books/manual', {
         method: 'POST',
-        body: JSON.stringify(aladinBook),
+        body: JSON.stringify(externalBook),
       }),
       raced,
       TODAY_KST,

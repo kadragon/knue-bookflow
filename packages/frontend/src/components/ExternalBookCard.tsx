@@ -10,10 +10,10 @@ import type { ReactNode } from 'react';
 import type { ExternalSearchResultItem } from '../api';
 
 /**
- * One Aladin keyword-search result with a single action button: 신청 on the
+ * One keyword-search result with a single action button: 신청 on the
  * search page fallback, 등록 in the manual registration dialog.
  */
-export function AladinBookCard({
+export function ExternalBookCard({
   item,
   actionLabel,
   actionIcon,

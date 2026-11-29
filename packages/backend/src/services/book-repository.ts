@@ -241,8 +241,7 @@ export class BookRepository {
   }
 
   /**
-   * Find a library book record by ISBN and charge date. Manual books are
-   * excluded so library return history never matches them.
+   * Find a unique library book record by ISBN and charge date.
    * @param isbn - ISBN to search for
    * @param chargeDate - Charge date to match
    */
@@ -253,12 +252,52 @@ export class BookRepository {
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date = ? LIMIT 1",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       )
-      .bind(userId, isbn, chargeDate)
-      .first<BookRecord>();
+      .bind(userId, isbn, chargeDate, normalizeDateString(chargeDate))
+      .all<BookRecord>();
 
-    return result ?? null;
+    return result.results.length === 1 ? result.results[0] : null;
+  }
+
+  async findOutstandingLibraryLoans(
+    userId: number,
+  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn'>[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT charge_id, isbn FROM books
+         WHERE user_id = ? AND source = 'library' AND discharge_date IS NULL`,
+      )
+      .bind(userId)
+      .all<Pick<BookRecord, 'charge_id' | 'isbn'>>();
+
+    return result.results;
+  }
+
+  async markLibraryLoanReturned(
+    userId: number,
+    chargeId: string,
+    history: ChargeHistory,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE books
+         SET discharge_date = ?, due_date = ?,
+             renew_count = COALESCE(renew_count, ?), updated_at = ?
+         WHERE user_id = ? AND charge_id = ?
+           AND source = 'library' AND discharge_date IS NULL`,
+      )
+      .bind(
+        history.dischargeDate,
+        history.dueDate,
+        history.renewCnt ?? 0,
+        new Date().toISOString(),
+        userId,
+        chargeId,
+      )
+      .run();
+
+    return result.meta.changes > 0;
   }
 
   /**
@@ -386,7 +425,7 @@ export class BookRepository {
 /**
  * Convert charge and book info to a book record
  * @param charge - Library charge data
- * @param bookInfo - Optional Aladin book info
+ * @param bookInfo - Optional Kakao book info
  */
 export function createBookRecord(
   charge: Charge | ChargeHistory,

@@ -45,7 +45,7 @@ vi.mock('../handlers/sync-handler', async (importOriginal) => {
 const baseEnv: Env = {
   DB: {} as D1Database,
   ASSETS: {} as Fetcher,
-  ALADIN_API_KEY: 'test-key',
+  KAKAO_REST_API_KEY: 'test-key',
   LIBRARY_USER_ID: 'test-user',
   LIBRARY_PASSWORD: 'test-pass',
   TELEGRAM_BOT_TOKEN: 'test-token',

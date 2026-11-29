@@ -11,7 +11,6 @@ import type {
   AcqRequestsResponse,
   Charge,
   ChargeHistoriesResponse,
-  ChargeHistory,
   ChargesResponse,
   FetchOptions,
   LibraryItem,
@@ -77,7 +76,7 @@ export class LibraryClient {
    * Get list of currently borrowed books
    * @returns Array of charge records
    */
-  async getCharges(): Promise<Charge[]> {
+  async getCharges({ requireComplete = false } = {}): Promise<Charge[]> {
     this.ensureAuthenticated();
 
     const pageSize = 20;
@@ -115,7 +114,13 @@ export class LibraryClient {
       const total = data.data.totalCount;
       offset += pageSize;
 
-      if (allCharges.length >= total || data.data.list.length === 0) {
+      if (allCharges.length >= total) {
+        break;
+      }
+      if (data.data.list.length === 0) {
+        if (requireComplete) {
+          throw new LibraryApiError('Incomplete current charge list', 502);
+        }
         break;
       }
     }
@@ -127,14 +132,15 @@ export class LibraryClient {
   }
 
   /**
-   * Get list of recent charge histories (returned books)
-   * @returns Array of charge history records (max 20)
+   * Get one page of charge histories (returned books)
    */
-  async getChargeHistories(): Promise<ChargeHistory[]> {
+  async getChargeHistories(
+    offset = 0,
+  ): Promise<ChargeHistoriesResponse['data']> {
     this.ensureAuthenticated();
 
     const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/api/charge-histories?max=20&offset=0`,
+      `${BASE_URL}/8/api/charge-histories?max=20&offset=${offset}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
@@ -158,12 +164,14 @@ export class LibraryClient {
       );
     }
 
-    const histories = data.data.list;
+    if (data.data.list.length === 0 && offset < data.data.totalCount) {
+      throw new LibraryApiError('Incomplete charge history', 502);
+    }
 
     console.log(
-      `[LibraryClient] Retrieved ${histories.length} charge histories`,
+      `[LibraryClient] Retrieved ${data.data.list.length} charge histories (offset: ${offset})`,
     );
-    return histories;
+    return data.data;
   }
 
   /**
