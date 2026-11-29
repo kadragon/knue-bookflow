@@ -881,7 +881,11 @@ describe('syncBooksCore return reconciliation', () => {
       const repository = new BookRepository(env.DB);
       const returned = createMockCharge({ id: 99, isRenewable: false });
       await repository.saveBook(OWNER_USER_ID, createBookRecord(returned));
-      const active = createMockCharge({ id: 98, isRenewable: false });
+      const active = createMockCharge({
+        id: 98,
+        isRenewable: false,
+        chargeDate: '2025-01-02',
+      });
       await repository.saveBook(OWNER_USER_ID, createBookRecord(active));
       await repository.saveBook(OWNER_USER_ID, {
         ...createBookRecord(createMockCharge({ id: 97, isRenewable: false })),
@@ -902,17 +906,21 @@ describe('syncBooksCore return reconciliation', () => {
       mockLibraryClient.getCharges.mockResolvedValue([active]);
       mockLibraryClient.getChargeHistories
         .mockResolvedValueOnce({
-          list: Array.from({ length: 20 }, (_, index) =>
-            createMockChargeHistory({
-              id: index + 1,
-              chargeDate: '2026-01-01',
-            }),
-          ),
+          list: [
+            // The same ISBN and charge date can belong to different copies.
+            createMockChargeHistory({ id: 95 }),
+            ...Array.from({ length: 19 }, (_, index) =>
+              createMockChargeHistory({
+                id: index + 1,
+                chargeDate: '2026-01-01',
+              }),
+            ),
+          ],
           totalCount: 60,
         })
         .mockResolvedValueOnce({
           list: [
-            ...[98, 97, 96].map((id) => createMockChargeHistory({ id })),
+            ...[98, 97, 96, 94].map((id) => createMockChargeHistory({ id })),
             createMockChargeHistory({
               id: 99,
               dischargeDate: '2025-01-23 15:00:00',
@@ -1062,13 +1070,17 @@ describe('syncBooksCore return history ISBN fallback', () => {
       const addLoan = (charge: Charge) =>
         repository.saveBook(OWNER_USER_ID, createBookRecord(charge));
 
-      await addLoan(first);
+      const legacyChargeDate = '2025-01-01 08:00:00';
+      await repository.saveBook(OWNER_USER_ID, {
+        ...createBookRecord(first),
+        charge_date: legacyChargeDate,
+      });
       await addLoan({ ...second, id: 102 });
       await addLoan(second);
 
       const fallback = createMockChargeHistory({
         id: 999,
-        chargeDate: '2025-01-01 08:00:00',
+        chargeDate: legacyChargeDate,
         dischargeDate: '2025-01-11 15:00:00',
       });
       const ambiguous = createMockChargeHistory({

@@ -76,7 +76,7 @@ export class LibraryClient {
    * Get list of currently borrowed books
    * @returns Array of charge records
    */
-  async getCharges(): Promise<Charge[]> {
+  async getCharges({ requireComplete = false } = {}): Promise<Charge[]> {
     this.ensureAuthenticated();
 
     const pageSize = 20;
@@ -118,7 +118,10 @@ export class LibraryClient {
         break;
       }
       if (data.data.list.length === 0) {
-        throw new LibraryApiError('Incomplete current charge list', 502);
+        if (requireComplete) {
+          throw new LibraryApiError('Incomplete current charge list', 502);
+        }
+        break;
       }
     }
 
@@ -159,6 +162,10 @@ export class LibraryClient {
         400,
         data.code,
       );
+    }
+
+    if (data.data.list.length === 0 && offset < data.data.totalCount) {
+      throw new LibraryApiError('Incomplete charge history', 502);
     }
 
     console.log(

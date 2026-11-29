@@ -24,6 +24,7 @@ import type {
   BookInfo,
   BranchAvailability,
   Charge,
+  ChargeHistory,
   Env,
   SyncResponse,
   SyncSummary,
@@ -33,7 +34,7 @@ import {
   OWNER_USER_ID,
   parsePublication,
 } from '../utils';
-import { normalizeDateString, normalizeKstDate } from '../utils/date';
+import { normalizeKstDate } from '../utils/date';
 
 type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
@@ -114,7 +115,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
 
   // Step 2: Fetch all current charges
   console.log('[SyncHandler] Fetching all charges...');
-  const charges = await libraryClient.getCharges();
+  const charges = await libraryClient.getCharges({ requireComplete: true });
   summary.total_charges = charges.length;
 
   try {
@@ -429,13 +430,14 @@ async function fetchAndProcessReturns(
       .filter((loan) => !currentIds.has(loan.charge_id))
       .map((loan) => [loan.charge_id, loan]),
   );
+  const recentFallbacks: ChargeHistory[] = [];
   let returned = 0;
   let offset = 0;
 
   while (pendingLoans.size > 0) {
     const { list, totalCount } = await libraryClient.getChargeHistories(offset);
     for (const history of list) {
-      let chargeId = String(history.id);
+      const chargeId = String(history.id);
       if (
         currentIds.has(chargeId) ||
         !normalizeKstDate(history.dischargeDate)
@@ -444,30 +446,10 @@ async function fetchAndProcessReturns(
       }
 
       if (!pendingLoans.has(chargeId)) {
-        const isbn = history.biblio.isbn;
-        const chargeDate = normalizeDateString(history.chargeDate);
-        const possibleMatch =
-          isbn &&
-          chargeDate &&
-          Array.from(pendingLoans.values()).some(
-            (loan) => loan.isbn === isbn && loan.charge_date === chargeDate,
-          );
-        // An existing ID takes precedence, even if its loan was already returned.
-        if (
-          !possibleMatch ||
-          (await bookRepository.findByChargeId(userId, chargeId))
-        ) {
-          continue;
+        if (offset === 0 && history.biblio.isbn) {
+          recentFallbacks.push(history);
         }
-        const match = await bookRepository.findByIsbnAndChargeDate(
-          userId,
-          isbn,
-          chargeDate,
-        );
-        if (!match || !pendingLoans.has(match.charge_id)) {
-          continue;
-        }
-        chargeId = match.charge_id;
+        continue;
       }
 
       if (
@@ -481,6 +463,38 @@ async function fetchAndProcessReturns(
     offset += list.length;
     if (list.length === 0 || offset >= totalCount) {
       break;
+    }
+  }
+
+  // Keep the recent-history fallback after exact matches, including older pages.
+  for (const history of recentFallbacks) {
+    const isbn = history.biblio.isbn;
+    const chargeDate = history.chargeDate;
+    const possibleMatch = Array.from(pendingLoans.values()).some(
+      (loan) => loan.isbn === isbn && loan.charge_date === chargeDate,
+    );
+    if (
+      !possibleMatch ||
+      (await bookRepository.findByChargeId(userId, String(history.id)))
+    ) {
+      continue;
+    }
+    const match = await bookRepository.findByIsbnAndChargeDate(
+      userId,
+      isbn,
+      chargeDate,
+    );
+    if (match && pendingLoans.has(match.charge_id)) {
+      if (
+        await bookRepository.markLibraryLoanReturned(
+          userId,
+          match.charge_id,
+          history,
+        )
+      ) {
+        returned++;
+      }
+      pendingLoans.delete(match.charge_id);
     }
   }
 

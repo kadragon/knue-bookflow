@@ -164,8 +164,8 @@ describe('LibraryClient', () => {
       await expect(client.getCharges()).rejects.toThrow('Not authenticated');
     });
 
-    it('rejects an empty page before reaching the current charge total', async () => {
-      mockFetch.mockResolvedValueOnce({
+    it('rejects an incomplete current charge list when completeness is required', async () => {
+      mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({
           success: true,
@@ -173,9 +173,10 @@ describe('LibraryClient', () => {
         }),
       });
 
-      await expect(client.getCharges()).rejects.toThrow(
-        'Incomplete current charge list',
-      );
+      await expect(
+        client.getCharges({ requireComplete: true }),
+      ).rejects.toThrow('Incomplete current charge list');
+      await expect(client.getCharges()).resolves.toEqual([]);
     });
 
     it('should paginate when more than one page of charges', async () => {
@@ -290,6 +291,20 @@ describe('LibraryClient', () => {
       });
       await client.login({ loginId: 'user', password: 'pass' });
       mockFetch.mockReset();
+    });
+
+    it('rejects a missing history page before the reported total', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: { list: [], totalCount: 41 },
+        }),
+      });
+
+      await expect(client.getChargeHistories(20)).rejects.toThrow(
+        'Incomplete charge history',
+      );
     });
 
     it('fetches a page of charge histories (max 20) with its total', async () => {
