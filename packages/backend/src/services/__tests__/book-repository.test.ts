@@ -417,7 +417,7 @@ describe('BookRepository', () => {
       });
 
       const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue(mockRecord),
+        all: vi.fn().mockResolvedValue({ results: [mockRecord] }),
       });
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
@@ -431,7 +431,7 @@ describe('BookRepository', () => {
 
       expect(result).toEqual(mockRecord);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date = ? LIMIT 1",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date = ? LIMIT 2",
       );
       expect(mockBind).toHaveBeenCalledWith(
         USER_ID,
@@ -442,7 +442,7 @@ describe('BookRepository', () => {
 
     it('should return null when not found', async () => {
       const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue(null),
+        all: vi.fn().mockResolvedValue({ results: [] }),
       });
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,

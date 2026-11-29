@@ -11,7 +11,6 @@ import type {
   AcqRequestsResponse,
   Charge,
   ChargeHistoriesResponse,
-  ChargeHistory,
   ChargesResponse,
   FetchOptions,
   LibraryItem,
@@ -115,8 +114,11 @@ export class LibraryClient {
       const total = data.data.totalCount;
       offset += pageSize;
 
-      if (allCharges.length >= total || data.data.list.length === 0) {
+      if (allCharges.length >= total) {
         break;
+      }
+      if (data.data.list.length === 0) {
+        throw new LibraryApiError('Incomplete current charge list', 502);
       }
     }
 
@@ -127,14 +129,15 @@ export class LibraryClient {
   }
 
   /**
-   * Get list of recent charge histories (returned books)
-   * @returns Array of charge history records (max 20)
+   * Get one page of charge histories (returned books)
    */
-  async getChargeHistories(): Promise<ChargeHistory[]> {
+  async getChargeHistories(
+    offset = 0,
+  ): Promise<ChargeHistoriesResponse['data']> {
     this.ensureAuthenticated();
 
     const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/api/charge-histories?max=20&offset=0`,
+      `${BASE_URL}/8/api/charge-histories?max=20&offset=${offset}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
@@ -158,12 +161,10 @@ export class LibraryClient {
       );
     }
 
-    const histories = data.data.list;
-
     console.log(
-      `[LibraryClient] Retrieved ${histories.length} charge histories`,
+      `[LibraryClient] Retrieved ${data.data.list.length} charge histories (offset: ${offset})`,
     );
-    return histories;
+    return data.data;
   }
 
   /**
