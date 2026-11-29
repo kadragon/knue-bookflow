@@ -25,7 +25,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { ExternalSearchResultItem, SearchBookItem } from '../api';
 import { searchBooks, searchExternalBooks } from '../api';
-import { buildFromAladinItem } from '../bookRequestPayload';
+import { buildFromExternalItem } from '../bookRequestPayload';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
@@ -226,7 +226,7 @@ function SearchBookCard({
   );
 }
 
-function AladinBookCard({
+function ExternalBookCard({
   item,
   onRequest,
   isSaving,
@@ -334,7 +334,7 @@ export default function SearchBooksPage() {
   const pageParam = validatePageParam(searchParams.get('page'));
   const [searchInput, setSearchInput] = useState(queryParam);
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
-  // Which Aladin card is currently being requested, so a pending 신청 only
+  // Which external result card is currently being requested, so a pending 신청 only
   // disables that card's button instead of every card on the page.
   const [pendingRequestIsbn, setPendingRequestIsbn] = useState<string | null>(
     null,
@@ -369,16 +369,16 @@ export default function SearchBooksPage() {
     closeFeedback,
   } = usePlannedLoanMutation();
 
-  // When the KNUE catalog has no match, fall back to Aladin so the user can
+  // When the KNUE catalog has no match, fall back to Kakao so the user can
   // request a book the library does not hold. Gate on the total match count,
   // not the current page — an out-of-range page (e.g. ?page=999) has an empty
   // items array even when the library does hold the book.
   const knueEmpty = !!data && data.meta.totalCount === 0 && !!queryParam.trim();
 
   const {
-    data: aladinData,
-    isLoading: aladinLoading,
-    isError: aladinIsError,
+    data: externalData,
+    isLoading: externalLoading,
+    isError: externalIsError,
   } = useQuery({
     queryKey: ['externalSearch', queryParam],
     queryFn: () => searchExternalBooks(queryParam, 10, 0),
@@ -413,7 +413,7 @@ export default function SearchBooksPage() {
 
   const handleRequest = (item: ExternalSearchResultItem) => {
     setPendingRequestIsbn(item.isbn13);
-    requestMutate(buildFromAladinItem(item));
+    requestMutate(buildFromExternalItem(item));
   };
 
   // Both mutations render into one snackbar slot so the two feedback messages
@@ -507,7 +507,7 @@ export default function SearchBooksPage() {
                   <Typography>학교 도서관에 없는 책이에요.</Typography>
                 </Box>
 
-                {aladinLoading && (
+                {externalLoading && (
                   <Box
                     sx={{ display: 'flex', justifyContent: 'center', py: 4 }}
                   >
@@ -515,23 +515,23 @@ export default function SearchBooksPage() {
                   </Box>
                 )}
 
-                {aladinIsError && (
+                {externalIsError && (
                   <Alert severity="error" sx={{ mb: 4 }}>
-                    알라딘 검색에 실패했어요. 잠시 후 다시 시도해 주세요.
+                    도서 검색에 실패했어요. 잠시 후 다시 시도해 주세요.
                   </Alert>
                 )}
 
-                {aladinData && aladinData.items.length > 0 && (
+                {externalData && externalData.items.length > 0 && (
                   <>
                     <Typography
                       variant="subtitle1"
                       sx={{ fontWeight: 700, mb: 2 }}
                     >
-                      알라딘 검색 결과 · 신청 가능
+                      외부 검색 결과 · 신청 가능
                     </Typography>
                     <Stack spacing={2} sx={{ mb: 4 }}>
-                      {aladinData.items.map((item) => (
-                        <AladinBookCard
+                      {externalData.items.map((item) => (
+                        <ExternalBookCard
                           key={item.isbn13}
                           item={item}
                           onRequest={handleRequest}
@@ -545,9 +545,9 @@ export default function SearchBooksPage() {
                   </>
                 )}
 
-                {aladinData &&
-                  aladinData.items.length === 0 &&
-                  !aladinLoading && (
+                {externalData &&
+                  externalData.items.length === 0 &&
+                  !externalLoading && (
                     <Box
                       sx={{
                         textAlign: 'center',
@@ -556,7 +556,7 @@ export default function SearchBooksPage() {
                       }}
                     >
                       <Typography>
-                        알라딘에서도 결과를 찾지 못했어요.
+                        외부 검색에서도 결과를 찾지 못했어요.
                       </Typography>
                     </Box>
                   )}

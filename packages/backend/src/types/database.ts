@@ -92,7 +92,9 @@ export interface PlannedLoanRecord {
 
 /**
  * Book request record (희망도서 신청 목록).
- * Books the KNUE library does not hold, recorded locally from Aladin search.
+ * Books the KNUE library does not hold, recorded locally from external search.
+ * `aladin_link` is a legacy column name (migrations are append-only); it now
+ * stores the Daum book page URL and surfaces in the API as `infoLink`.
  */
 export interface BookRequestRecord {
   id?: number;

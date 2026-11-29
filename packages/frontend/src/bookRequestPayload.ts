@@ -1,11 +1,11 @@
 /**
  * Book request payload builder.
- * Converts an Aladin external-search result into a create-request payload.
+ * Converts a Kakao external-search result into a create-request payload.
  */
 
 import type { CreateBookRequestPayload, ExternalSearchResultItem } from './api';
 
-export function buildFromAladinItem(
+export function buildFromExternalItem(
   item: ExternalSearchResultItem,
 ): CreateBookRequestPayload {
   return {
@@ -16,6 +16,6 @@ export function buildFromAladinItem(
     publisher: item.publisher ?? undefined,
     pubDate: item.pubDate ?? undefined,
     coverUrl: item.coverUrl ?? undefined,
-    aladinLink: item.aladinLink ?? undefined,
+    infoLink: item.infoLink ?? undefined,
   };
 }

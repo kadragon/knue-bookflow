@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ExternalSearchResultItem } from './api';
-import { buildFromAladinItem } from './bookRequestPayload';
+import { buildFromExternalItem } from './bookRequestPayload';
 
 const item: ExternalSearchResultItem = {
   isbn13: '9788966262472',
@@ -9,22 +9,22 @@ const item: ExternalSearchResultItem = {
   author: '로버트 마틴',
   publisher: '인사이트',
   pubDate: '2013-12-24',
-  coverUrl: 'https://image.aladin.co.kr/1.jpg',
-  aladinLink: 'https://www.aladin.co.kr/shop/1',
+  coverUrl: 'https://search1.kakaocdn.net/thumb/1.jpg',
+  infoLink: 'https://search.daum.net/search?q=1',
   description: 'desc',
 };
 
-describe('buildFromAladinItem', () => {
-  it('maps an Aladin result to a create payload (drops description)', () => {
-    expect(buildFromAladinItem(item)).toEqual({
+describe('buildFromExternalItem', () => {
+  it('maps an Kakao result to a create payload (drops description)', () => {
+    expect(buildFromExternalItem(item)).toEqual({
       isbn13: '9788966262472',
       isbn: '8966262473',
       title: '클린 코드',
       author: '로버트 마틴',
       publisher: '인사이트',
       pubDate: '2013-12-24',
-      coverUrl: 'https://image.aladin.co.kr/1.jpg',
-      aladinLink: 'https://www.aladin.co.kr/shop/1',
+      coverUrl: 'https://search1.kakaocdn.net/thumb/1.jpg',
+      infoLink: 'https://search.daum.net/search?q=1',
     });
   });
 
@@ -36,10 +36,10 @@ describe('buildFromAladinItem', () => {
       publisher: null,
       pubDate: null,
       coverUrl: null,
-      aladinLink: null,
+      infoLink: null,
     };
 
-    const payload = buildFromAladinItem(sparse);
+    const payload = buildFromExternalItem(sparse);
 
     expect(payload.isbn13).toBe('9788966262472');
     expect(payload.title).toBe('클린 코드');
@@ -48,6 +48,6 @@ describe('buildFromAladinItem', () => {
     expect(payload.publisher).toBeUndefined();
     expect(payload.pubDate).toBeUndefined();
     expect(payload.coverUrl).toBeUndefined();
-    expect(payload.aladinLink).toBeUndefined();
+    expect(payload.infoLink).toBeUndefined();
   });
 });

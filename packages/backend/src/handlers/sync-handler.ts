@@ -6,15 +6,15 @@
  */
 
 import {
-  createAladinClient,
   createBookRecord,
   createBookRepository,
+  createKakaoClient,
   createLibraryClient,
   createPlannedLoanDismissalRepository,
   createPlannedLoanRepository,
 } from '../services';
-import type { AladinClient } from '../services/aladin-client';
 import type { BookRepository } from '../services/book-repository';
+import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
@@ -30,7 +30,7 @@ import type {
   SyncSummary,
 } from '../types';
 import {
-  ALADIN_LOOKUP_CONCURRENCY,
+  KAKAO_LOOKUP_CONCURRENCY,
   OWNER_USER_ID,
   parsePublication,
 } from '../utils';
@@ -90,7 +90,7 @@ function classifySyncError(error: unknown): {
 export async function syncBooksCore(env: Env): Promise<SyncSummary> {
   const userId = OWNER_USER_ID;
   const libraryClient = createLibraryClient();
-  const aladinClient = createAladinClient(env.ALADIN_API_KEY);
+  const kakaoClient = createKakaoClient(env.KAKAO_REST_API_KEY);
   const bookRepository = createBookRepository(env.DB);
   const plannedLoanRepository = createPlannedLoanRepository(env.DB);
   const plannedLoanDismissalRepository = createPlannedLoanDismissalRepository(
@@ -123,7 +123,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
       libraryClient,
       plannedLoanRepository,
       plannedLoanDismissalRepository,
-      aladinClient,
+      kakaoClient,
     );
     if (added > 0) {
       console.log(
@@ -144,7 +144,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     userId,
     charges,
     bookRepository,
-    aladinClient,
+    kakaoClient,
     plannedLoanRepository,
   );
 
@@ -189,7 +189,7 @@ export async function syncRequestBooksToPlannedLoans(
   libraryClient: Pick<LibraryClient, 'getAllAcqRequests'>,
   plannedLoanRepository: PlannedLoanCreateRepo,
   dismissalRepository: PlannedLoanDismissalReadRepo,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
 ): Promise<number> {
   const acqRequests = await libraryClient.getAllAcqRequests();
   const onShelfRequests = acqRequests.filter(
@@ -226,7 +226,7 @@ export async function syncRequestBooksToPlannedLoans(
 
   const bookInfos = await Promise.all(
     requestsToAdd.map((request) =>
-      fetchBookInfo(request.biblio.isbn, aladinClient, 'request book'),
+      fetchBookInfo(request.biblio.isbn, kakaoClient, 'request book'),
     ),
   );
 
@@ -284,11 +284,11 @@ export async function handleSyncBooks(env: Env): Promise<Response> {
 }
 
 /**
- * Fetch book metadata from Aladin with error handling
+ * Fetch book metadata from Kakao with error handling
  */
 async function fetchBookInfo(
   isbn: string | null,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
   context: string,
 ): Promise<BookInfo | null> {
   if (!isbn) {
@@ -297,12 +297,12 @@ async function fetchBookInfo(
 
   try {
     console.log(`[SyncHandler] Looking up ISBN: ${isbn} (${context})`);
-    return await aladinClient.lookupByIsbn(isbn);
+    return await kakaoClient.lookupByIsbn(isbn);
   } catch (error) {
     const errorMessage =
       error instanceof Error ? error.message : 'Unknown error';
     console.error(
-      `[SyncHandler] Aladin lookup failed for ${isbn}: ${errorMessage}`,
+      `[SyncHandler] Kakao lookup failed for ${isbn}: ${errorMessage}`,
     );
     return null;
   }
@@ -315,19 +315,19 @@ export async function processCharge(
   userId: number,
   charge: Charge,
   bookRepository: BookRepository,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
 ): Promise<SyncStatus> {
   const chargeId = String(charge.id);
   const existing = await bookRepository.findByChargeId(userId, chargeId);
   const isbn = charge.biblio.isbn;
 
   if (!existing) {
-    // Book not in DB - add with Aladin metadata
+    // Book not in DB - add with Kakao metadata
     console.log(
       `[SyncHandler] New book found: ${charge.biblio.titleStatement}`,
     );
 
-    const bookInfo = await fetchBookInfo(isbn, aladinClient, 'new book');
+    const bookInfo = await fetchBookInfo(isbn, kakaoClient, 'new book');
     const record = createBookRecord(charge, bookInfo);
     await bookRepository.saveBook(userId, record, null);
 
@@ -340,9 +340,9 @@ export async function processCharge(
 
   if (needsMetadataRecovery) {
     console.log(
-      `[SyncHandler] Metadata missing for ${charge.biblio.titleStatement}, fetching from Aladin`,
+      `[SyncHandler] Metadata missing for ${charge.biblio.titleStatement}, fetching from Kakao`,
     );
-    bookInfo = await fetchBookInfo(isbn, aladinClient, 'metadata recovery');
+    bookInfo = await fetchBookInfo(isbn, kakaoClient, 'metadata recovery');
   }
 
   const metadataRecovered = needsMetadataRecovery && !!bookInfo?.coverUrl;
@@ -358,7 +358,7 @@ export async function processCharge(
   if (needsUpdate) {
     console.log(`[SyncHandler] Updating book: ${charge.biblio.titleStatement}`);
 
-    // Preserve existing metadata when Aladin lookup was not attempted or failed
+    // Preserve existing metadata when Kakao lookup was not attempted or failed
     if (!bookInfo) {
       record.publisher = existing.publisher;
       record.cover_url = existing.cover_url;
@@ -382,13 +382,13 @@ export async function processChargesWithPlanningCleanup(
   userId: number,
   charges: Charge[],
   bookRepository: BookRepository,
-  aladinClient: AladinClient,
+  kakaoClient: KakaoClient,
   plannedLoanRepository?: PlannedLoanRepository,
   options?: { concurrency?: number },
 ): Promise<SyncStatus[]> {
   const batchSize = Math.max(
     1,
-    options?.concurrency ?? ALADIN_LOOKUP_CONCURRENCY,
+    options?.concurrency ?? KAKAO_LOOKUP_CONCURRENCY,
   );
   const results: SyncStatus[] = [];
 
@@ -396,7 +396,7 @@ export async function processChargesWithPlanningCleanup(
     const batch = charges.slice(i, i + batchSize);
     const batchResults = await Promise.all(
       batch.map((charge) =>
-        processCharge(userId, charge, bookRepository, aladinClient),
+        processCharge(userId, charge, bookRepository, kakaoClient),
       ),
     );
     results.push(...batchResults);

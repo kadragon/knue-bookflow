@@ -35,8 +35,8 @@ const newRequest = {
   author: '로버트 마틴',
   publisher: '인사이트',
   pub_date: '2013-12-24',
-  cover_url: 'https://image.aladin.co.kr/1.jpg',
-  aladin_link: 'https://www.aladin.co.kr/shop/1',
+  cover_url: 'https://search1.kakaocdn.net/thumb/1.jpg',
+  aladin_link: 'https://search.daum.net/search?q=1',
 };
 
 describe('BookRequestRepository', () => {

@@ -4,17 +4,19 @@
  */
 
 export * from './access-auth';
-export {
-  AladinClient,
-  type AladinKeywordSearchResult,
-  createAladinClient,
-  fetchNewBooksInfo,
-  identifyNewBooks,
-} from './aladin-client';
 export * from './book-repository';
 export * from './book-request-repository';
 export * from './book-shelf';
 export * from './cron-run-repository';
+export {
+  createKakaoClient,
+  fetchNewBooksInfo,
+  formatKakaoPubDate,
+  identifyNewBooks,
+  KakaoClient,
+  type KakaoKeywordSearchResult,
+  parseKakaoIsbn,
+} from './kakao-client';
 export * from './library-client';
 export * from './note-broadcast';
 export * from './note-repository';

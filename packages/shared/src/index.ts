@@ -314,10 +314,10 @@ export interface SearchBooksResponse {
 }
 
 // =============================================================================
-// Aladin Book Info
+// Book Info (ISBN lookup)
 // =============================================================================
 
-export interface AladinBookInfo {
+export interface BookLookupInfo {
   isbn: string;
   isbn13: string;
   title: string;
@@ -329,15 +329,15 @@ export interface AladinBookInfo {
   tableOfContents?: string;
 }
 
-export interface AladinBookResponse {
-  book: AladinBookInfo;
+export interface BookLookupResponse {
+  book: BookLookupInfo;
 }
 
 // =============================================================================
-// External Search (Aladin keyword search) + Book Requests (희망도서 신청)
+// External Search (Kakao keyword search) + Book Requests (희망도서 신청)
 // =============================================================================
 
-/** A book found via Aladin keyword search that the KNUE library does not hold. */
+/** A book found via Kakao keyword search that the KNUE library does not hold. */
 export interface ExternalSearchResultItem {
   isbn13: string;
   isbn: string | null;
@@ -346,7 +346,8 @@ export interface ExternalSearchResultItem {
   publisher: string | null;
   pubDate: string | null;
   coverUrl: string | null;
-  aladinLink: string | null;
+  /** Daum book page for the title (Kakao `url`). */
+  infoLink: string | null;
   description: string | null;
 }
 
@@ -371,7 +372,7 @@ export interface BookRequestViewModel {
   publisher: string | null;
   pubDate: string | null;
   coverUrl: string | null;
-  aladinLink: string | null;
+  infoLink: string | null;
   createdAt: string;
 }
 
@@ -387,7 +388,7 @@ export interface CreateBookRequestRequest {
   publisher?: string | null;
   pubDate?: string | null;
   coverUrl?: string | null;
-  aladinLink?: string | null;
+  infoLink?: string | null;
 }
 
 /** Alias for compatibility with frontend payload naming */

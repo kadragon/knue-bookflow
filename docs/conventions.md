@@ -80,7 +80,7 @@ JSON envelopes match the existing `/api/books`-style responses — keep `{ data,
 | Validation error (Zod)          | 400       |
 | Telegram secret mismatch / auth | 401 / 403 |
 | Not found                       | 404       |
-| Upstream (Pyxis/Aladin) failure | 502       |
+| Upstream (Pyxis/Kakao) failure  | 502       |
 | Server error                    | 500       |
 
 ## Migrations

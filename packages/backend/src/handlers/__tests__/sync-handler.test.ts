@@ -4,8 +4,8 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AladinClient } from '../../services/aladin-client';
 import type { BookRepository } from '../../services/book-repository';
+import type { KakaoClient } from '../../services/kakao-client';
 import { LibraryApiError } from '../../services/library-client';
 import type { PlannedLoanRepository } from '../../services/planned-loan-repository';
 import type { Charge, ChargeHistory, Env } from '../../types';
@@ -25,7 +25,7 @@ const mockLibraryClient = {
   getChargeHistories: vi.fn(),
   getAllAcqRequests: vi.fn(),
 };
-const mockAladinClient = {
+const mockKakaoClient = {
   lookupByIsbn: vi.fn(),
 };
 const mockBookRepository = {
@@ -49,7 +49,7 @@ vi.mock('../../services', async (importOriginal) => {
   return {
     ...actual,
     createLibraryClient: () => mockLibraryClient,
-    createAladinClient: () => mockAladinClient,
+    createKakaoClient: () => mockKakaoClient,
     createBookRepository: () => mockBookRepository,
     createPlannedLoanRepository: () => mockPlannedLoanRepository,
     createPlannedLoanDismissalRepository: () =>
@@ -60,7 +60,7 @@ vi.mock('../../services', async (importOriginal) => {
 const baseEnv: Env = {
   LIBRARY_USER_ID: 'user',
   LIBRARY_PASSWORD: 'pass' as never,
-  ALADIN_API_KEY: 'key' as never,
+  KAKAO_REST_API_KEY: 'key' as never,
   DB: {} as D1Database,
   ASSETS: {} as Fetcher,
   TELEGRAM_BOT_TOKEN: 'token',
@@ -218,13 +218,13 @@ function createMockBookRepository(existing: unknown) {
   } as unknown as BookRepository;
 }
 
-function createMockAladinClient(result: unknown) {
+function createMockKakaoClient(result: unknown) {
   return {
     lookupByIsbn: vi.fn().mockResolvedValue(result),
-  } as unknown as AladinClient;
+  } as unknown as KakaoClient;
 }
 
-const mockAladinResponse = {
+const mockKakaoResponse = {
   isbn: '9781234567890',
   isbn13: '9781234567890',
   title: 'Test Book',
@@ -232,7 +232,7 @@ const mockAladinResponse = {
   publisher: 'Publisher',
   pubDate: '2025-01-01',
   description: 'Desc',
-  coverUrl: 'https://covers.aladin.co.kr/Big/9781234567890.jpg',
+  coverUrl: 'https://search1.kakaocdn.net/thumb/9781234567890.jpg',
 };
 
 describe('processCharge', () => {
@@ -254,29 +254,29 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('updated');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalledWith(
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalledWith(
       charge.biblio.isbn,
     );
     expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: 'https://covers.aladin.co.kr/Big/9781234567890.jpg',
+        cover_url: 'https://search1.kakaocdn.net/thumb/9781234567890.jpg',
       }),
       expect.anything(),
     );
   });
 
-  it('skips Aladin lookup when cover already exists', async () => {
+  it('skips Kakao lookup when cover already exists', async () => {
     const charge = createMockCharge();
 
     const mockBookRepository = createMockBookRepository({
@@ -295,17 +295,17 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
     expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
   });
 
@@ -327,17 +327,17 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('updated');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
     expect(mockBookRepository.saveBook).toHaveBeenCalled();
   });
 
@@ -363,7 +363,7 @@ describe('processCharge', () => {
         OWNER_USER_ID,
         charge,
         mockBookRepository,
-        createMockAladinClient(null),
+        createMockKakaoClient(null),
       );
 
       expect(status).toBe('updated');
@@ -379,19 +379,19 @@ describe('processCharge', () => {
     const charge = createMockCharge({ id: 777 });
 
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
 
     await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(mockBookRepository.saveBook).toHaveBeenCalled();
   });
 
-  it('returns unchanged when Aladin returns null for metadata recovery', async () => {
+  it('returns unchanged when Kakao returns null for metadata recovery', async () => {
     const charge = createMockCharge();
 
     const mockBookRepository = createMockBookRepository({
@@ -410,21 +410,21 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalled();
     expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
   });
 
-  it('skips Aladin lookup when book has no ISBN', async () => {
+  it('skips Kakao lookup when book has no ISBN', async () => {
     const charge = createMockCharge({
       biblio: {
         id: 1,
@@ -450,40 +450,40 @@ describe('processCharge', () => {
       is_read: 0,
     });
 
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('unchanged');
-    expect(mockAladinClient.lookupByIsbn).not.toHaveBeenCalled();
+    expect(mockKakaoClient.lookupByIsbn).not.toHaveBeenCalled();
   });
 
-  it('adds new book with Aladin metadata', async () => {
+  it('adds new book with Kakao metadata', async () => {
     const charge = createMockCharge();
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(mockAladinResponse);
+    const mockKakaoClient = createMockKakaoClient(mockKakaoResponse);
 
     const status = await processCharge(
       OWNER_USER_ID,
       charge,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
     );
 
     expect(status).toBe('added');
-    expect(mockAladinClient.lookupByIsbn).toHaveBeenCalledWith(
+    expect(mockKakaoClient.lookupByIsbn).toHaveBeenCalledWith(
       charge.biblio.isbn,
     );
     expect(mockBookRepository.saveBook).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: mockAladinResponse.coverUrl,
-        description: mockAladinResponse.description,
+        cover_url: mockKakaoResponse.coverUrl,
+        description: mockKakaoResponse.description,
       }),
       null,
     );
@@ -602,7 +602,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      createMockAladinClient(null),
+      createMockKakaoClient(null),
     );
 
     expect(added).toBe(1);
@@ -650,7 +650,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      createMockAladinClient(null),
+      createMockKakaoClient(null),
     );
 
     expect(plannedRepo.create).toHaveBeenCalledWith(
@@ -662,7 +662,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
   });
 
-  it('fetches cover_url from Aladin when ISBN is present', async () => {
+  it('fetches cover_url from Kakao when ISBN is present', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
@@ -689,8 +689,8 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = createMockAladinClient({
-      coverUrl: 'https://covers.aladin.co.kr/test.jpg',
+    const kakaoMock = createMockKakaoClient({
+      coverUrl: 'https://search1.kakaocdn.net/thumb/test.jpg',
     });
 
     await syncRequestBooksToPlannedLoans(
@@ -698,19 +698,19 @@ describe('syncRequestBooksToPlannedLoans', () => {
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
-    expect(aladinMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
+    expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        cover_url: 'https://covers.aladin.co.kr/test.jpg',
+        cover_url: 'https://search1.kakaocdn.net/thumb/test.jpg',
       }),
     );
   });
 
-  it('skips Aladin lookup and sets cover_url null when ISBN is null', async () => {
+  it('skips Kakao lookup and sets cover_url null when ISBN is null', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
@@ -737,17 +737,17 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = createMockAladinClient(null);
+    const kakaoMock = createMockKakaoClient(null);
 
     await syncRequestBooksToPlannedLoans(
       OWNER_USER_ID,
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
-    expect(aladinMock.lookupByIsbn).not.toHaveBeenCalled();
+    expect(kakaoMock.lookupByIsbn).not.toHaveBeenCalled();
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
@@ -756,14 +756,14 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
   });
 
-  it('sets cover_url null when Aladin lookup fails', async () => {
+  it('sets cover_url null when Kakao lookup fails', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
         {
           id: 1,
           biblio: {
             id: 100,
-            titleStatement: 'Aladin 실패 도서',
+            titleStatement: 'Kakao 실패 도서',
             author: '저자',
             publication: '서울 : 테스트출판, 2025',
             isbn: '9781234567890',
@@ -783,20 +783,20 @@ describe('syncRequestBooksToPlannedLoans', () => {
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
     };
-    const aladinMock = {
-      lookupByIsbn: vi.fn().mockRejectedValue(new Error('Aladin API error')),
-    } as unknown as AladinClient;
+    const kakaoMock = {
+      lookupByIsbn: vi.fn().mockRejectedValue(new Error('Kakao API error')),
+    } as unknown as KakaoClient;
 
     const added = await syncRequestBooksToPlannedLoans(
       OWNER_USER_ID,
       client as never,
       plannedRepo as never,
       dismissalRepo as never,
-      aladinMock,
+      kakaoMock,
     );
 
     expect(added).toBe(1);
-    expect(aladinMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
+    expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
     expect(plannedRepo.create).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
@@ -839,7 +839,7 @@ describe('processChargesWithPlanningCleanup', () => {
     ];
 
     const mockBookRepository = createMockBookRepository(null);
-    const mockAladinClient = createMockAladinClient(null);
+    const mockKakaoClient = createMockKakaoClient(null);
     const plannedRepo = {
       deleteByLibraryBiblioIds: vi.fn().mockResolvedValue(2),
     } as unknown as PlannedLoanRepository;
@@ -848,7 +848,7 @@ describe('processChargesWithPlanningCleanup', () => {
       OWNER_USER_ID,
       charges,
       mockBookRepository,
-      mockAladinClient,
+      mockKakaoClient,
       plannedRepo,
     );
 
@@ -929,7 +929,7 @@ describe('syncBooksCore request book sync behavior', () => {
     );
     mockBookRepository.findByChargeId.mockResolvedValue(null);
     mockBookRepository.saveBook.mockResolvedValue(undefined);
-    mockAladinClient.lookupByIsbn.mockResolvedValue(null);
+    mockKakaoClient.lookupByIsbn.mockResolvedValue(null);
 
     const summary = await syncBooksCore(baseEnv);
 

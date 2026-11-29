@@ -46,7 +46,7 @@ describe('scheduled handler', () => {
     // Create mock environment
     mockEnv = {
       DB: makeDbStub(),
-      ALADIN_API_KEY: 'test-key',
+      KAKAO_REST_API_KEY: 'test-key',
       LIBRARY_USER_ID: 'test-user',
       LIBRARY_PASSWORD: 'test-password',
       TELEGRAM_BOT_TOKEN: 'test-token',

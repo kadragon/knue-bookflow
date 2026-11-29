@@ -79,7 +79,7 @@ function makeEnv(): Env {
     ASSETS: { fetch: async () => new Response('') } as unknown as Fetcher,
     LIBRARY_USER_ID: '',
     LIBRARY_PASSWORD: '',
-    ALADIN_API_KEY: '',
+    KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',
     ENVIRONMENT: 'test',
