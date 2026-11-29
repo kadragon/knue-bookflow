@@ -106,7 +106,7 @@ Set via Wrangler. Never commit values.
 | --------------------- | ------------------------------ |
 | `LIBRARY_USER_ID`     | KNUE Pyxis login               |
 | `LIBRARY_PASSWORD`    | KNUE Pyxis login               |
-| `ALADIN_API_KEY`      | Aladin metadata lookup         |
+| `KAKAO_REST_API_KEY`  | Kakao book search (metadata)   |
 | `TELEGRAM_BOT_TOKEN`  | Telegram due-soon broadcast    |
 | `TELEGRAM_CHAT_ID`    | Default broadcast target       |
 | `CALENDAR_FEED_TOKEN` | Loan calendar URL (optional)   |

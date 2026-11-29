@@ -20,12 +20,12 @@ export const DEFAULT_RENEWAL_MAX_COUNT = 0;
 export const MAX_RENEWALS_PER_LOAN = 1;
 export const DEFAULT_RENEWAL_DAYS_BEFORE_DUE = 2;
 
-export const ALADIN_LOOKUP_TIMEOUT_MS = 3000;
-export const ALADIN_LOOKUP_CONCURRENCY = 10;
-export const ALADIN_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+export const KAKAO_LOOKUP_TIMEOUT_MS = 3000;
+export const KAKAO_LOOKUP_CONCURRENCY = 10;
+export const KAKAO_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
-export const ALADIN_SEARCH_TIMEOUT_MS = 5000;
-export const ALADIN_SEARCH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+export const KAKAO_SEARCH_TIMEOUT_MS = 5000;
+export const KAKAO_SEARCH_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export const AVAILABILITY_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const MAX_AVAILABILITY_CACHE_SIZE = 500;

@@ -26,8 +26,8 @@ import {
   type ExternalSearchResultItem,
   searchExternalBooks,
 } from '../api';
-import { buildManualBookFromAladinItem } from '../bookRequestPayload';
-import { AladinBookCard } from './AladinBookCard';
+import { buildManualBookFromExternalItem } from '../bookRequestPayload';
+import { ExternalBookCard } from './ExternalBookCard';
 
 interface ManualBookRegisterDialogProps {
   open: boolean;
@@ -36,7 +36,7 @@ interface ManualBookRegisterDialogProps {
 }
 
 const SEARCH_PAGE_SIZE = 10;
-const ALADIN_SEARCH_RESULT_LIMIT = 200;
+const EXTERNAL_SEARCH_RESULT_LIMIT = 200;
 
 function registerErrorMessage(error: unknown): string {
   if (error instanceof ApiError && error.code === 'DUPLICATE_MANUAL_BOOK') {
@@ -46,8 +46,7 @@ function registerErrorMessage(error: unknown): string {
 }
 
 /**
- * Register a book that did not come from the library account: search Aladin
- * by keyword, pick a result, and add it to the bookshelf.
+ * Register a book that did not come from the library account: search by keyword, pick a result, and add it to the bookshelf.
  */
 export function ManualBookRegisterDialog({
   open,
@@ -68,7 +67,7 @@ export function ManualBookRegisterDialog({
   });
   const totalResults = Math.min(
     data?.meta.totalResults ?? 0,
-    ALADIN_SEARCH_RESULT_LIMIT,
+    EXTERNAL_SEARCH_RESULT_LIMIT,
   );
   const canGoBack = offset > 0;
   const canGoNext = offset + SEARCH_PAGE_SIZE < totalResults;
@@ -104,7 +103,7 @@ export function ManualBookRegisterDialog({
   const handleRegister = (item: ExternalSearchResultItem) => {
     setRegisterError(null);
     setPendingIsbn(item.isbn13);
-    registerMutation.mutate(buildManualBookFromAladinItem(item));
+    registerMutation.mutate(buildManualBookFromExternalItem(item));
   };
 
   const handleClose = () => {
@@ -132,15 +131,15 @@ export function ManualBookRegisterDialog({
       </DialogTitle>
       <DialogContent dividers>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-          도서관에서 빌리지 않은 책을 알라딘에서 찾아 책장에 추가합니다. 다
-          읽거나 그만 읽으면 대출 중 목록에서 빠집니다.
+          도서관에서 빌리지 않은 책을 검색해 책장에 추가합니다. 다 읽거나 그만
+          읽으면 대출 중 목록에서 빠집니다.
         </Typography>
 
         <Box component="form" onSubmit={handleSearch} sx={{ mb: 2 }}>
           <TextField
             fullWidth
             autoFocus
-            label="알라딘 검색"
+            label="도서 검색"
             placeholder="제목, 저자, ISBN"
             value={input}
             onChange={(e) => setInput(e.target.value)}
@@ -181,7 +180,7 @@ export function ManualBookRegisterDialog({
 
         {isError && (
           <Alert severity="error">
-            알라딘 검색에 실패했어요. 잠시 후 다시 시도해 주세요.
+            도서 검색에 실패했어요. 잠시 후 다시 시도해 주세요.
           </Alert>
         )}
 
@@ -192,14 +191,14 @@ export function ManualBookRegisterDialog({
           >
             {canGoBack || canGoNext
               ? '이 페이지에 표시할 도서가 없어요.'
-              : '알라딘에서 결과를 찾지 못했어요.'}
+              : '검색 결과를 찾지 못했어요.'}
           </Typography>
         )}
 
         {data && data.items.length > 0 && (
           <Stack spacing={2}>
             {data.items.map((item) => (
-              <AladinBookCard
+              <ExternalBookCard
                 key={item.isbn13}
                 item={item}
                 actionLabel="등록"

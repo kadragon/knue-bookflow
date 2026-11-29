@@ -23,15 +23,15 @@ function renderPage(query: string) {
   );
 }
 
-const aladinItem = {
+const externalItem = {
   isbn13: '9788966262472',
   isbn: '8966262473',
-  title: '클린 코드(알라딘)',
+  title: '클린 코드(외부)',
   author: '로버트 마틴',
   publisher: '인사이트',
   pubDate: '2013-12-24',
   coverUrl: null,
-  aladinLink: 'https://www.aladin.co.kr/shop/1',
+  infoLink: 'https://search.daum.net/search?q=1',
   description: 'desc',
 };
 
@@ -62,7 +62,7 @@ function emptyKnue(): Response {
 
 let fetchMock: ReturnType<typeof vi.spyOn>;
 
-describe('SearchBooksPage Aladin fallback', () => {
+describe('SearchBooksPage external search fallback', () => {
   beforeEach(() => {
     fetchMock = vi.spyOn(globalThis, 'fetch');
   });
@@ -70,7 +70,7 @@ describe('SearchBooksPage Aladin fallback', () => {
     fetchMock.mockRestore();
   });
 
-  it('shows Aladin results and records a request when KNUE has none', async () => {
+  it('shows external results and records a request when KNUE has none', async () => {
     let externalCalled = 0;
     let postCalled = 0;
 
@@ -83,7 +83,7 @@ describe('SearchBooksPage Aladin fallback', () => {
           externalCalled += 1;
           return new Response(
             JSON.stringify({
-              items: [aladinItem],
+              items: [externalItem],
               meta: {
                 count: 1,
                 totalResults: 1,
@@ -99,7 +99,7 @@ describe('SearchBooksPage Aladin fallback', () => {
           postCalled += 1;
           return new Response(
             JSON.stringify({
-              item: { id: 1, ...aladinItem, createdAt: '2026-06-05' },
+              item: { id: 1, ...externalItem, createdAt: '2026-06-05' },
             }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           );
@@ -118,13 +118,13 @@ describe('SearchBooksPage Aladin fallback', () => {
     ).toBeDefined();
     const requestButton = await screen.findByRole('button', { name: '신청' });
     await waitFor(() => expect(externalCalled).toBe(1));
-    expect(screen.getByText('클린 코드(알라딘)')).toBeDefined();
+    expect(screen.getByText('클린 코드(외부)')).toBeDefined();
 
     fireEvent.click(requestButton);
     await waitFor(() => expect(postCalled).toBe(1));
   });
 
-  it('does not query Aladin when KNUE has results', async () => {
+  it('does not query external search when KNUE has results', async () => {
     let externalCalled = 0;
     const knueItem = {
       id: 1,
@@ -179,9 +179,9 @@ describe('SearchBooksPage Aladin fallback', () => {
 
   it('only disables the card being requested while the 신청 is in flight', async () => {
     const secondItem = {
-      ...aladinItem,
+      ...externalItem,
       isbn13: '9788966262489',
-      title: '리팩터링(알라딘)',
+      title: '리팩터링(외부)',
     };
     let releasePost: (() => void) | undefined;
     const postGate = new Promise<void>((resolve) => {
@@ -196,7 +196,7 @@ describe('SearchBooksPage Aladin fallback', () => {
         if (url.includes('/api/external-search')) {
           return new Response(
             JSON.stringify({
-              items: [aladinItem, secondItem],
+              items: [externalItem, secondItem],
               meta: {
                 count: 2,
                 totalResults: 2,
@@ -212,7 +212,7 @@ describe('SearchBooksPage Aladin fallback', () => {
           await postGate;
           return new Response(
             JSON.stringify({
-              item: { id: 1, ...aladinItem, createdAt: '2026-06-05' },
+              item: { id: 1, ...externalItem, createdAt: '2026-06-05' },
             }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           );
@@ -226,7 +226,7 @@ describe('SearchBooksPage Aladin fallback', () => {
 
     renderPage('클린코드');
 
-    await screen.findByText('클린 코드(알라딘)');
+    await screen.findByText('클린 코드(외부)');
     const buttons = await screen.findAllByRole('button', { name: '신청' });
     expect(buttons).toHaveLength(2);
 
@@ -252,7 +252,7 @@ describe('SearchBooksPage Aladin fallback', () => {
         if (url.includes('/api/external-search')) {
           return new Response(
             JSON.stringify({
-              items: [aladinItem],
+              items: [externalItem],
               meta: {
                 count: 1,
                 totalResults: 1,
@@ -267,7 +267,7 @@ describe('SearchBooksPage Aladin fallback', () => {
         if (url.includes('/api/book-requests') && method === 'POST') {
           return new Response(
             JSON.stringify({
-              item: { id: 1, ...aladinItem, createdAt: '2026-06-05' },
+              item: { id: 1, ...externalItem, createdAt: '2026-06-05' },
             }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           );
@@ -288,12 +288,12 @@ describe('SearchBooksPage Aladin fallback', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
-  it('shows an error when the Aladin fallback request fails', async () => {
+  it('shows an error when the external fallback request fails', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = urlOf(input);
       if (url.includes('/api/external-search')) {
         return new Response(
-          JSON.stringify({ error: 'Aladin API unavailable' }),
+          JSON.stringify({ error: 'Book search API unavailable' }),
           {
             status: 502,
             headers: { 'Content-Type': 'application/json' },
@@ -310,7 +310,7 @@ describe('SearchBooksPage Aladin fallback', () => {
 
     expect(
       await screen.findByText(
-        '알라딘 검색에 실패했어요. 잠시 후 다시 시도해 주세요.',
+        '도서 검색에 실패했어요. 잠시 후 다시 시도해 주세요.',
       ),
     ).toBeDefined();
   });

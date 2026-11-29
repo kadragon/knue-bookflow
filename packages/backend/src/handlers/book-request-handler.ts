@@ -28,7 +28,7 @@ const createBookRequestSchema = z.object({
   publisher: z.string().nullable().optional(),
   pubDate: z.string().nullable().optional(),
   coverUrl: z.string().nullable().optional(),
-  aladinLink: z.string().nullable().optional(),
+  infoLink: z.string().nullable().optional(),
 });
 
 function toViewModel(record: BookRequestRecord): BookRequestViewModel {
@@ -41,7 +41,7 @@ function toViewModel(record: BookRequestRecord): BookRequestViewModel {
     publisher: record.publisher,
     pubDate: record.pub_date,
     coverUrl: record.cover_url,
-    aladinLink: record.aladin_link,
+    infoLink: record.aladin_link,
     createdAt: record.created_at ?? '',
   };
 }
@@ -97,7 +97,7 @@ export async function handleCreateBookRequest(
       publisher: payload.publisher ?? null,
       pub_date: payload.pubDate ?? null,
       cover_url: payload.coverUrl ?? null,
-      aladin_link: payload.aladinLink ?? null,
+      aladin_link: payload.infoLink ?? null,
     });
 
     return new Response(JSON.stringify({ item: toViewModel(created) }), {

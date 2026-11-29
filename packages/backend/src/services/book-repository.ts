@@ -386,7 +386,7 @@ export class BookRepository {
 /**
  * Convert charge and book info to a book record
  * @param charge - Library charge data
- * @param bookInfo - Optional Aladin book info
+ * @param bookInfo - Optional Kakao book info
  */
 export function createBookRecord(
   charge: Charge | ChargeHistory,

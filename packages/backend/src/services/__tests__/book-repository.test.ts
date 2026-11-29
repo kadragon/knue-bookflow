@@ -189,7 +189,7 @@ describe('BookRepository', () => {
         charge_id: '123',
         due_date: '2025-01-15',
         renew_count: 0,
-        cover_url: 'https://covers.aladin.co.kr/Big/1234567890.jpg',
+        cover_url: 'https://search1.kakaocdn.net/thumb/1234567890.jpg',
         description: 'Updated description',
       });
 
@@ -639,7 +639,7 @@ describe('createBookRecord', () => {
     });
   });
 
-  it('should create record with enriched book info from Aladin', () => {
+  it('should create record with enriched book info from Kakao', () => {
     const charge = createMockCharge({
       id: 456,
       title: 'Library Title',

@@ -1,31 +1,40 @@
 /**
- * External Search Handler (Aladin keyword search)
+ * External Search Handler (Kakao keyword search)
  * Surfaces books the KNUE library does NOT hold, so the user can request them.
  * Intended to be called by the frontend only when GET /api/search returns 0 hits.
  */
 
-import type { AladinKeywordSearchResult } from '../services';
-import { createAladinClient } from '../services';
-import type { AladinSearchItem, Env, ExternalSearchResultItem } from '../types';
+import type { KakaoKeywordSearchResult } from '../services';
+import {
+  createKakaoClient,
+  formatKakaoPubDate,
+  parseKakaoIsbn,
+} from '../services';
+import type {
+  Env,
+  ExternalSearchResultItem,
+  KakaoBookDocument,
+} from '../types';
 import { parsePaginationParams } from '../utils';
 
 type KeywordSearchFn = (
   query: string,
   max: number,
   offset: number,
-) => Promise<AladinKeywordSearchResult>;
+) => Promise<KakaoKeywordSearchResult>;
 
-function toResultItem(item: AladinSearchItem): ExternalSearchResultItem {
+function toResultItem(doc: KakaoBookDocument): ExternalSearchResultItem {
+  const { isbn, isbn13 } = parseKakaoIsbn(doc.isbn);
   return {
-    isbn13: item.isbn13,
-    isbn: item.isbn || null,
-    title: item.title,
-    author: item.author || null,
-    publisher: item.publisher || null,
-    pubDate: item.pubDate || null,
-    coverUrl: item.cover || null,
-    aladinLink: item.link || null,
-    description: item.description || null,
+    isbn13,
+    isbn: isbn || null,
+    title: doc.title,
+    author: (doc.authors ?? []).join(', ') || null,
+    publisher: doc.publisher || null,
+    pubDate: formatKakaoPubDate(doc.datetime) || null,
+    coverUrl: doc.thumbnail || null,
+    infoLink: doc.url || null,
+    description: doc.contents || null,
   };
 }
 
@@ -37,7 +46,11 @@ export async function handleExternalSearch(
   env: Env,
   request: Request,
   searchByKeyword: KeywordSearchFn = (query, max, offset) =>
-    createAladinClient(env.ALADIN_API_KEY).searchByKeyword(query, max, offset),
+    createKakaoClient(env.KAKAO_REST_API_KEY).searchByKeyword(
+      query,
+      max,
+      offset,
+    ),
 ): Promise<Response> {
   const url = new URL(request.url);
   const query = url.searchParams.get('query');
@@ -76,7 +89,7 @@ export async function handleExternalSearch(
   try {
     const { items, totalResults } = await searchByKeyword(trimmed, max, offset);
     // A request needs an isbn13 to be recordable; drop items without one.
-    const results = items.filter((i) => i.isbn13).map(toResultItem);
+    const results = items.map(toResultItem).filter((item) => item.isbn13);
 
     return new Response(
       JSON.stringify({
@@ -97,11 +110,11 @@ export async function handleExternalSearch(
       },
     );
   } catch (error) {
-    console.error('[ExternalSearch] Aladin search failed', error);
+    console.error('[ExternalSearch] Kakao search failed', error);
     return new Response(
       JSON.stringify({
         code: 'UPSTREAM_ERROR',
-        message: 'Aladin API unavailable',
+        message: 'Book search API unavailable',
       }),
       {
         status: 502,

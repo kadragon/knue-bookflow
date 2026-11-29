@@ -24,7 +24,7 @@ packages/
       index.ts                  # Worker entry — fetch + scheduled + queue dispatch
       handlers/                 # HTTP / Telegram handlers
       services/                 # API clients + D1 repositories + business orchestration
-      types/                    # env.ts, library.ts, aladin.ts, renewal.ts, database.ts
+      types/                    # env.ts, library.ts, kakao.ts, renewal.ts, database.ts
       utils/                    # date, pagination, response, logger, branch-volumes
     wrangler.toml               # bindings, route, cron, observability
   frontend/
@@ -44,7 +44,7 @@ packages/
 
 ```
 handlers/ → services/ → repositories (services/*-repository.ts) → DB binding
-                     ↘ external clients (library-client, aladin-client) → fetch
+                     ↘ external clients (library-client, kakao-client) → fetch
 utils/ and types/ are leaf — they import nothing from handlers/services.
 ```
 
@@ -52,7 +52,7 @@ utils/ and types/ are leaf — they import nothing from handlers/services.
 - Services own the business rules (renewal eligibility, broadcast composition).
 - Repositories are the **only** modules that may touch `env.DB`.
 - User-owned data is scoped by `user_id`: every repository method on books, notes (through books), note send stats, planned loans, dismissals and book requests takes `userId`. Handlers get it from the verified Cloudflare Access identity (`services/access-auth.ts`); library sync, renewal, alerts and the calendar feed use `OWNER_USER_ID`.
-- External clients (`library-client`, `aladin-client`) wrap `fetch` and never touch D1.
+- External clients (`library-client`, `kakao-client`) wrap `fetch` and never touch D1.
 
 ### Cross-package boundaries
 
@@ -80,20 +80,20 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 
 ## Scheduled & External Surfaces
 
-| Surface                                                                                  | Entry                       | Notes                                                         |
-| ---------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
-| Cron `0 3 * * *` UTC (12:00 KST)                                                         | `scheduled()` in `index.ts` | Runs due-soon broadcast + renewal pipeline in `ctx.waitUntil` |
-| `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/aladin/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`                |
-| `POST /trigger`                                                                          | sync-handler                | Manual sync entrypoint (admin only)                           |
-| Static assets                                                                            | `[assets] ASSETS`           | Frontend dist served from Worker                              |
+| Surface                                                                                | Entry                       | Notes                                                         |
+| -------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
+| Cron `0 3 * * *` UTC (12:00 KST)                                                       | `scheduled()` in `index.ts` | Runs due-soon broadcast + renewal pipeline in `ctx.waitUntil` |
+| `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/isbn/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`                |
+| `POST /trigger`                                                                        | sync-handler                | Manual sync entrypoint (admin only)                           |
+| Static assets                                                                          | `[assets] ASSETS`           | Frontend dist served from Worker                              |
 
 ## Key Abstractions
 
 1. **Repository factory** — `createXRepository(db)` returns a typed object; handlers never see `D1Database` directly.
-2. **External client factory** — `createLibraryClient(env)`, `createAladinClient(env)`; both encapsulate auth, retries, and parsing.
+2. **External client factory** — `createLibraryClient(env)`, `createKakaoClient(apiKey)`; both encapsulate auth, retries, and parsing.
 3. **`ctx.waitUntil` pipeline** — Scheduled work returns fast; durable work runs after response. Renewal and broadcast both use this.
 4. **`ReadStatus` tri-state** — `0` unread, `1` finished, `2` abandoned. Shared between backend and frontend through `@knue-bookflow/shared`.
-5. **Book source** — `books.source` is `library` (synced from the library account) or `manual` (registered from an Aladin search via `POST /api/books/manual`, `charge_id = manual:<uuid>`). Manual books have no library due date: due-date consumers (Telegram due-soon, calendar feed, return-sync ISBN + charge date fallback) read `library` rows only, finishing or abandoning a manual book sets its `discharge_date`, and a partial unique index (migration 0022) allows one on-loan manual copy per user and ISBN.
+5. **Book source** — `books.source` is `library` (synced from the library account) or `manual` (registered from an external book search via `POST /api/books/manual`, `charge_id = manual:<uuid>`). Manual books have no library due date: due-date consumers (Telegram due-soon, calendar feed, return-sync ISBN + charge date fallback) read `library` rows only, finishing or abandoning a manual book sets its `discharge_date`, and a partial unique index (migration 0022) allows one on-loan manual copy per user and ISBN.
 6. **Zod schemas at handler boundary** — Input parsing and validation happens before any service call. Schemas colocated with handlers.
 
 ## Observability

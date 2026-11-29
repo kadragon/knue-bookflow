@@ -91,8 +91,8 @@ if [[ -n "$raw_db_hits" ]]; then
     done <<< "$raw_db_hits"
 fi
 
-# 3b. Hardcoded telegram / library / aladin tokens (golden #3)
-secret_pattern='\b(TELEGRAM_BOT_TOKEN|ALADIN_API_KEY|LIBRARY_PASSWORD)\s*=\s*["'\''][^"'\''$]+["'\'']'
+# 3b. Hardcoded telegram / library / kakao tokens (golden #3)
+secret_pattern='\b(TELEGRAM_BOT_TOKEN|KAKAO_REST_API_KEY|LIBRARY_PASSWORD)\s*=\s*["'\''][^"'\''$]+["'\'']'
 secret_hits=$(grep -rEn --include='*.ts' \
     --exclude-dir=node_modules --exclude-dir=dist \
     "$secret_pattern" packages/ 2>/dev/null || true)
