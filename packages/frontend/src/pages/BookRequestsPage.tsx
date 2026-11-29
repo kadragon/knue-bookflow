@@ -110,7 +110,7 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
               mt: 0.5,
             }}
           >
-            Daum에서 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
+            도서 정보 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
           </Link>
         )}
         <Typography

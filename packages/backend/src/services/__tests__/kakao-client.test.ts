@@ -165,6 +165,24 @@ describe('KakaoClient', () => {
       expect(bookInfo?.title).toBe('Clean Code');
     });
 
+    it('matches the ISBN-10 counterpart of an ISBN-13 query', async () => {
+      mockDocsOnce([sampleDoc]);
+
+      const bookInfo = await client.lookupByIsbn('0132350882');
+
+      expect(bookInfo?.title).toBe('Clean Code');
+    });
+
+    it('does not accept a different edition as the requested ISBN', async () => {
+      mockDocsOnce([
+        { ...sampleDoc, title: 'Other', isbn: '1111111111 9781111111111' },
+      ]);
+
+      const bookInfo = await client.lookupByIsbn('9780132350884');
+
+      expect(bookInfo).toBeNull();
+    });
+
     it('returns null for empty ISBN without fetching', async () => {
       const bookInfo = await client.lookupByIsbn('');
 

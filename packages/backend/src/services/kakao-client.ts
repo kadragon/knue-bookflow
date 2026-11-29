@@ -82,6 +82,37 @@ export function formatKakaoPubDate(
   return match ? match[1] : '';
 }
 
+function isbn13CheckDigit(first12: string): string {
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += Number(first12[i]) * (i % 2 === 0 ? 1 : 3);
+  }
+  return String((10 - (sum % 10)) % 10);
+}
+
+function isbn10CheckDigit(first9: string): string {
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    sum += Number(first9[i]) * (10 - i);
+  }
+  const check = (11 - (sum % 11)) % 11;
+  return check === 10 ? 'X' : String(check);
+}
+
+/** The ISBN itself plus its ISBN-10/ISBN-13 counterpart (978 prefix only). */
+function isbnVariants(isbn: string): string[] {
+  const upper = isbn.toUpperCase();
+  if (/^\d{9}[\dX]$/.test(upper)) {
+    const first12 = `978${upper.slice(0, 9)}`;
+    return [upper, first12 + isbn13CheckDigit(first12)];
+  }
+  if (/^978\d{10}$/.test(upper)) {
+    const first9 = upper.slice(3, 12);
+    return [upper, first9 + isbn10CheckDigit(first9)];
+  }
+  return [upper];
+}
+
 function toBookInfo(doc: KakaoBookDocument): BookInfo {
   const { isbn, isbn13 } = parseKakaoIsbn(doc.isbn);
   return {
@@ -189,9 +220,23 @@ export class KakaoClient {
         return null;
       }
 
-      const doc =
-        documents.find((d) => d.isbn.split(/\s+/).includes(cleanIsbn)) ??
-        documents[0];
+      // Only accept a document for the requested ISBN (or its ISBN-10/13
+      // counterpart): a different edition would be stored under this ISBN.
+      const variants = isbnVariants(cleanIsbn);
+      const doc = documents.find((d) =>
+        (d.isbn ?? '')
+          .toUpperCase()
+          .split(/\s+/)
+          .some((part) => variants.includes(part)),
+      );
+      if (!doc) {
+        console.log(`[KakaoClient] No matching edition for ISBN: ${cleanIsbn}`);
+        isbnCache.set(cleanIsbn, {
+          value: null,
+          expiresAt: now + this.cacheTtlMs,
+        });
+        return null;
+      }
       const bookInfo = toBookInfo(doc);
 
       isbnCache.set(cleanIsbn, {
