@@ -64,10 +64,13 @@ export function parseKakaoIsbn(raw: string | undefined | null): {
   isbn13: string;
 } {
   const parts = (raw ?? '').split(/\s+/).filter(Boolean);
-  return {
-    isbn: parts.find((p) => p.length === 10) ?? '',
-    isbn13: parts.find((p) => p.length === 13) ?? '',
-  };
+  const isbn = parts.find((p) => p.length === 10) ?? '';
+  // Older titles may only carry an ISBN-10; derive the ISBN-13 so they stay
+  // recordable.
+  const isbn13 =
+    parts.find((p) => p.length === 13) ??
+    (isbn ? (isbnVariants(isbn)[1] ?? '') : '');
+  return { isbn, isbn13 };
 }
 
 /**
@@ -193,8 +196,11 @@ export class KakaoClient {
       return null;
     }
 
-    // Clean ISBN (remove hyphens)
-    const cleanIsbn = isbn.replace(/-/g, '');
+    // Clean ISBN (remove hyphens and whitespace)
+    const cleanIsbn = isbn.replace(/[\s-]/g, '');
+    if (!cleanIsbn) {
+      return null;
+    }
 
     const cached = isbnCache.get(cleanIsbn);
     if (cached && cached.expiresAt > Date.now()) {

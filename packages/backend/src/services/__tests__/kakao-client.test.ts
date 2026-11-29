@@ -83,6 +83,13 @@ describe('parseKakaoIsbn', () => {
     });
   });
 
+  it('derives the ISBN-13 when only an ISBN-10 is present', () => {
+    expect(parseKakaoIsbn('8966262473')).toEqual({
+      isbn: '8966262473',
+      isbn13: '9788966262472',
+    });
+  });
+
   it('handles an empty isbn10 (leading space)', () => {
     expect(parseKakaoIsbn(' 9788966262472')).toEqual({
       isbn: '',
@@ -91,10 +98,6 @@ describe('parseKakaoIsbn', () => {
   });
 
   it('handles a lone isbn10 and empty input', () => {
-    expect(parseKakaoIsbn('8966262473')).toEqual({
-      isbn: '8966262473',
-      isbn13: '',
-    });
     expect(parseKakaoIsbn('')).toEqual({ isbn: '', isbn13: '' });
   });
 });
@@ -181,6 +184,15 @@ describe('KakaoClient', () => {
       const bookInfo = await client.lookupByIsbn('9780132350884');
 
       expect(bookInfo).toBeNull();
+    });
+
+    it('ignores whitespace around the ISBN', async () => {
+      mockDocsOnce([sampleDoc]);
+
+      const bookInfo = await client.lookupByIsbn('9780132350884 ');
+
+      expect(bookInfo?.title).toBe('Clean Code');
+      expect(mockFetch.mock.calls[0][0]).toContain('query=9780132350884');
     });
 
     it('returns null for empty ISBN without fetching', async () => {

@@ -70,9 +70,27 @@ describe('handleExternalSearch', () => {
     expect(search).toHaveBeenCalledWith('클린 코드', 10, 0);
   });
 
+  it('derives the ISBN-13 for items that only carry an ISBN-10', async () => {
+    const search = vi.fn().mockResolvedValue({
+      items: [{ ...item, isbn: '8966262473' }],
+      totalResults: 1,
+    });
+    const req = new Request('http://localhost/api/external-search?query=x');
+    const res = await handleExternalSearch(makeEnv(), req, search);
+
+    const body = (await res.json()) as {
+      items: { isbn13: string; isbn: string }[];
+    };
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]).toMatchObject({
+      isbn13: '9788966262472',
+      isbn: '8966262473',
+    });
+  });
+
   it('filters out items without isbn13', async () => {
     const search = vi.fn().mockResolvedValue({
-      items: [item, { ...item, isbn: '8966262473' }],
+      items: [item, { ...item, isbn: '' }],
       totalResults: 2,
     });
     const req = new Request('http://localhost/api/external-search?query=x');
