@@ -426,16 +426,17 @@ describe('BookRepository', () => {
       const result = await repository.findByIsbnAndChargeDate(
         USER_ID,
         '9781234567890',
-        '2025-01-01',
+        '2025-01-01 08:00:00',
       );
 
       expect(result).toEqual(mockRecord);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date = ? LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       );
       expect(mockBind).toHaveBeenCalledWith(
         USER_ID,
         '9781234567890',
+        '2025-01-01 08:00:00',
         '2025-01-01',
       );
     });

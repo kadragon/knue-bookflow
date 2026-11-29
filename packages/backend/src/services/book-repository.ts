@@ -252,9 +252,9 @@ export class BookRepository {
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date = ? LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       )
-      .bind(userId, isbn, chargeDate)
+      .bind(userId, isbn, chargeDate, normalizeDateString(chargeDate))
       .all<BookRecord>();
 
     return result.results.length === 1 ? result.results[0] : null;
@@ -262,14 +262,14 @@ export class BookRepository {
 
   async findOutstandingLibraryLoans(
     userId: number,
-  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>[]> {
+  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn'>[]> {
     const result = await this.db
       .prepare(
-        `SELECT charge_id, isbn, charge_date FROM books
+        `SELECT charge_id, isbn FROM books
          WHERE user_id = ? AND source = 'library' AND discharge_date IS NULL`,
       )
       .bind(userId)
-      .all<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>>();
+      .all<Pick<BookRecord, 'charge_id' | 'isbn'>>();
 
     return result.results;
   }

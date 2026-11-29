@@ -1060,75 +1060,80 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
-  it('requires one matching library loan and prefers known charge IDs', async () => {
-    const db = createMigratedDatabase();
-    try {
-      const env = { ...baseEnv, DB: createSqliteD1(db) };
-      const repository = new BookRepository(env.DB);
-      const first = createMockCharge({ id: 100 });
-      const second = createMockCharge({ id: 101, chargeDate: '2025-01-02' });
-      const addLoan = (charge: Charge) =>
-        repository.saveBook(OWNER_USER_ID, createBookRecord(charge));
+  it.each([
+    ['date-only', '2025-01-01'],
+    ['timestamp', '2025-01-01 08:00:00'],
+  ])(
+    'requires a unique ISBN fallback for a %s loan date',
+    async (_, storedChargeDate) => {
+      const db = createMigratedDatabase();
+      try {
+        const env = { ...baseEnv, DB: createSqliteD1(db) };
+        const repository = new BookRepository(env.DB);
+        const first = createMockCharge({ id: 100 });
+        const second = createMockCharge({ id: 101, chargeDate: '2025-01-02' });
+        await repository.saveBook(OWNER_USER_ID, {
+          ...createBookRecord(first),
+          charge_date: storedChargeDate,
+        });
+        await repository.saveBook(OWNER_USER_ID, {
+          ...createBookRecord({ ...second, id: 102 }),
+          charge_date: '2025-01-02 08:00:00',
+        });
+        await repository.saveBook(OWNER_USER_ID, createBookRecord(second));
 
-      const legacyChargeDate = '2025-01-01 08:00:00';
-      await repository.saveBook(OWNER_USER_ID, {
-        ...createBookRecord(first),
-        charge_date: legacyChargeDate,
-      });
-      await addLoan({ ...second, id: 102 });
-      await addLoan(second);
+        const fallback = createMockChargeHistory({
+          id: 999,
+          chargeDate: '2025-01-01 08:00:00',
+          dischargeDate: '2025-01-11 15:00:00',
+        });
+        const ambiguous = createMockChargeHistory({
+          id: 998,
+          chargeDate: '2025-01-02 08:00:00',
+        });
+        const exact = createMockChargeHistory({
+          id: 102,
+          chargeDate: second.chargeDate,
+        });
 
-      const fallback = createMockChargeHistory({
-        id: 999,
-        chargeDate: legacyChargeDate,
-        dischargeDate: '2025-01-11 15:00:00',
-      });
-      const ambiguous = createMockChargeHistory({
-        id: 998,
-        chargeDate: second.chargeDate,
-      });
-      const exact = createMockChargeHistory({
-        id: 102,
-        chargeDate: second.chargeDate,
-      });
+        vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+        mockLibraryClient.login.mockResolvedValue(undefined);
+        mockLibraryClient.getCharges.mockResolvedValue([]);
+        mockLibraryClient.getChargeHistories.mockResolvedValue({
+          list: [fallback, ambiguous, exact, exact],
+          totalCount: 4,
+        });
 
-      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
-      mockLibraryClient.login.mockResolvedValue(undefined);
-      mockLibraryClient.getCharges.mockResolvedValue([]);
-      mockLibraryClient.getChargeHistories.mockResolvedValue({
-        list: [fallback, ambiguous, exact, exact],
-        totalCount: 4,
-      });
+        expect((await syncBooksCore(env)).returned).toBe(2);
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '100'),
+        ).toMatchObject({
+          discharge_date: fallback.dischargeDate,
+        });
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '102'),
+        ).toMatchObject({
+          discharge_date: exact.dischargeDate,
+        });
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '101'),
+        ).toMatchObject({
+          discharge_date: null,
+        });
+        expect(
+          await repository.markLibraryLoanReturned(OWNER_USER_ID, '102', exact),
+        ).toBe(false);
 
-      expect((await syncBooksCore(env)).returned).toBe(2);
-      expect(
-        await repository.findByChargeId(OWNER_USER_ID, '100'),
-      ).toMatchObject({
-        discharge_date: fallback.dischargeDate,
-      });
-      expect(
-        await repository.findByChargeId(OWNER_USER_ID, '102'),
-      ).toMatchObject({
-        discharge_date: exact.dischargeDate,
-      });
-      expect(
-        await repository.findByChargeId(OWNER_USER_ID, '101'),
-      ).toMatchObject({
-        discharge_date: null,
-      });
-      expect(
-        await repository.markLibraryLoanReturned(OWNER_USER_ID, '102', exact),
-      ).toBe(false);
-
-      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
-      expect((await syncBooksCore(env)).returned).toBe(0);
-      expect(
-        await repository.findByChargeId(OWNER_USER_ID, '101'),
-      ).toMatchObject({
-        discharge_date: null,
-      });
-    } finally {
-      db.close();
-    }
-  });
+        vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+        expect((await syncBooksCore(env)).returned).toBe(0);
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '101'),
+        ).toMatchObject({
+          discharge_date: null,
+        });
+      } finally {
+        db.close();
+      }
+    },
+  );
 });

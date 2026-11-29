@@ -471,7 +471,7 @@ async function fetchAndProcessReturns(
     const isbn = history.biblio.isbn;
     const chargeDate = history.chargeDate;
     const possibleMatch = Array.from(pendingLoans.values()).some(
-      (loan) => loan.isbn === isbn && loan.charge_date === chargeDate,
+      (loan) => loan.isbn === isbn,
     );
     if (
       !possibleMatch ||
