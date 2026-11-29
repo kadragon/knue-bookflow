@@ -41,8 +41,7 @@ const createBook = (overrides: Partial<BookItem> = {}): BookItem => ({
   ...overrides,
 });
 
-const renderApp = () => {
-  const queryClient = createTestQueryClient();
+const renderApp = (queryClient = createTestQueryClient()) => {
   render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
@@ -151,6 +150,45 @@ describe('App Component', () => {
       ).toBeGreaterThan(0);
     },
   );
+
+  it('hides a cached admin action while checking the current identity', async () => {
+    let resolveIdentity: (response: Response) => void = () => {};
+    const identity = new Promise<Response>((resolve) => {
+      resolveIdentity = resolve;
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['me'], { isAdmin: true });
+    mockBooks([createBook()], identity);
+    renderApp(queryClient);
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(['me'])?.fetchStatus).toBe('fetching'),
+    );
+    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+
+    resolveIdentity(Response.json({ isAdmin: false }));
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['me'])).toEqual({ isAdmin: false }),
+    );
+    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+  });
+
+  it('lets an admin recover from a failed identity lookup', async () => {
+    const books = [createBook()];
+    mockBooks(books, Response.json({ error: 'Unavailable' }, { status: 503 }));
+    renderApp();
+
+    const retryButton = await screen.findByRole('button', {
+      name: '권한 다시 확인',
+    });
+    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+
+    mockBooks(books, Response.json({ isAdmin: true }));
+    fireEvent.click(retryButton);
+
+    expect(await screen.findByRole('button', { name: '갱신' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: '권한 다시 확인' })).toBeNull();
+  });
 
   it('renders N번째 대여 when loanOrdinal is greater than 1', async () => {
     mockBooks([createBook({ loanOrdinal: 3 })]);

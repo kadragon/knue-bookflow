@@ -807,6 +807,8 @@ function BookshelfPage() {
   const queryClient = useQueryClient();
   const { data, isLoading, isError } = useBooks();
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
+  const canTriggerRenewal =
+    me.isSuccess && me.fetchStatus === 'idle' && me.data?.isAdmin === true;
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
@@ -922,7 +924,12 @@ function BookshelfPage() {
         actions={
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <ManualBookRegisterButton onClick={() => setIsRegisterOpen(true)} />
-            {me.isSuccess && me.data.isAdmin === true && (
+            {me.isError && me.fetchStatus === 'idle' && (
+              <Button size="small" onClick={() => void me.refetch()}>
+                권한 다시 확인
+              </Button>
+            )}
+            {canTriggerRenewal && (
               <Button
                 variant="contained"
                 startIcon={<PlayArrowIcon />}
