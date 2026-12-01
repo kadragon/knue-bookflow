@@ -3,71 +3,52 @@ import { createTheme } from '@mui/material/styles';
 const theme = createTheme({
   palette: {
     mode: 'light',
-    background: {
-      default: '#fafbfc',
-      paper: '#ffffff',
-    },
+    background: { default: '#f4f5f6', paper: '#ffffff' },
     primary: {
-      main: '#7EB8DA', // Pastel Blue
-      light: '#A8D4F0',
-      dark: '#5A9BC4',
+      main: '#256ef4',
+      light: '#d8e5fd',
+      dark: '#0b50d0',
       contrastText: '#ffffff',
     },
     secondary: {
-      main: '#A8D5BA', // Pastel Mint
-      light: '#C4E8D1',
-      dark: '#8BC4A0',
-      contrastText: '#2D5A3F',
+      main: '#256ef4',
+      light: '#d8e5fd',
+      dark: '#0b50d0',
+      contrastText: '#ffffff',
     },
-    success: {
-      main: '#A8D5BA', // Pastel Green
-      light: '#C4E8D1',
-      dark: '#8BC4A0',
-      contrastText: '#2D5A3F',
-    },
-    warning: {
-      main: '#F5D89A', // Pastel Yellow
-      light: '#FBE9B8',
-      dark: '#E5C77A',
-      contrastText: '#5C4A1F',
-    },
-    error: {
-      main: '#F4A7B9', // Pastel Pink
-      light: '#FACDD8',
-      dark: '#E8899F',
-      contrastText: '#5C1F2E',
-    },
-    text: {
-      primary: '#2C3E50',
-      secondary: '#6B7C8A',
-    },
+    success: { main: '#228738', contrastText: '#ffffff' },
+    warning: { main: '#9e6a00', light: '#fff3db', contrastText: '#ffffff' },
+    error: { main: '#de3412', contrastText: '#ffffff' },
+    info: { main: '#0b78cb', contrastText: '#ffffff' },
+    text: { primary: '#1e2124', secondary: '#6d7882' },
+    divider: '#cdd1d5',
   },
   typography: {
     fontFamily:
-      '"Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif',
+      '"Pretendard GOV Variable", "Pretendard GOV", -apple-system, BlinkMacSystemFont, system-ui, sans-serif',
+    body1: { fontSize: '17px' },
+    body2: { fontSize: '15px' },
+    button: { fontSize: '17px' },
     h1: {
-      fontSize: '2.5rem',
+      fontSize: '24px',
       fontWeight: 700,
+      '@media (min-width:900px)': { fontSize: '32px' },
     },
     h2: {
-      fontSize: '2rem',
-      fontWeight: 600,
+      fontSize: '22px',
+      fontWeight: 700,
+      '@media (min-width:900px)': { fontSize: '24px' },
     },
-    h3: {
-      fontSize: '1.5rem',
-      fontWeight: 600,
-    },
+    h3: { fontSize: '19px', fontWeight: 700 },
   },
-  shape: {
-    borderRadius: 12,
-  },
+  shape: { borderRadius: 4 },
   components: {
     MuiButton: {
       styleOverrides: {
         root: {
           textTransform: 'none',
           fontWeight: 600,
-          borderRadius: 8,
+          borderRadius: 4,
         },
       },
       defaultProps: {
@@ -79,7 +60,7 @@ const theme = createTheme({
         root: {
           backgroundImage: 'none',
           backgroundColor: '#ffffff',
-          border: '1px solid rgba(0, 0, 0, 0.12)',
+          border: '1px solid #cdd1d5',
         },
       },
       defaultProps: {
@@ -92,7 +73,7 @@ const theme = createTheme({
           backgroundImage: 'none',
           backgroundColor: '#ffffff',
           boxShadow: 'none',
-          borderBottom: '1px solid rgba(0, 0, 0, 0.12)',
+          borderBottom: '1px solid #cdd1d5',
         },
       },
       defaultProps: {
