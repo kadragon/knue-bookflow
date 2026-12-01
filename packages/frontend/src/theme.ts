@@ -40,6 +40,17 @@ const theme = createTheme({
       '@media (min-width:900px)': { fontSize: '24px' },
     },
     h3: { fontSize: '19px', fontWeight: 700 },
+    h4: {
+      fontSize: '24px',
+      fontWeight: 700,
+      '@media (min-width:900px)': { fontSize: '32px' },
+    },
+    h5: {
+      fontSize: '22px',
+      fontWeight: 700,
+      '@media (min-width:900px)': { fontSize: '24px' },
+    },
+    h6: { fontSize: '19px', fontWeight: 700 },
   },
   shape: { borderRadius: 4 },
   components: {
