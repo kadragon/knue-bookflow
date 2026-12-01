@@ -5,6 +5,7 @@
  * Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-backend-refactor-001, task_id: TASK-019, TASK-023, TASK-079
  */
 
+import type { ReadingDates } from '@knue-bookflow/shared';
 import { z } from 'zod';
 import {
   createBookRepository,
@@ -86,6 +87,42 @@ export async function handleUpdateReadStatus(
   }
 }
 
+const readingDatesSchema = z
+  .object({
+    readingStartedOn: z.iso.date().nullable(),
+    readingEndedOn: z.iso.date().nullable(),
+  })
+  .refine(
+    ({ readingStartedOn, readingEndedOn }) =>
+      !readingStartedOn ||
+      !readingEndedOn ||
+      readingStartedOn <= readingEndedOn,
+  );
+
+export async function handleUpdateReadingDates(
+  env: Env,
+  userId: number,
+  bookId: number,
+  request: Request,
+): Promise<Response> {
+  const parsed = readingDatesSchema.safeParse(
+    await request.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return jsonResponse({ error: 'Invalid reading dates' }, { status: 400 });
+  }
+  const bookRepo = createBookRepository(env.DB);
+  const updated = await bookRepo.updateReadingDates(
+    userId,
+    bookId,
+    parsed.data,
+  );
+  if (!updated) {
+    return jsonResponse({ error: 'Manual book not found' }, { status: 404 });
+  }
+  return jsonResponse(parsed.data);
+}
+
 /**
  * Get a single book by ID with notes
  * Trace: spec_id: SPEC-book-detail-001, task_id: TASK-030
@@ -129,7 +166,14 @@ export async function handleGetBook(
       updatedAt: note.updated_at ?? '',
     }));
 
-    const bookView = deriveBookViewModel(record, notes.length);
+    const bookView: BookViewModel & Partial<ReadingDates> = deriveBookViewModel(
+      record,
+      notes.length,
+    );
+    if (record.source === 'manual') {
+      bookView.readingStartedOn = record.reading_started_on ?? null;
+      bookView.readingEndedOn = record.reading_ended_on ?? null;
+    }
 
     return new Response(
       JSON.stringify({

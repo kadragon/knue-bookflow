@@ -103,7 +103,7 @@ export interface TriggerResponse {
 export interface NoteViewModel {
   id: number;
   bookId: number;
-  pageNumber: number;
+  pageNumber: number | null;
   content: string;
   createdAt: string;
   updatedAt: string;
@@ -136,7 +136,7 @@ export type NoteResponse = NoteApiResponse;
  * Create note request body
  */
 export interface CreateNoteRequest {
-  page_number: number;
+  page_number?: number | null;
   content: string;
 }
 
@@ -144,7 +144,7 @@ export interface CreateNoteRequest {
  * Update note request body
  */
 export interface UpdateNoteRequest {
-  page_number?: number;
+  page_number?: number | null;
   content?: string;
 }
 
@@ -159,8 +159,13 @@ export interface DeleteNoteResponse {
 // Book Detail Types
 // =============================================================================
 
+export interface ReadingDates {
+  readingStartedOn: string | null;
+  readingEndedOn: string | null;
+}
+
 export interface BookDetailResponse {
-  book: BookViewModel;
+  book: BookViewModel & Partial<ReadingDates>;
   notes: NoteViewModel[];
 }
 

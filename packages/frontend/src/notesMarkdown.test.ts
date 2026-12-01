@@ -8,7 +8,11 @@ const book = {
   isbn13: '9788936433598',
 } as Pick<BookItem, 'title' | 'author' | 'isbn13'>;
 
-function note(id: number, pageNumber: number, content: string): NoteItem {
+function note(
+  id: number,
+  pageNumber: number | null,
+  content: string,
+): NoteItem {
   return {
     id,
     bookId: 1,
@@ -53,6 +57,14 @@ describe('formatBookNotesMarkdown', () => {
         '',
       ].join('\n'),
     );
+  });
+
+  it('groups notes without pages without emitting a null page number', () => {
+    const md = formatBookNotesMarkdown(book, [
+      note(2, 5, 'Numbered'),
+      note(1, null, 'Unnumbered'),
+    ]);
+    expect(md).toContain('## 페이지 미지정\n\n> Unnumbered\n\n## p. 5');
   });
 
   it('keeps blank lines inside a note within the same blockquote', () => {

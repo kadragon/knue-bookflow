@@ -28,6 +28,8 @@ export interface BookRecord {
   charge_date: string;
   due_date: string;
   discharge_date?: string | null;
+  reading_started_on?: string | null;
+  reading_ended_on?: string | null;
   renew_count: number;
   is_renewable?: 0 | 1 | null;
   is_read?: number;
@@ -56,7 +58,7 @@ export interface RenewalLog {
 export interface NoteRecord {
   id?: number;
   book_id: number;
-  page_number: number;
+  page_number: number | null;
   content: string;
   created_at?: string;
   updated_at?: string;
