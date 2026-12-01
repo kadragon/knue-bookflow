@@ -43,13 +43,21 @@ export function BottomNavigation() {
       }}
       elevation={3}
     >
-      <MuiBottomNavigation value={location.pathname} onChange={handleChange}>
+      <MuiBottomNavigation
+        component="nav"
+        aria-label="주 메뉴"
+        showLabels
+        value={location.pathname}
+        onChange={handleChange}
+      >
         {navigationItems.map((item) => (
           <BottomNavigationAction
             key={item.value}
             label={item.label}
             value={item.value}
             icon={item.icon}
+            aria-current={location.pathname === item.value ? 'page' : undefined}
+            sx={{ minWidth: 0, px: 0.5 }}
           />
         ))}
       </MuiBottomNavigation>

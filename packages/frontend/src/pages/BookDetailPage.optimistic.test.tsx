@@ -93,6 +93,39 @@ describe('BookDetailPage optimistic read-status', () => {
     );
   }
 
+  it('hides the download action when there are no notes', async () => {
+    mockDetail(Promise.resolve(new Response()));
+    renderDetail();
+    expect(
+      await screen.findByText('아직 작성된 노트가 없습니다.'),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole('button', { name: 'Markdown 다운로드' }),
+    ).toBeNull();
+  });
+
+  it('offers Markdown download when notes exist', async () => {
+    fetchMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          book: makeBook(),
+          notes: [
+            { id: 1, pageNumber: 1, content: '메모', createdAt: '2025-01-01' },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    renderDetail();
+    expect(
+      (
+        (await screen.findByRole('button', {
+          name: 'Markdown 다운로드',
+        })) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
+  });
+
   it('shows a manual book registration date without a due date', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) =>
       /\/api\/books\/1$/.test(urlOf(input))
