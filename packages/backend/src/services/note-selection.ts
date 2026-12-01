@@ -33,7 +33,7 @@ export interface NoteSelectionDeps {
 interface NoteCandidateRow {
   note_id: number;
   book_id: number;
-  page_number: number;
+  page_number: number | null;
   content: string;
   note_created_at?: string | null;
   note_updated_at?: string | null;

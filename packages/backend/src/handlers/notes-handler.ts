@@ -5,14 +5,38 @@
  * Trace: spec_id: SPEC-notes-002, task_id: TASK-023
  */
 
+import { z } from 'zod';
 import { createBookRepository, createNoteRepository } from '../services';
-import type {
-  CreateNoteRequest,
-  Env,
-  NoteRecord,
-  NoteViewModel,
-  UpdateNoteRequest,
-} from '../types';
+import type { Env, NoteRecord, NoteViewModel } from '../types';
+
+const noteFields = z.object({
+  page_number: z
+    .number()
+    .int()
+    .positive('must be a positive integer')
+    .nullable()
+    .optional(),
+  content: z.string().trim().min(1, 'must be a non-empty string'),
+});
+
+const updateNoteSchema = noteFields
+  .partial()
+  .refine(
+    (data) => data.page_number !== undefined || data.content !== undefined,
+    'page_number or content is required',
+  );
+
+function invalidNote(error: z.ZodError): Response {
+  const issue = error.issues[0];
+  return Response.json(
+    {
+      error: issue.path.length
+        ? `${issue.path.join('.')}: ${issue.message}`
+        : issue.message,
+    },
+    { status: 400 },
+  );
+}
 
 /**
  * Convert NoteRecord to NoteViewModel
@@ -71,38 +95,10 @@ export async function handleCreateNote(
   env: Env,
   userId: number,
   bookId: number,
-  body: CreateNoteRequest,
+  body: unknown,
 ): Promise<Response> {
-  // Validate request body
-  if (!body.page_number || !body.content) {
-    return new Response(
-      JSON.stringify({ error: 'page_number and content are required' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
-  }
-
-  if (typeof body.page_number !== 'number' || body.page_number < 1) {
-    return new Response(
-      JSON.stringify({ error: 'page_number must be a positive number' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
-  }
-
-  if (typeof body.content !== 'string' || body.content.trim() === '') {
-    return new Response(
-      JSON.stringify({ error: 'content must be a non-empty string' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
-  }
+  const parsed = noteFields.safeParse(body);
+  if (!parsed.success) return invalidNote(parsed.error);
 
   const noteRepository = createNoteRepository(env.DB);
   const bookRepository = createBookRepository(env.DB);
@@ -118,8 +114,8 @@ export async function handleCreateNote(
 
   const note = await noteRepository.create(userId, {
     book_id: bookId,
-    page_number: body.page_number,
-    content: body.content.trim(),
+    page_number: parsed.data.page_number ?? null,
+    content: parsed.data.content,
   });
 
   if (!note) {
@@ -143,42 +139,10 @@ export async function handleUpdateNote(
   env: Env,
   userId: number,
   noteId: number,
-  body: UpdateNoteRequest,
+  body: unknown,
 ): Promise<Response> {
-  // Validate request body
-  if (!body.page_number && !body.content) {
-    return new Response(
-      JSON.stringify({ error: 'page_number or content is required' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
-    );
-  }
-
-  if (body.page_number !== undefined) {
-    if (typeof body.page_number !== 'number' || body.page_number < 1) {
-      return new Response(
-        JSON.stringify({ error: 'page_number must be a positive number' }),
-        {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      );
-    }
-  }
-
-  if (body.content !== undefined) {
-    if (typeof body.content !== 'string' || body.content.trim() === '') {
-      return new Response(
-        JSON.stringify({ error: 'content must be a non-empty string' }),
-        {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      );
-    }
-  }
+  const parsed = updateNoteSchema.safeParse(body);
+  if (!parsed.success) return invalidNote(parsed.error);
 
   const noteRepository = createNoteRepository(env.DB);
 
@@ -190,15 +154,7 @@ export async function handleUpdateNote(
     });
   }
 
-  const updates: Partial<Pick<NoteRecord, 'page_number' | 'content'>> = {};
-  if (body.page_number !== undefined) {
-    updates.page_number = body.page_number;
-  }
-  if (body.content !== undefined) {
-    updates.content = body.content.trim();
-  }
-
-  const updated = await noteRepository.update(userId, noteId, updates);
+  const updated = await noteRepository.update(userId, noteId, parsed.data);
 
   if (!updated) {
     return new Response(JSON.stringify({ error: 'Failed to update note' }), {

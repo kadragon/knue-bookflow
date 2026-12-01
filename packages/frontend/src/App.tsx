@@ -415,14 +415,19 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
 
   const notes = notesData?.notes || [];
 
+  const invalidateQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['notes', book.dbId] });
+    queryClient.invalidateQueries({ queryKey: ['book', book.dbId] });
+    queryClient.invalidateQueries({ queryKey: ['books'] });
+    onNotesChanged();
+  };
+
   // Create note mutation
   const createMutation = useMutation({
-    mutationFn: (data: { page_number: number; content: string }) =>
+    mutationFn: (data: { page_number: number | null; content: string }) =>
       createNote(book.dbId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes', book.dbId] });
-      queryClient.invalidateQueries({ queryKey: ['books'] });
-      onNotesChanged();
+      invalidateQueries();
       setFormData({ pageNumber: '', content: '' });
       setIsFormOpen(false);
     },
@@ -435,12 +440,10 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
       data,
     }: {
       noteId: number;
-      data: { page_number: number; content: string };
+      data: { page_number: number | null; content: string };
     }) => updateNote(noteId, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes', book.dbId] });
-      queryClient.invalidateQueries({ queryKey: ['books'] });
-      onNotesChanged();
+      invalidateQueries();
       setFormData({ pageNumber: '', content: '' });
       setIsFormOpen(false);
       setEditingNote(null);
@@ -451,9 +454,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
   const deleteMutation = useMutation({
     mutationFn: (noteId: number) => deleteNote(noteId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes', book.dbId] });
-      queryClient.invalidateQueries({ queryKey: ['books'] });
-      onNotesChanged();
+      invalidateQueries();
       setDeleteConfirmId(null);
     },
   });
@@ -468,10 +469,10 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
   // Handle form submission
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.pageNumber || !formData.content.trim()) return;
+    if (!formData.content.trim()) return;
 
     const data = {
-      page_number: parseInt(formData.pageNumber, 10),
+      page_number: formData.pageNumber ? Number(formData.pageNumber) : null,
       content: formData.content.trim(),
     };
 
@@ -508,7 +509,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
   const handleEdit = (note: NoteItem) => {
     setEditingNote(note);
     setFormData({
-      pageNumber: String(note.pageNumber),
+      pageNumber: String(note.pageNumber ?? ''),
       content: note.content,
     });
     setIsFormOpen(true);
@@ -529,7 +530,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
             <Stack spacing={2}>
               <TextField
                 fullWidth
-                label="페이지"
+                label="페이지 (선택)"
                 type="number"
                 value={formData.pageNumber}
                 onChange={(e) =>
@@ -538,7 +539,6 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
                     pageNumber: e.target.value,
                   })
                 }
-                required
                 size="small"
                 slotProps={{ htmlInput: { min: 1 } }}
               />
@@ -598,12 +598,14 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
                 mb: 1,
               }}
             >
-              <Chip
-                label={`p. ${note.pageNumber}`}
-                size="small"
-                color="primary"
-              />
-              <Box>
+              {note.pageNumber != null && (
+                <Chip
+                  label={`p. ${note.pageNumber}`}
+                  size="small"
+                  color="primary"
+                />
+              )}
+              <Box sx={{ ml: 'auto' }}>
                 <IconButton
                   size="small"
                   onClick={() => handleEdit(note)}

@@ -98,7 +98,7 @@ export class NoteRepository {
 
     // Build dynamic update query
     const fields: string[] = ['updated_at = ?'];
-    const values: (string | number)[] = [now];
+    const values: (string | number | null)[] = [now];
 
     if (updates.page_number !== undefined) {
       fields.push('page_number = ?');

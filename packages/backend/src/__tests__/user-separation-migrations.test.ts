@@ -255,3 +255,44 @@ describe('per-user separation migrations (0016-0020)', () => {
     ).toEqual([]);
   });
 });
+
+it('preserves existing notes, draw history, and note ID allocation when making pages optional', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    applyMigrations(db, before);
+    seedSingleUserData(db);
+    applyMigrations(
+      db,
+      all.filter((name) => name >= '0016' && name < '0023'),
+    );
+    db.exec(`INSERT INTO notes (id, book_id, page_number, content) VALUES (99, 1, 12, 'Deleted');
+      DELETE FROM notes WHERE id = 99;`);
+    const original = snapshot(db);
+    applyMigrations(
+      db,
+      all.filter((name) => name.startsWith('0023')),
+    );
+
+    expect(rows(db, SNAPSHOT_QUERIES.notes)).toEqual(original.notes);
+    expect(rows(db, SNAPSHOT_QUERIES.note_send_stats)).toEqual(
+      original.note_send_stats,
+    );
+    expect(rows(db, 'PRAGMA foreign_key_check')).toEqual([]);
+    expect(
+      db
+        .prepare(
+          "INSERT INTO notes (book_id, content) VALUES (1, 'No page') RETURNING id, page_number",
+        )
+        .get(),
+    ).toEqual({
+      id: 100,
+      page_number: null,
+    });
+    db.exec('DELETE FROM notes WHERE id = 3');
+    expect(
+      rows(db, 'SELECT note_id FROM note_send_stats ORDER BY note_id'),
+    ).toEqual([{ note_id: 9 }]);
+  } finally {
+    db.close();
+  }
+});

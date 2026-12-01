@@ -133,7 +133,7 @@ describe('Notes Handler', () => {
         error?: string;
         success?: boolean;
       };
-      expect(body.error).toContain('positive number');
+      expect(body.error).toContain('positive integer');
     });
 
     it('should validate content', async () => {
@@ -148,7 +148,7 @@ describe('Notes Handler', () => {
         error?: string;
         success?: boolean;
       };
-      expect(body.error).toContain('page_number and content are required');
+      expect(body.error).toContain('content: must be a non-empty string');
     });
   });
 

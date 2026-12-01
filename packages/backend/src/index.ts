@@ -15,6 +15,7 @@ import {
   handleBooksApi,
   handleCreateManualBook,
   handleGetBook,
+  handleUpdateReadingDates,
   handleUpdateReadStatus,
 } from './handlers/books-handler';
 import { handleGetCalendarFeed } from './handlers/calendar-feed-handler';
@@ -52,12 +53,7 @@ import {
   logRenewalResults,
   type RenewalConfig,
 } from './services';
-import type {
-  CreateNoteRequest,
-  CronPhase,
-  Env,
-  UpdateNoteRequest,
-} from './types';
+import type { CronPhase, Env } from './types';
 import {
   DEFAULT_RENEWAL_DAYS_BEFORE_DUE,
   DEFAULT_RENEWAL_MAX_COUNT,
@@ -321,6 +317,18 @@ async function routeAuthenticatedRequest(
     return handleUpdateReadStatus(env, userId, bookId, request);
   }
 
+  const readingDatesMatch = url.pathname.match(
+    /^\/api\/books\/(\d+)\/reading-dates$/,
+  );
+  if (readingDatesMatch && request.method === 'PUT') {
+    return handleUpdateReadingDates(
+      env,
+      userId,
+      Number(readingDatesMatch[1]),
+      request,
+    );
+  }
+
   // Notes API endpoints
   // GET /api/books/:id/notes - Get notes for a book
   // POST /api/books/:id/notes - Create a note
@@ -333,7 +341,7 @@ async function routeAuthenticatedRequest(
     }
 
     if (request.method === 'POST') {
-      const body = (await request.json()) as CreateNoteRequest;
+      const body = await request.json().catch(() => null);
       return handleCreateNote(env, userId, bookId, body);
     }
   }
@@ -345,7 +353,7 @@ async function routeAuthenticatedRequest(
     const noteId = parseInt(noteMatch[1], 10);
 
     if (request.method === 'PUT') {
-      const body = (await request.json()) as UpdateNoteRequest;
+      const body = await request.json().catch(() => null);
       return handleUpdateNote(env, userId, noteId, body);
     }
 

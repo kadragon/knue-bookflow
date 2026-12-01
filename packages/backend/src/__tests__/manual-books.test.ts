@@ -307,6 +307,76 @@ describe('POST /api/books/manual', () => {
   });
 });
 
+describe('reading dates and notes on a book', () => {
+  it('round-trips optional dates for the manual book owner only', async () => {
+    const { item } = (await (await register()).json()) as {
+      item: BookViewModel;
+    };
+    const bookPath = `/api/books/${item.dbId}`;
+    const saveDates = (body: unknown, as = MEMBER, path = bookPath) =>
+      call(`${path}/reading-dates`, { as, method: 'PUT', body });
+    const dates = {
+      readingStartedOn: '2026-11-01',
+      readingEndedOn: '2026-11-07',
+    };
+    for (const readingEndedOn of [
+      '2026-10-31',
+      '2026-11-31',
+      '2026-11-07T00:00:00Z',
+    ]) {
+      expect((await saveDates({ ...dates, readingEndedOn })).status).toBe(400);
+    }
+    expect((await saveDates(dates, ADMIN)).status).toBe(404);
+    db.exec(`INSERT INTO books (id, user_id, charge_id, title, charge_date, due_date)
+      VALUES (99, 2, 'library:99', 'Library', '2026-11-10', '2026-11-27')`);
+    expect((await saveDates(dates, MEMBER, '/api/books/99')).status).toBe(404);
+
+    expect((await saveDates(dates)).status).toBe(200);
+    await setReadStatus(item.dbId, 'finished');
+    const readBook = async () => (await call(bookPath, { as: MEMBER })).json();
+    expect(await readBook()).toMatchObject({
+      book: { ...dates, chargeDate: TODAY_KST, dischargeDate: TODAY_KST },
+    });
+
+    const partialDates = { ...dates, readingEndedOn: null };
+    expect((await saveDates(partialDates)).status).toBe(200);
+    expect(await readBook()).toMatchObject({ book: partialDates });
+  });
+
+  it('creates a note without a page and allows adding and clearing its page', async () => {
+    const { item } = (await (await register()).json()) as {
+      item: BookViewModel;
+    };
+    const notesPath = `/api/books/${item.dbId}/notes`;
+    const created = await call(notesPath, {
+      as: MEMBER,
+      method: 'POST',
+      body: { content: 'Book impression' },
+    });
+    expect(created.status).toBe(201);
+    const { note } = (await created.json()) as {
+      note: { id: number; pageNumber: number | null };
+    };
+    expect(note.pageNumber).toBeNull();
+
+    const edit = (body: unknown) =>
+      call(`/api/notes/${note.id}`, { as: MEMBER, method: 'PUT', body });
+    expect((await edit({ page_number: 1.5 })).status).toBe(400);
+    expect(await (await edit({ page_number: 42 })).json()).toMatchObject({
+      note: { pageNumber: 42 },
+    });
+    expect(
+      await (await edit({ content: 'Edited impression' })).json(),
+    ).toMatchObject({
+      note: { pageNumber: 42 },
+    });
+    expect((await edit({ page_number: null })).status).toBe(200);
+    expect(await (await call(notesPath, { as: MEMBER })).json()).toMatchObject({
+      notes: [{ id: note.id, pageNumber: null, content: 'Edited impression' }],
+    });
+  });
+});
+
 describe('read status of a manual book', () => {
   it('discharges it when finished or abandoned and restores it when unread', async () => {
     const { item } = (await (await register()).json()) as {

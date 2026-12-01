@@ -13,6 +13,7 @@ import type {
   CreateBookRequestPayload,
   CreateManualBookPayload,
   CreateManualBookResponse,
+  CreateNoteRequest,
   DueStatus,
   ExternalSearchResponse,
   ExternalSearchResultItem,
@@ -26,10 +27,12 @@ import type {
   PlannedLoanPayload,
   PlannedLoansResponse,
   PracticeSheetResponse,
+  ReadingDates,
   ReadStatus,
   SearchBookItem,
   SearchBooksResponse,
   SyncResponse,
+  UpdateNoteRequest,
 } from '@knue-bookflow/shared';
 
 export class ApiError extends Error {
@@ -105,6 +108,19 @@ export const getBook = async (bookId: number): Promise<BookDetailResponse> => {
   return res.json();
 };
 
+export const updateReadingDates = async (
+  bookId: number,
+  dates: ReadingDates,
+): Promise<ReadingDates> => {
+  const res = await fetch(`/api/books/${bookId}/reading-dates`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(dates),
+  });
+  if (!res.ok) throw new Error('Failed to save reading dates');
+  return res.json();
+};
+
 export const updateReadStatus = async (
   bookId: number,
   readStatus: ReadStatus,
@@ -163,7 +179,7 @@ export const getNotes = async (bookId: number): Promise<NotesResponse> => {
 
 export const createNote = async (
   bookId: number,
-  data: { page_number: number; content: string },
+  data: CreateNoteRequest,
 ): Promise<NoteResponse> => {
   const res = await fetch(`/api/books/${bookId}/notes`, {
     method: 'POST',
@@ -182,7 +198,7 @@ export const createNote = async (
 
 export const updateNote = async (
   noteId: number,
-  data: { page_number?: number; content?: string },
+  data: UpdateNoteRequest,
 ): Promise<NoteResponse> => {
   const res = await fetch(`/api/notes/${noteId}`, {
     method: 'PUT',

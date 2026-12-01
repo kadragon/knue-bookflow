@@ -5,6 +5,7 @@
  * Trace: spec_id: SPEC-book-detail-001, task_id: TASK-030,TASK-031
  */
 
+import type { ReadingDates } from '@knue-bookflow/shared';
 import {
   ArrowBack as ArrowBackIcon,
   Delete as DeleteIcon,
@@ -45,6 +46,7 @@ import {
   type NoteItem,
   type ReadStatus,
   updateNote,
+  updateReadingDates,
   updateReadStatus,
 } from '../api';
 import { Header } from '../components/Header';
@@ -102,13 +104,146 @@ function ConfirmDialog({
   );
 }
 
+function ReadingDatesEditor({
+  book,
+  disabled,
+}: {
+  book: BookDetailResponse['book'];
+  disabled: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<ReadingDates | null>(null);
+  const start = draft?.readingStartedOn ?? '';
+  const end = draft?.readingEndedOn ?? '';
+  const invalidRange = Boolean(start && end && start > end);
+  const mutation = useMutation({
+    mutationFn: (dates: ReadingDates) => updateReadingDates(book.dbId, dates),
+    onSuccess: (dates) => {
+      const queryKey = ['book', book.dbId];
+      queryClient.setQueryData<BookDetailResponse>(queryKey, (detail) =>
+        detail ? { ...detail, book: { ...detail.book, ...dates } } : detail,
+      );
+      void queryClient.invalidateQueries({ queryKey });
+      setDraft(null);
+    },
+  });
+
+  return (
+    <Box>
+      <Stack spacing={1}>
+        <Box>
+          <Typography variant="caption" color="text.secondary">
+            독서 시작일
+          </Typography>
+          <Typography variant="body2">
+            {book.readingStartedOn ?? '미입력'}
+          </Typography>
+        </Box>
+        <Box>
+          <Typography variant="caption" color="text.secondary">
+            독서 종료일
+          </Typography>
+          <Typography variant="body2">
+            {book.readingEndedOn ?? '미입력'}
+          </Typography>
+        </Box>
+        <Button
+          size="small"
+          sx={{ alignSelf: 'flex-start' }}
+          disabled={disabled}
+          onClick={() => {
+            mutation.reset();
+            setDraft({
+              readingStartedOn: book.readingStartedOn ?? null,
+              readingEndedOn: book.readingEndedOn ?? null,
+            });
+          }}
+        >
+          독서 날짜 수정
+        </Button>
+      </Stack>
+      <Dialog
+        open={draft !== null}
+        onClose={() => {
+          if (!mutation.isPending) setDraft(null);
+        }}
+        aria-labelledby="reading-dates-title"
+      >
+        <DialogTitle id="reading-dates-title">독서 날짜 수정</DialogTitle>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (draft && !invalidRange && !mutation.isPending)
+              mutation.mutate(draft);
+          }}
+        >
+          <DialogContent>
+            <Stack spacing={2} sx={{ pt: 1 }}>
+              <TextField
+                label="독서 시작일"
+                type="date"
+                value={start}
+                slotProps={{ inputLabel: { shrink: true } }}
+                disabled={mutation.isPending}
+                onChange={(event) =>
+                  setDraft({
+                    readingStartedOn: event.target.value || null,
+                    readingEndedOn: end || null,
+                  })
+                }
+              />
+              <TextField
+                label="독서 종료일"
+                type="date"
+                value={end}
+                slotProps={{ inputLabel: { shrink: true } }}
+                disabled={mutation.isPending}
+                error={invalidRange}
+                helperText={
+                  invalidRange
+                    ? '종료일은 시작일과 같거나 이후여야 합니다.'
+                    : undefined
+                }
+                onChange={(event) =>
+                  setDraft({
+                    readingStartedOn: start || null,
+                    readingEndedOn: event.target.value || null,
+                  })
+                }
+              />
+              {mutation.isError && (
+                <Alert severity="error">독서 날짜를 저장하지 못했습니다.</Alert>
+              )}
+            </Stack>
+          </DialogContent>
+          <DialogActions>
+            <Button
+              onClick={() => setDraft(null)}
+              disabled={mutation.isPending}
+            >
+              취소
+            </Button>
+            <Button
+              type="submit"
+              variant="contained"
+              disabled={invalidRange || mutation.isPending}
+            >
+              저장
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+    </Box>
+  );
+}
+
 // Book Info Panel (Left Side)
 function BookInfoPanel({
   book,
   onReadStatusChange,
   isUpdating,
 }: {
-  book: BookItem;
+  book: BookDetailResponse['book'];
   onReadStatusChange: (readStatus: ReadStatus) => void;
   isUpdating: boolean;
 }) {
@@ -224,7 +359,13 @@ function BookInfoPanel({
             </Typography>
           </Box>
 
-          {!isManual && (
+          {isManual ? (
+            <ReadingDatesEditor
+              key={book.dbId}
+              book={book}
+              disabled={isUpdating}
+            />
+          ) : (
             <Box>
               <Typography variant="caption" color="text.secondary">
                 반납 예정일
@@ -291,13 +432,14 @@ function NotesPanel({
   // Shared query invalidation logic
   const invalidateQueries = () => {
     queryClient.invalidateQueries({ queryKey: ['book', bookId] });
+    queryClient.invalidateQueries({ queryKey: ['notes', bookId] });
     queryClient.invalidateQueries({ queryKey: ['books'] });
     onNotesChanged();
   };
 
   // Create note mutation
   const createMutation = useMutation({
-    mutationFn: (data: { page_number: number; content: string }) =>
+    mutationFn: (data: { page_number: number | null; content: string }) =>
       createNote(bookId, data),
     onSuccess: () => {
       invalidateQueries();
@@ -313,7 +455,7 @@ function NotesPanel({
       data,
     }: {
       noteId: number;
-      data: { page_number: number; content: string };
+      data: { page_number: number | null; content: string };
     }) => updateNote(noteId, data),
     onSuccess: () => {
       invalidateQueries();
@@ -338,10 +480,10 @@ function NotesPanel({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.pageNumber || !formData.content.trim()) return;
+    if (!formData.content.trim()) return;
 
     const data = {
-      page_number: parseInt(formData.pageNumber, 10),
+      page_number: formData.pageNumber ? Number(formData.pageNumber) : null,
       content: formData.content.trim(),
     };
 
@@ -355,7 +497,7 @@ function NotesPanel({
   const handleEdit = (note: NoteItem) => {
     setEditingNote(note);
     setFormData({
-      pageNumber: String(note.pageNumber),
+      pageNumber: String(note.pageNumber ?? ''),
       content: note.content,
     });
     setIsFormOpen(true);
@@ -430,13 +572,12 @@ function NotesPanel({
               <Stack spacing={2}>
                 <TextField
                   fullWidth
-                  label="페이지"
+                  label="페이지 (선택)"
                   type="number"
                   value={formData.pageNumber}
                   onChange={(e) =>
                     setFormData({ ...formData, pageNumber: e.target.value })
                   }
-                  required
                   size="small"
                   slotProps={{ htmlInput: { min: 1 } }}
                 />
@@ -492,12 +633,14 @@ function NotesPanel({
                     mb: 1,
                   }}
                 >
-                  <Chip
-                    label={`p. ${note.pageNumber}`}
-                    size="small"
-                    color="primary"
-                  />
-                  <Box>
+                  {note.pageNumber != null && (
+                    <Chip
+                      label={`p. ${note.pageNumber}`}
+                      size="small"
+                      color="primary"
+                    />
+                  )}
+                  <Box sx={{ ml: 'auto' }}>
                     <IconButton
                       size="small"
                       onClick={() => handleEdit(note)}

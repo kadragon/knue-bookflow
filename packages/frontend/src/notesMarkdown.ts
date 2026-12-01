@@ -36,13 +36,16 @@ export function formatBookNotesMarkdown(
   lines.push('');
 
   const sorted = [...notes].sort(
-    (a, b) => a.pageNumber - b.pageNumber || a.id - b.id,
+    (a, b) => (a.pageNumber ?? 0) - (b.pageNumber ?? 0) || a.id - b.id,
   );
-  let currentPage: number | null = null;
+  let currentPage: number | null | undefined;
   for (const note of sorted) {
     if (note.pageNumber !== currentPage) {
       currentPage = note.pageNumber;
-      lines.push(`## p. ${currentPage}`, '');
+      lines.push(
+        currentPage === null ? '## 페이지 미지정' : `## p. ${currentPage}`,
+        '',
+      );
     }
     lines.push(toBlockquote(note.content), '');
   }

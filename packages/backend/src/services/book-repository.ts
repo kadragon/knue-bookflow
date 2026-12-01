@@ -1,3 +1,4 @@
+import type { ReadingDates } from '@knue-bookflow/shared';
 /**
  * Book Repository
  * Data access layer for D1 database operations. Every books query is scoped
@@ -184,6 +185,27 @@ export class BookRepository {
       );
     }
     return updated;
+  }
+
+  async updateReadingDates(
+    userId: number,
+    id: number,
+    dates: ReadingDates,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE books SET reading_started_on = ?, reading_ended_on = ?, updated_at = ?
+       WHERE id = ? AND user_id = ? AND source = 'manual'`,
+      )
+      .bind(
+        dates.readingStartedOn,
+        dates.readingEndedOn,
+        new Date().toISOString(),
+        id,
+        userId,
+      )
+      .run();
+    return result.meta.changes > 0;
   }
 
   /**
