@@ -401,18 +401,20 @@ function NotesPanel({
           <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
             독서 노트 ({notes.length})
           </Typography>
-          <Tooltip title="개인 메모가 담긴 파일입니다. 공개 저장소에 올리지 마세요.">
-            <span>
+          {notes.length > 0 && (
+            <Tooltip
+              describeChild
+              title="개인 메모가 담긴 파일입니다. 공개 저장소에 올리지 마세요."
+            >
               <Button
                 size="small"
                 startIcon={<DownloadIcon />}
                 onClick={handleExportMarkdown}
-                disabled={notes.length === 0}
               >
                 Markdown 다운로드
               </Button>
-            </span>
-          </Tooltip>
+            </Tooltip>
+          )}
         </Box>
 
         {error && (
