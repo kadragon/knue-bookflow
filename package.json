@@ -31,15 +31,15 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "simple-git-hooks": "^2.14.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "vite": "^8.3.8"
+    "vite": "^8.4.0"
   }
 }
