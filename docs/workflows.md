@@ -8,7 +8,7 @@ Expand a short prompt into a feature spec before any code.
 
 1. Write `docs/design/{feature}.md`: user stories, high-level technical approach, phased task list. **No granular code yet** — errors compound.
 2. Get user approval. Do not proceed without it.
-3. Generate `backlog.md` items from the approved spec.
+3. Create GitHub issues labeled `task-queue` from the approved spec.
 
 Skip `plan` for trivial fixes or single-handler tweaks.
 
@@ -35,30 +35,21 @@ The primary cycle. Delegation checkpoints are **named steps**, not optional refe
 
 **Step 4 — Post-implementation QA (mandatory).** Always delegate verification — the agent that wrote the code does NOT grade it. Use `pr-review-toolkit:code-reviewer`, `/codex:review`, or a fresh subagent. Grade against the sprint contract, not vibes.
 
-**Step 5 — Feature-complete evaluation.** When the backlog item is done, delegate a product evaluation against `docs/eval-criteria.md`. Generator-Evaluator separation is non-negotiable.
+**Step 5 — Feature-complete evaluation.** When the task-queue issue is done, delegate a product evaluation against `docs/eval-criteria.md`. Generator-Evaluator separation is non-negotiable.
 
-`backlog.md` item shape:
+Each task-queue issue should describe the goal and source, list concrete done-when acceptance criteria, and break the work into ordered steps where useful.
 
-```markdown
-## Feature Name
-
-> Goal: what and why.
-> Design: docs/design/{feature}.md
-> Done-when: (concrete acceptance criteria — agreed BEFORE coding)
-
-- [ ] Step 1 — simplest case
-- [ ] Step 2 — builds on previous
-```
+The approved spec remains the source for design details; link it from the issue when applicable.
 
 ## `draft` — Documentation
 
-Write or update `docs/`. Ground every claim in current code (read it; don't paraphrase memory). Do not modify production code. If the doc reveals a missing constraint, add a `backlog.md` item — don't fix in place.
+Write or update `docs/`. Ground every claim in current code (read it; don't paraphrase memory). Do not modify production code. If the doc reveals a missing constraint, create a GitHub issue labeled `task-queue` — don't fix in place.
 
 ## `constrain` — Architectural Enforcement
 
 1. Write the structural test, lint pattern, or hook first.
 2. Run it.
-3. If existing code violates → add remediation to `backlog.md`. Don't fix here.
+3. If existing code violates → create a remediation issue labeled `task-queue`. Don't fix here.
 4. Update `docs/architecture.md` to record the new rule.
 
 ## `sweep` — Garbage Collection
@@ -66,7 +57,7 @@ Write or update `docs/`. Ground every claim in current code (read it; don't para
 Fight entropy between features.
 
 - Run `bash tools/sweep.sh`.
-- Findings → `tasks.md` tagged `[doc]`, `[constraint]`, `[debt]`, `[harness]`.
+- Findings → create GitHub issues labeled `task-queue` with the appropriate `[doc]`, `[constraint]`, `[debt]`, or `[harness]` tag.
 - Fix trivials inline; defer complex ones.
 - Periodically (quarterly or post model-upgrade) include the **load-bearing assessment**: for each harness component, ask "is this still compensating for a real model limitation?" Remove or simplify what isn't.
 
@@ -82,12 +73,12 @@ Adversarial multi-agent root-cause investigation. Only when a high-stakes bug su
 
 ## Permitted Side-Effects
 
-| Primary | Permitted side-effect                                                    |
-| ------- | ------------------------------------------------------------------------ |
-| `code`  | Add `[doc]` or `[constraint]` item to `tasks.md` when discovering issues |
-| `code`  | Update directly-relevant docs after implementation lands                 |
-| `draft` | Add `backlog.md` item if doc reveals missing behavior                    |
-| `sweep` | Fix trivial `[doc]` items inline                                         |
+| Primary | Permitted side-effect                                                                                   |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| `code`  | Create a GitHub issue labeled `task-queue` with a `[doc]` or `[constraint]` tag when discovering issues |
+| `code`  | Update directly-relevant docs after implementation lands                                                |
+| `draft` | Create a GitHub issue labeled `task-queue` if doc reveals missing behavior                              |
+| `sweep` | Fix trivial `[doc]` items inline                                                                        |
 
 Not permitted: writing production code during `draft` or `sweep`.
 
@@ -145,4 +136,4 @@ status: active | evaluating | done | failed
 (populated by the evaluator at Step 5)
 ```
 
-`harness-sync` C reconciles `tasks.md` against `backlog.md`. Do not invent fields beyond this schema.
+`tasks.md` holds only the active Sprint Contract; persistent work items live in GitHub issues labeled `task-queue`. Do not invent fields beyond this schema.

@@ -25,6 +25,8 @@ Invariants. Violations block commits or fail review.
 
 ## Delegation
 
+The work queue is GitHub issues labeled `task-queue`. `tasks.md` holds only the active Sprint Contract.
+
 Single-maintainer project — most edits are direct. Delegate only when an objective trigger fires.
 
 | Trigger (objective)                                               | Delegate to                       | Model   |

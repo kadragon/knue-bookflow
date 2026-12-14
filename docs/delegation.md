@@ -50,16 +50,16 @@ All triggers are **objective and measurable** — no "unfamiliar module" or "if 
 | First edit of session in `packages/backend/src/`                                 | Explore agent                                        | Target dir, `docs/architecture.md`                           | sonnet |
 | Change touches ≥3 directories OR ≥5 files                                        | Explore agent + Plan                                 | Changed paths, `docs/architecture.md`, `docs/conventions.md` | sonnet |
 | Edit in `packages/backend/migrations/`, `wrangler.toml`, or `.github/workflows/` | Plan agent (impact review before edit)               | Target file, recent neighbours, golden principles            | sonnet |
-| Implementation task ≥3 files from backlog                                        | Implementation subagent                              | Spec, `docs/conventions.md`, reference files                 | sonnet |
+| Implementation task ≥3 files from a GitHub issue labeled `task-queue`            | Implementation subagent                              | Spec, `docs/conventions.md`, reference files                 | sonnet |
 | After implementation (always, even if direct edit)                               | `pr-review-toolkit:code-reviewer` or `/codex:review` | Diff, `docs/conventions.md`, golden principles               | sonnet |
 | Feature complete                                                                 | Product evaluator (or human)                         | Done-when criteria, `docs/eval-criteria.md`                  | opus   |
 
 ### Background (non-blocking)
 
-| Trigger                          | Delegate to                | Context                     |
-| -------------------------------- | -------------------------- | --------------------------- |
-| After commit on a feature branch | Code reviewer (background) | Commit hash, changed files  |
-| Periodic between features        | `bash tools/sweep.sh`      | tasks.md / backlog.md paths |
+| Trigger                          | Delegate to                | Context                                       |
+| -------------------------------- | -------------------------- | --------------------------------------------- |
+| After commit on a feature branch | Code reviewer (background) | Commit hash, changed files                    |
+| Periodic between features        | `bash tools/sweep.sh`      | tasks.md / GitHub issues labeled `task-queue` |
 
 ### Escalation
 
@@ -139,7 +139,7 @@ Anti-patterns ("unfamiliar", "complex", "if unsure", "significant") are rejected
 ## Applying Sub-Agent Output
 
 - **Structural fix** (typo, missing import) → apply in current cycle.
-- **Behavioral change** (new feature, changed logic) → add to `backlog.md`. Never apply directly.
+- **Behavioral change** (new feature, changed logic) → add a GitHub issue labeled `task-queue`. Never apply directly.
 - **Contradicts a design doc** → surface both options to the user; do not pick.
 
 ## Handoff Across Sessions

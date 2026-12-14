@@ -59,7 +59,7 @@ Will this run safely in production?
 | Score | Description                                                                                                                           |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | 5     | Scheduled work uses `ctx.waitUntil`; structured logs; no new secret without a `wrangler secret put` note in the PR; rollback obvious. |
-| 4     | One operational concern noted with a follow-up backlog item.                                                                          |
+| 4     | One operational concern noted with a follow-up GitHub issue labeled `task-queue`.                                                     |
 | 3     | Code runs but logs are sparse; rollback requires reading code.                                                                        |
 | 2     | New cron / external call without observability or backoff.                                                                            |
 | 1     | Could exhaust the Worker CPU budget, leak credentials, or corrupt D1 state.                                                           |
@@ -116,12 +116,12 @@ For long-running builds where sprint decomposition is overkill, write the contra
 
 ## Evaluator Execution Protocol
 
-1. Read the sprint contract / done-when from `tasks.md` or `backlog.md`.
+1. Read the sprint contract / done-when from `tasks.md` or the GitHub issue labeled `task-queue`.
 2. Read this file for grading standards.
 3. Read relevant project docs (`docs/architecture.md`, `docs/conventions.md`).
 4. Exercise the feature: API call, cron trigger, or code review of the diff.
 5. Grade each criterion **with specific evidence** before assigning a score.
-6. Below threshold → write findings as new `backlog.md` items → loop back to fix → re-evaluate.
+6. Below threshold → write findings as new GitHub issues labeled `task-queue` → loop back to fix → re-evaluate.
 7. All pass → feature done.
 
 ## Evaluator Self-Deception
