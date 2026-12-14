@@ -1,7 +1,0 @@
-# Backlog
-
-## Now
-
-(none)
-
-## Someday
