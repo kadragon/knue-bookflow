@@ -31,9 +31,9 @@ Single-maintainer project — most edits are direct. Delegate only when an objec
 
 | Trigger (objective)                                               | Delegate to                       | Model   |
 | ----------------------------------------------------------------- | --------------------------------- | ------- |
-| First edit of session in `packages/backend/src/`                  | Explore agent                     | sonnet  |
-| Change touches ≥3 directories or ≥5 files                         | Explore + Plan                    | sonnet  |
-| Modifying `migrations/`, `wrangler.toml`, or `.github/workflows/` | Plan agent (impact review first)  | sonnet  |
+| First edit of session in `packages/backend/src/`                  | Explore agent                     | opus    |
+| Change touches ≥3 directories or ≥5 files                         | Explore + Plan                    | opus    |
+| Modifying `migrations/`, `wrangler.toml`, or `.github/workflows/` | Plan agent (impact review first)  | opus    |
 | Same failure x2                                                   | `codex:rescue` for second opinion | (codex) |
 | Pre-merge sanity check on a diff                                  | `/codex:review`                   | (codex) |
 
