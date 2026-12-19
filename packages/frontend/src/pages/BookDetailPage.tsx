@@ -40,18 +40,16 @@ import {
   type ApiResponse,
   type BookDetailResponse,
   type BookItem,
-  createNote,
-  deleteNote,
   getBook,
   type NoteItem,
   type ReadStatus,
-  updateNote,
   updateReadingDates,
   updateReadStatus,
 } from '../api';
 import { Header } from '../components/Header';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { useNoteEditor } from '../hooks/useNoteEditor';
 import {
   formatDdayLabel,
   getLoanStatusChip,
@@ -424,10 +422,6 @@ function NotesPanel({
   onNotesChanged: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
-  const [formData, setFormData] = useState({ pageNumber: '', content: '' });
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
   // Shared query invalidation logic
   const invalidateQueries = () => {
@@ -437,91 +431,23 @@ function NotesPanel({
     onNotesChanged();
   };
 
-  // Create note mutation
-  const createMutation = useMutation({
-    mutationFn: (data: { page_number: number | null; content: string }) =>
-      createNote(bookId, data),
-    onSuccess: () => {
-      invalidateQueries();
-      setFormData({ pageNumber: '', content: '' });
-      setIsFormOpen(false);
-    },
-  });
-
-  // Update note mutation
-  const updateMutation = useMutation({
-    mutationFn: ({
-      noteId,
-      data,
-    }: {
-      noteId: number;
-      data: { page_number: number | null; content: string };
-    }) => updateNote(noteId, data),
-    onSuccess: () => {
-      invalidateQueries();
-      setFormData({ pageNumber: '', content: '' });
-      setIsFormOpen(false);
-      setEditingNote(null);
-    },
-  });
-
-  // Delete note mutation
-  const deleteMutation = useMutation({
-    mutationFn: (noteId: number) => deleteNote(noteId),
-    onSuccess: () => {
-      invalidateQueries();
-      setDeleteConfirmId(null);
-    },
-  });
-
-  const isSaving = createMutation.isPending || updateMutation.isPending;
-  const error =
-    createMutation.error || updateMutation.error || deleteMutation.error;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.content.trim()) return;
-
-    const data = {
-      page_number: formData.pageNumber ? Number(formData.pageNumber) : null,
-      content: formData.content.trim(),
-    };
-
-    if (editingNote) {
-      updateMutation.mutate({ noteId: editingNote.id, data });
-    } else {
-      createMutation.mutate(data);
-    }
-  };
-
-  const handleEdit = (note: NoteItem) => {
-    setEditingNote(note);
-    setFormData({
-      pageNumber: String(note.pageNumber ?? ''),
-      content: note.content,
-    });
-    setIsFormOpen(true);
-  };
-
-  const handleCancel = () => {
-    setIsFormOpen(false);
-    setEditingNote(null);
-    setFormData({ pageNumber: '', content: '' });
-  };
-
-  const handleDeleteClick = (noteId: number) => {
-    setDeleteConfirmId(noteId);
-  };
-
-  const handleDeleteConfirm = () => {
-    if (deleteConfirmId !== null) {
-      deleteMutation.mutate(deleteConfirmId);
-    }
-  };
-
-  const handleDeleteCancel = () => {
-    setDeleteConfirmId(null);
-  };
+  const {
+    isFormOpen,
+    openForm,
+    editingNote,
+    formData,
+    setFormData,
+    deleteConfirmId,
+    isSaving,
+    isDeleting,
+    error,
+    handleSubmit,
+    handleEdit,
+    handleCancel,
+    handleDeleteClick,
+    handleDeleteConfirm,
+    handleDeleteCancel,
+  } = useNoteEditor({ bookId, onInvalidate: invalidateQueries });
 
   const handleExportMarkdown = () => {
     downloadMarkdown(
@@ -609,7 +535,7 @@ function NotesPanel({
           <Button
             fullWidth
             variant="outlined"
-            onClick={() => setIsFormOpen(true)}
+            onClick={openForm}
             sx={{ borderStyle: 'dashed', py: 2 }}
           >
             + 노트 추가
@@ -652,7 +578,7 @@ function NotesPanel({
                       size="small"
                       onClick={() => handleDeleteClick(note.id)}
                       color="error"
-                      disabled={deleteMutation.isPending}
+                      disabled={isDeleting}
                       aria-label="노트 삭제"
                     >
                       <DeleteIcon fontSize="small" />
