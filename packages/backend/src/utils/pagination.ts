@@ -25,8 +25,7 @@ export type PaginationValues = {
 };
 
 export type PaginationParseResult =
-  | { values: PaginationValues }
-  | { response: Response };
+  { values: PaginationValues } | { response: Response };
 
 function parseIntParam(value: string | null, fallback: number): number {
   if (!value) {
