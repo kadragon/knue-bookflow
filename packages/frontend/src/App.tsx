@@ -34,15 +34,11 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
   type ApiResponse,
   type BookItem,
-  createNote,
-  deleteNote,
   getBooks,
   getMe,
   getNotes,
-  type NoteItem,
   type ReadStatus,
   triggerWorkflow,
-  updateNote,
   updateReadStatus,
 } from './api';
 import { BottomNavigation } from './components/BottomNavigation';
@@ -57,6 +53,7 @@ import {
   filterBooks,
   type StatFilter,
 } from './filterBooks';
+import { useNoteEditor } from './hooks/useNoteEditor';
 import {
   formatDdayLabel,
   getLoanStatusChip,
@@ -396,10 +393,6 @@ interface NoteModalProps {
 function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
   const queryClient = useQueryClient();
   const dialogContentRef = useRef<HTMLDivElement>(null);
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
-  const [formData, setFormData] = useState({ pageNumber: '', content: '' });
-  const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
   // Fetch notes using react-query
   const {
@@ -422,81 +415,25 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
     onNotesChanged();
   };
 
-  // Create note mutation
-  const createMutation = useMutation({
-    mutationFn: (data: { page_number: number | null; content: string }) =>
-      createNote(book.dbId, data),
-    onSuccess: () => {
-      invalidateQueries();
-      setFormData({ pageNumber: '', content: '' });
-      setIsFormOpen(false);
-    },
-  });
+  const {
+    isFormOpen,
+    openForm,
+    editingNote,
+    formData,
+    setFormData,
+    deleteConfirmId,
+    isSaving,
+    isDeleting,
+    error: mutationError,
+    handleSubmit,
+    handleEdit,
+    handleCancel,
+    handleDeleteClick,
+    handleDeleteConfirm,
+    handleDeleteCancel,
+  } = useNoteEditor({ bookId: book.dbId, onInvalidate: invalidateQueries });
 
-  // Update note mutation
-  const updateMutation = useMutation({
-    mutationFn: ({
-      noteId,
-      data,
-    }: {
-      noteId: number;
-      data: { page_number: number | null; content: string };
-    }) => updateNote(noteId, data),
-    onSuccess: () => {
-      invalidateQueries();
-      setFormData({ pageNumber: '', content: '' });
-      setIsFormOpen(false);
-      setEditingNote(null);
-    },
-  });
-
-  // Delete note mutation
-  const deleteMutation = useMutation({
-    mutationFn: (noteId: number) => deleteNote(noteId),
-    onSuccess: () => {
-      invalidateQueries();
-      setDeleteConfirmId(null);
-    },
-  });
-
-  const isSaving = createMutation.isPending || updateMutation.isPending;
-  const error =
-    fetchError ||
-    createMutation.error ||
-    updateMutation.error ||
-    deleteMutation.error;
-
-  // Handle form submission
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.content.trim()) return;
-
-    const data = {
-      page_number: formData.pageNumber ? Number(formData.pageNumber) : null,
-      content: formData.content.trim(),
-    };
-
-    if (editingNote) {
-      updateMutation.mutate({ noteId: editingNote.id, data });
-    } else {
-      createMutation.mutate(data);
-    }
-  };
-
-  // Handle delete confirmation
-  const handleDeleteClick = (noteId: number) => {
-    setDeleteConfirmId(noteId);
-  };
-
-  const handleDeleteConfirm = () => {
-    if (deleteConfirmId !== null) {
-      deleteMutation.mutate(deleteConfirmId);
-    }
-  };
-
-  const handleDeleteCancel = () => {
-    setDeleteConfirmId(null);
-  };
+  const error = fetchError || mutationError;
 
   // Scroll to top when editing a note
   useEffect(() => {
@@ -504,23 +441,6 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
       dialogContentRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [editingNote]);
-
-  // Handle edit
-  const handleEdit = (note: NoteItem) => {
-    setEditingNote(note);
-    setFormData({
-      pageNumber: String(note.pageNumber ?? ''),
-      content: note.content,
-    });
-    setIsFormOpen(true);
-  };
-
-  // Cancel form
-  const handleCancel = () => {
-    setIsFormOpen(false);
-    setEditingNote(null);
-    setFormData({ pageNumber: '', content: '' });
-  };
 
   const renderEntrySection = () => (
     <Box sx={{ mb: 3 }}>
@@ -568,7 +488,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
         <Button
           fullWidth
           variant="outlined"
-          onClick={() => setIsFormOpen(true)}
+          onClick={openForm}
           sx={{ borderStyle: 'dashed', py: 2 }}
         >
           + 노트 추가
@@ -617,7 +537,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
                   size="small"
                   onClick={() => handleDeleteClick(note.id)}
                   color="error"
-                  disabled={deleteMutation.isPending}
+                  disabled={isDeleting}
                   aria-label="노트 삭제"
                 >
                   <DeleteIcon fontSize="small" />
