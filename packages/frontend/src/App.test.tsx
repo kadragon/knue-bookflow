@@ -295,6 +295,121 @@ describe('App Component', () => {
       }
       expect(writes).toEqual([]);
     });
+
+    // Holds every write until the test answers it.
+    const holdWrites = () => {
+      const writes: { request: string; respond: () => void }[] = [];
+      let notes = [
+        { id: 7, pageNumber: 1, content: 'note A' },
+        { id: 8, pageNumber: 2, content: 'note B' },
+      ];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (method !== 'GET') {
+          return new Promise<Response>((resolve) => {
+            writes.push({
+              request: `${method} ${url}`,
+              respond: () => {
+                if (method === 'DELETE') {
+                  notes = notes.filter(({ id }) => !url.endsWith(`/${id}`));
+                }
+                resolve(Response.json({ success: true }));
+              },
+            });
+          });
+        }
+        if (url === '/api/me') {
+          return Promise.resolve(Response.json({ isAdmin: false }));
+        }
+        return Promise.resolve(
+          url === '/api/books/1/notes' || url === '/api/books/1'
+            ? Response.json({ book: createBook(), notes })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      return writes;
+    };
+
+    const openHeldNotes = async () => {
+      await openNotes();
+      const note = await screen.findByText('note A');
+      const dialog = note.closest('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+    };
+
+    it.each(['edited', 'new'])(
+      'keeps the form of another note when the save of an %s note answers late',
+      async (kind) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        if (kind === 'edited') {
+          fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+          fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        } else {
+          fireEvent.click(screen.getByText('+ 노트 추가'));
+          fireEvent.change(screen.getByLabelText(/내용/), {
+            target: { value: 'note C' },
+          });
+          fireEvent.click(screen.getByRole('button', { name: '추가' }));
+        }
+        await waitFor(() => expect(writes).toHaveLength(1));
+
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+        fireEvent.change(screen.getByLabelText(/내용/), {
+          target: { value: 'note B, rewritten' },
+        });
+        await screen.findByText('저장 중…');
+        writes[0].respond();
+
+        // The submit label comes back once the save has settled.
+        await screen.findByRole('button', { name: '수정' });
+        expect(screen.getByLabelText(/내용/)).toHaveProperty(
+          'value',
+          'note B, rewritten',
+        );
+        fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        await waitFor(() =>
+          expect(writes[1]?.request).toBe('PUT /api/notes/8'),
+        );
+      },
+    );
+
+    it.each([
+      { deleted: 'the edited note', index: 0, formStays: false },
+      { deleted: 'another note', index: 1, formStays: true },
+    ])(
+      'after deleting $deleted, leaves the edit form open: $formStays',
+      async ({ index, formStays }) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+        fireEvent.click(screen.getAllByLabelText('노트 삭제')[index]);
+        fireEvent.click(await screen.findByText('삭제'));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        writes[0].respond();
+
+        await waitFor(() =>
+          expect(screen.getAllByLabelText('노트 삭제')).toHaveLength(1),
+        );
+        expect(screen.queryByLabelText(/내용/) !== null).toBe(formStays);
+      },
+    );
+
+    it('sends one DELETE when the confirm button is pressed twice', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+      const confirm = await screen.findByText('삭제');
+      fireEvent.click(confirm);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      fireEvent.click(confirm);
+      writes[0].respond();
+
+      await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+      expect(writes.map(({ request }) => request)).toEqual([
+        'DELETE /api/notes/7',
+      ]);
+    });
   });
 
   it('keeps the add form available when shelf notes fail to load', async () => {

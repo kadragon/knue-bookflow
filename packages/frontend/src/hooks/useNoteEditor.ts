@@ -19,18 +19,31 @@ interface NoteFormData {
 
 const EMPTY_FORM: NoteFormData = { pageNumber: '', content: '' };
 
+interface NoteForm {
+  // Identifies one opening of the form, so a late response can tell whether
+  // the form it was sent from is still the one on screen.
+  session: symbol;
+  // null while adding a new note
+  note: NoteItem | null;
+  data: NoteFormData;
+}
+
 export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
-  const [isFormOpen, setIsFormOpen] = useState(false);
-  const [editingNote, setEditingNote] = useState<NoteItem | null>(null);
-  const [formData, setFormData] = useState<NoteFormData>(EMPTY_FORM);
+  const [form, setForm] = useState<NoteForm | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
 
+  const openForm = (note: NoteItem | null, data: NoteFormData) =>
+    setForm({ session: Symbol('note-form'), note, data });
+
+  const closeSession = (session: symbol) =>
+    setForm((current) => (current?.session === session ? null : current));
+
   const createMutation = useMutation({
-    mutationFn: (data: CreateNoteRequest) => createNote(bookId, data),
-    onSuccess: () => {
+    mutationFn: ({ data }: { session: symbol; data: CreateNoteRequest }) =>
+      createNote(bookId, data),
+    onSuccess: (_result, { session }) => {
       onInvalidate();
-      setFormData(EMPTY_FORM);
-      setIsFormOpen(false);
+      closeSession(session);
     },
   });
 
@@ -39,75 +52,66 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
       noteId,
       data,
     }: {
+      session: symbol;
       noteId: number;
       data: UpdateNoteRequest;
     }) => updateNote(noteId, data),
-    onSuccess: () => {
+    onSuccess: (_result, { session }) => {
       onInvalidate();
-      setFormData(EMPTY_FORM);
-      setIsFormOpen(false);
-      setEditingNote(null);
+      closeSession(session);
     },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (noteId: number) => deleteNote(noteId),
-    onSuccess: () => {
+    onSuccess: (_result, noteId) => {
       onInvalidate();
-      setDeleteConfirmId(null);
+      setForm((current) => (current?.note?.id === noteId ? null : current));
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.content.trim()) return;
+    if (!form?.data.content.trim()) return;
 
+    const { session, note } = form;
     const data = {
-      page_number: formData.pageNumber ? Number(formData.pageNumber) : null,
-      content: formData.content.trim(),
+      page_number: form.data.pageNumber ? Number(form.data.pageNumber) : null,
+      content: form.data.content.trim(),
     };
 
-    if (editingNote) {
-      updateMutation.mutate({ noteId: editingNote.id, data });
+    if (note) {
+      updateMutation.mutate({ session, noteId: note.id, data });
     } else {
-      createMutation.mutate(data);
+      createMutation.mutate({ session, data });
     }
-  };
-
-  const handleEdit = (note: NoteItem) => {
-    setEditingNote(note);
-    setFormData({
-      pageNumber: String(note.pageNumber ?? ''),
-      content: note.content,
-    });
-    setIsFormOpen(true);
-  };
-
-  const handleCancel = () => {
-    setIsFormOpen(false);
-    setEditingNote(null);
-    setFormData(EMPTY_FORM);
   };
 
   const handleDeleteConfirm = () => {
-    if (deleteConfirmId !== null) {
-      deleteMutation.mutate(deleteConfirmId);
-    }
+    if (deleteConfirmId === null) return;
+    // Close first, so a second press finds nothing to delete.
+    setDeleteConfirmId(null);
+    deleteMutation.mutate(deleteConfirmId);
   };
 
   return {
-    isFormOpen,
-    openForm: () => setIsFormOpen(true),
-    editingNote,
-    formData,
-    setFormData,
+    isFormOpen: form !== null,
+    openForm: () => openForm(null, EMPTY_FORM),
+    editingNote: form?.note ?? null,
+    formData: form?.data ?? EMPTY_FORM,
+    setFormData: (data: NoteFormData) =>
+      setForm((current) => current && { ...current, data }),
     deleteConfirmId,
     isSaving: createMutation.isPending || updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
     error: createMutation.error || updateMutation.error || deleteMutation.error,
     handleSubmit,
-    handleEdit,
-    handleCancel,
+    handleEdit: (note: NoteItem) =>
+      openForm(note, {
+        pageNumber: String(note.pageNumber ?? ''),
+        content: note.content,
+      }),
+    handleCancel: () => setForm(null),
     handleDeleteClick: (noteId: number) => setDeleteConfirmId(noteId),
     handleDeleteConfirm,
     handleDeleteCancel: () => setDeleteConfirmId(null),
