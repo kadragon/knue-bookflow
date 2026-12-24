@@ -79,6 +79,12 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     },
   });
 
+  // A successful save closes its form, so text typed meanwhile would be lost.
+  const isFormSaving = [createMutation, updateMutation].some(
+    ({ isPending, variables }) =>
+      isPending && variables?.session === form?.session,
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form?.data.content.trim()) return;
@@ -112,6 +118,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
       setForm((current) => current && { ...current, data }),
     deleteConfirmId,
     isSaving: createMutation.isPending || updateMutation.isPending,
+    isFormSaving,
     isDeleting: deleteMutation.isPending,
     deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
     error,

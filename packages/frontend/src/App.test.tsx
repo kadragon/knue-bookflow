@@ -385,6 +385,44 @@ describe('App Component', () => {
       },
     );
 
+    it('locks only the form whose save is pending', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      const fields = () => [
+        screen.getByLabelText('페이지 (선택)'),
+        screen.getByLabelText(/내용/),
+      ];
+      const expectLocked = (locked: boolean) =>
+        waitFor(() => {
+          for (const field of fields()) {
+            expect(field).toHaveProperty('disabled', locked);
+          }
+        });
+      const submitNew = async (content: string) => {
+        fireEvent.click(screen.getByText('+ 노트 추가'));
+        fireEvent.change(screen.getByLabelText(/내용/), {
+          target: { value: content },
+        });
+        fireEvent.click(screen.getByRole('button', { name: '추가' }));
+        await screen.findByText('저장 중…');
+      };
+
+      await submitNew('note C');
+      await expectLocked(true);
+
+      // A failed save hands the draft back for another try.
+      writes[0].respond('Save failed');
+      await expectLocked(false);
+      expect(fields()[1]).toHaveProperty('value', 'note C');
+      fireEvent.click(screen.getByText('취소'));
+
+      await submitNew('note D');
+      await expectLocked(true);
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      await expectLocked(false);
+      expect(screen.getByText('저장 중…')).toBeDefined();
+    });
+
     it('drops the error of an earlier note action when another one starts', async () => {
       const writes = holdWrites();
       await openHeldNotes();
