@@ -25,6 +25,24 @@ import type {
 
 const BASE_URL = 'https://lib.knue.ac.kr/pyxis-api';
 
+interface PyxisResponse {
+  success: boolean;
+  code: string;
+  message: string;
+}
+
+interface PyxisRequest {
+  /** Leads the message of every LibraryApiError this request raises. */
+  failure: string;
+  /** Send the session credentials; refused before login. */
+  authenticated?: boolean;
+  /** POST this value as JSON instead of sending a GET. */
+  json?: unknown;
+  /** statusCode of the error raised when Pyxis answers success: false. */
+  rejectedStatus?: number;
+  retries?: number;
+}
+
 export class LibraryClient {
   private session: SessionData | null = null;
 
@@ -34,41 +52,19 @@ export class LibraryClient {
    * @returns Session data with token and cookies
    */
   async login(credentials: LoginRequest): Promise<SessionData> {
-    const response = await this.fetchWithResilience(`${BASE_URL}/api/login`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(credentials),
+    const { body, headers } = await this.request<LoginResponse>('/api/login', {
+      failure: 'Login failed',
+      json: credentials,
+      rejectedStatus: 401,
       retries: 1,
     });
 
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Login failed with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: LoginResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Login failed: ${data.message}`,
-        401,
-        data.code,
-      );
-    }
-
-    // Extract cookies from response headers
-    const cookies = this.extractCookies(response.headers);
-
     this.session = {
-      accessToken: data.data.accessToken,
-      cookies,
+      accessToken: body.data.accessToken,
+      cookies: this.extractCookies(headers),
     };
 
-    console.log(`[LibraryClient] Login successful for user: ${data.data.name}`);
+    console.log(`[LibraryClient] Login successful for user: ${body.data.name}`);
     return this.session;
   }
 
@@ -77,47 +73,25 @@ export class LibraryClient {
    * @returns Array of charge records
    */
   async getCharges({ requireComplete = false } = {}): Promise<Charge[]> {
-    this.ensureAuthenticated();
-
     const pageSize = 20;
     let offset = 0;
     let allCharges: Charge[] = [];
 
     while (true) {
-      const response = await this.fetchWithResilience(
-        `${BASE_URL}/8/api/charges?max=${pageSize}&offset=${offset}`,
-        {
-          method: 'GET',
-          headers: this.getAuthHeaders(),
-        },
+      const { body } = await this.request<ChargesResponse>(
+        `/8/api/charges?max=${pageSize}&offset=${offset}`,
+        { failure: 'Failed to fetch charges', authenticated: true },
       );
 
-      if (!response.ok) {
-        throw new LibraryApiError(
-          `Failed to fetch charges with status ${response.status}`,
-          response.status,
-        );
-      }
+      allCharges = allCharges.concat(body.data.list);
 
-      const data: ChargesResponse = await response.json();
-
-      if (!data.success) {
-        throw new LibraryApiError(
-          `Failed to fetch charges: ${data.message}`,
-          400,
-          data.code,
-        );
-      }
-
-      allCharges = allCharges.concat(data.data.list);
-
-      const total = data.data.totalCount;
+      const total = body.data.totalCount;
       offset += pageSize;
 
       if (allCharges.length >= total) {
         break;
       }
-      if (data.data.list.length === 0) {
+      if (body.data.list.length === 0) {
         if (requireComplete) {
           throw new LibraryApiError('Incomplete current charge list', 502);
         }
@@ -137,41 +111,19 @@ export class LibraryClient {
   async getChargeHistories(
     offset = 0,
   ): Promise<ChargeHistoriesResponse['data']> {
-    this.ensureAuthenticated();
-
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/api/charge-histories?max=20&offset=${offset}`,
-      {
-        method: 'GET',
-        headers: this.getAuthHeaders(),
-      },
+    const { body } = await this.request<ChargeHistoriesResponse>(
+      `/8/api/charge-histories?max=20&offset=${offset}`,
+      { failure: 'Failed to fetch charge histories', authenticated: true },
     );
 
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Failed to fetch charge histories with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: ChargeHistoriesResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Failed to fetch charge histories: ${data.message}`,
-        400,
-        data.code,
-      );
-    }
-
-    if (data.data.list.length === 0 && offset < data.data.totalCount) {
+    if (body.data.list.length === 0 && offset < body.data.totalCount) {
       throw new LibraryApiError('Incomplete charge history', 502);
     }
 
     console.log(
-      `[LibraryClient] Retrieved ${data.data.list.length} charge histories (offset: ${offset})`,
+      `[LibraryClient] Retrieved ${body.data.list.length} charge histories (offset: ${offset})`,
     );
-    return data.data;
+    return body.data;
   }
 
   /**
@@ -182,40 +134,12 @@ export class LibraryClient {
   async getAcqRequests(
     max: number = 20,
     offset: number = 0,
-  ): Promise<{
-    list: AcqRequest[];
-    totalCount: number;
-    offset: number;
-    max: number;
-  }> {
-    this.ensureAuthenticated();
-
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/api/acq-requests?max=${max}&offset=${offset}`,
-      {
-        method: 'GET',
-        headers: this.getAuthHeaders(),
-      },
+  ): Promise<AcqRequestsResponse['data']> {
+    const { body } = await this.request<AcqRequestsResponse>(
+      `/8/api/acq-requests?max=${max}&offset=${offset}`,
+      { failure: 'Failed to fetch acq requests', authenticated: true },
     );
-
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Failed to fetch acq requests with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: AcqRequestsResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Failed to fetch acq requests: ${data.message}`,
-        400,
-        data.code,
-      );
-    }
-
-    return data.data;
+    return body.data;
   }
 
   /**
@@ -223,8 +147,6 @@ export class LibraryClient {
    * @param pageSize - Number of items per page (default: 20)
    */
   async getAllAcqRequests(pageSize: number = 20): Promise<AcqRequest[]> {
-    this.ensureAuthenticated();
-
     let offset = 0;
     let all: AcqRequest[] = [];
 
@@ -250,43 +172,19 @@ export class LibraryClient {
    * @returns Renewal result with updated due date
    */
   async renewCharge(chargeId: number): Promise<RenewalResponse> {
-    this.ensureAuthenticated();
-
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/api/renew-charges/${chargeId}`,
+    const { body } = await this.request<RenewalResponse>(
+      `/8/api/renew-charges/${chargeId}`,
       {
-        method: 'POST',
-        headers: {
-          ...this.getAuthHeaders(),
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          circulationMethodCode: 'PYXIS',
-        }),
+        failure: 'Renewal failed',
+        authenticated: true,
+        json: { circulationMethodCode: 'PYXIS' },
       },
     );
 
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Renewal failed with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: RenewalResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Renewal failed: ${data.message}`,
-        400,
-        data.code,
-      );
-    }
-
     console.log(
-      `[LibraryClient] Renewed charge ${chargeId}, new due date: ${data.data.dueDate}`,
+      `[LibraryClient] Renewed charge ${chargeId}, new due date: ${body.data.dueDate}`,
     );
-    return data;
+    return body;
   }
 
   /**
@@ -303,37 +201,16 @@ export class LibraryClient {
     max: number = 20,
     offset: number = 0,
   ): Promise<LibraryNewBooksResponse> {
-    const dateRange = `[${fromDate} TO ${toDate}]`;
-    const encodedRange = encodeURIComponent(dateRange);
-
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/collections/3/search?date_received=${encodedRange}&max=${max}&offset=${offset}`,
-      {
-        method: 'GET',
-      },
+    const encodedRange = encodeURIComponent(`[${fromDate} TO ${toDate}]`);
+    const { body } = await this.request<LibraryNewBooksResponse>(
+      `/8/collections/3/search?date_received=${encodedRange}&max=${max}&offset=${offset}`,
+      { failure: 'Failed to fetch new books' },
     );
-
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Failed to fetch new books with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: LibraryNewBooksResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Failed to fetch new books: ${data.message}`,
-        400,
-        data.code,
-      );
-    }
 
     console.log(
-      `[LibraryClient] Retrieved ${data.data.list.length} new books (offset: ${offset}, total: ${data.data.totalCount})`,
+      `[LibraryClient] Retrieved ${body.data.list.length} new books (offset: ${offset}, total: ${body.data.totalCount})`,
     );
-    return data;
+    return body;
   }
 
   /**
@@ -348,36 +225,15 @@ export class LibraryClient {
     max: number = 20,
     offset: number = 0,
   ): Promise<LibrarySearchBooksResponse> {
-    const encodedQuery = encodeURIComponent(query);
-
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/collections/2/search?all=k|a|${encodedQuery}&abc=&max=${max}&offset=${offset}`,
-      {
-        method: 'GET',
-      },
+    const { body } = await this.request<LibrarySearchBooksResponse>(
+      `/8/collections/2/search?all=k|a|${encodeURIComponent(query)}&abc=&max=${max}&offset=${offset}`,
+      { failure: 'Failed to search books' },
     );
-
-    if (!response.ok) {
-      throw new LibraryApiError(
-        `Failed to search books with status ${response.status}`,
-        response.status,
-      );
-    }
-
-    const data: LibrarySearchBooksResponse = await response.json();
-
-    if (!data.success) {
-      throw new LibraryApiError(
-        `Failed to search books: ${data.message}`,
-        400,
-        data.code,
-      );
-    }
 
     console.log(
-      `[LibraryClient] Retrieved ${data.data.list.length} search results (total: ${data.data.totalCount})`,
+      `[LibraryClient] Retrieved ${body.data.list.length} search results (total: ${body.data.totalCount})`,
     );
-    return data;
+    return body;
   }
 
   /**
@@ -385,30 +241,56 @@ export class LibraryClient {
    * @param biblioId - library biblio identifier
    */
   async getBiblioItems(biblioId: number): Promise<LibraryItem[]> {
-    const response = await this.fetchWithResilience(
-      `${BASE_URL}/8/biblios/${biblioId}/items`,
-      { method: 'GET' },
+    const { body } = await this.request<LibraryItemsResponse>(
+      `/8/biblios/${biblioId}/items`,
+      { failure: 'Failed to fetch items' },
     );
+    return Object.values(body.data || {}).flat();
+  }
+
+  /**
+   * Send one Pyxis request and return its body once Pyxis reports success.
+   * Pyxis signals failure either by HTTP status or by success: false in a 2xx
+   * body; both become a LibraryApiError.
+   */
+  private async request<T extends PyxisResponse>(
+    path: string,
+    {
+      failure,
+      authenticated = false,
+      json,
+      rejectedStatus = 400,
+      retries,
+    }: PyxisRequest,
+  ): Promise<{ body: T; headers: Headers }> {
+    const response = await this.fetchWithResilience(`${BASE_URL}${path}`, {
+      method: json === undefined ? 'GET' : 'POST',
+      headers: {
+        ...(authenticated ? this.getAuthHeaders() : {}),
+        ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: json === undefined ? undefined : JSON.stringify(json),
+      retries,
+    });
 
     if (!response.ok) {
       throw new LibraryApiError(
-        `Failed to fetch items with status ${response.status}`,
+        `${failure} with status ${response.status}`,
         response.status,
       );
     }
 
-    const data: LibraryItemsResponse = await response.json();
+    const body: T = await response.json();
 
-    if (!data.success) {
+    if (!body.success) {
       throw new LibraryApiError(
-        `Failed to fetch items: ${data.message}`,
-        400,
-        data.code,
+        `${failure}: ${body.message}`,
+        rejectedStatus,
+        body.code,
       );
     }
 
-    const buckets = Object.values(data.data || {});
-    return buckets.flat();
+    return { body, headers: response.headers };
   }
 
   /**
@@ -445,22 +327,13 @@ export class LibraryClient {
    */
   private getAuthHeaders(): Record<string, string> {
     if (!this.session) {
-      throw new LibraryApiError('Not authenticated', 401);
+      throw new LibraryApiError('Not authenticated. Call login() first.', 401);
     }
 
     return {
       Cookie: this.session.cookies,
       'pyxis-auth-token': this.session.accessToken,
     };
-  }
-
-  /**
-   * Ensure client is authenticated before making requests
-   */
-  private ensureAuthenticated(): void {
-    if (!this.session) {
-      throw new LibraryApiError('Not authenticated. Call login() first.', 401);
-    }
   }
 
   /**

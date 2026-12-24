@@ -649,4 +649,190 @@ describe('LibraryClient', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('Pyxis response protocol', () => {
+    const CREDENTIALS = { loginId: 'user', password: 'pass' };
+    const AUTH_HEADERS = { Cookie: 'session=abc', 'pyxis-auth-token': 'token' };
+    const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+    type Operation = {
+      name: string;
+      run: (client: LibraryClient) => Promise<unknown>;
+      url: string;
+      method: 'GET' | 'POST';
+      headers: Record<string, string>;
+      needsLogin: boolean;
+      failure: string;
+      rejectedStatus: number;
+    };
+
+    const operations: Operation[] = [
+      {
+        name: 'login',
+        run: (c) => c.login(CREDENTIALS),
+        url: '/api/login',
+        method: 'POST',
+        headers: JSON_HEADERS,
+        needsLogin: false,
+        failure: 'Login failed',
+        rejectedStatus: 401,
+      },
+      {
+        name: 'getCharges',
+        run: (c) => c.getCharges(),
+        url: '/8/api/charges?max=20&offset=0',
+        method: 'GET',
+        headers: AUTH_HEADERS,
+        needsLogin: true,
+        failure: 'Failed to fetch charges',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'getChargeHistories',
+        run: (c) => c.getChargeHistories(),
+        url: '/8/api/charge-histories?max=20&offset=0',
+        method: 'GET',
+        headers: AUTH_HEADERS,
+        needsLogin: true,
+        failure: 'Failed to fetch charge histories',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'getAllAcqRequests',
+        run: (c) => c.getAllAcqRequests(),
+        url: '/8/api/acq-requests?max=20&offset=0',
+        method: 'GET',
+        headers: AUTH_HEADERS,
+        needsLogin: true,
+        failure: 'Failed to fetch acq requests',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'renewCharge',
+        run: (c) => c.renewCharge(5),
+        url: '/8/api/renew-charges/5',
+        method: 'POST',
+        headers: { ...AUTH_HEADERS, ...JSON_HEADERS },
+        needsLogin: true,
+        failure: 'Renewal failed',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'getNewBooks',
+        run: (c) => c.getNewBooks('2026-01-01', '2026-01-31', 50, 100),
+        url: '/8/collections/3/search?date_received=%5B2026-01-01%20TO%202026-01-31%5D&max=50&offset=100',
+        method: 'GET',
+        headers: {},
+        needsLogin: false,
+        failure: 'Failed to fetch new books',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'searchBooks',
+        run: (c) => c.searchBooks('한국 교육', 10, 30),
+        url: '/8/collections/2/search?all=k|a|%ED%95%9C%EA%B5%AD%20%EA%B5%90%EC%9C%A1&abc=&max=10&offset=30',
+        method: 'GET',
+        headers: {},
+        needsLogin: false,
+        failure: 'Failed to search books',
+        rejectedStatus: 400,
+      },
+      {
+        name: 'getBiblioItems',
+        run: (c) => c.getBiblioItems(7),
+        url: '/8/biblios/7/items',
+        method: 'GET',
+        headers: {},
+        needsLogin: false,
+        failure: 'Failed to fetch items',
+        rejectedStatus: 400,
+      },
+    ];
+
+    async function clientFor({ needsLogin }: Operation) {
+      if (needsLogin) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { accessToken: 'token', id: '1', name: 'User' },
+          }),
+          headers: new Headers({ 'set-cookie': 'session=abc; Path=/' }),
+        });
+        await client.login(CREDENTIALS);
+        mockFetch.mockReset();
+      }
+      return client;
+    }
+
+    it.each(operations)('$name reports an HTTP failure', async (operation) => {
+      const target = await clientFor(operation);
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+      const error = await operation.run(target).catch((e) => e);
+
+      expect(error).toBeInstanceOf(LibraryApiError);
+      expect(error).toMatchObject({
+        message: `${operation.failure} with status 404`,
+        statusCode: 404,
+        apiCode: undefined,
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`https://lib.knue.ac.kr/pyxis-api${operation.url}`);
+      expect(init.method).toBe(operation.method);
+      expect(init.headers ?? {}).toEqual(operation.headers);
+    });
+
+    it.each(operations)(
+      '$name reports a rejected request',
+      async (operation) => {
+        const target = await clientFor(operation);
+        mockFetch.mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            success: false,
+            code: 'error.denied',
+            message: 'denied',
+            data: null,
+          }),
+          headers: new Headers(),
+        });
+
+        const error = await operation.run(target).catch((e) => e);
+
+        expect(error).toBeInstanceOf(LibraryApiError);
+        expect(error).toMatchObject({
+          message: `${operation.failure}: denied`,
+          statusCode: operation.rejectedStatus,
+          apiCode: 'error.denied',
+        });
+      },
+    );
+
+    it.each(operations.filter((operation) => operation.needsLogin))(
+      '$name sends nothing before login',
+      async (operation) => {
+        await expect(operation.run(client)).rejects.toMatchObject({
+          name: 'LibraryApiError',
+          message: 'Not authenticated. Call login() first.',
+          statusCode: 401,
+        });
+        expect(mockFetch).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      { name: 'login', attempts: 2, run: operations[0].run },
+      { name: 'getBiblioItems', attempts: 3, run: operations[7].run },
+    ])('$name stops after $attempts attempts on 5xx', async (operation) => {
+      mockFetch.mockResolvedValue({ ok: false, status: 503 });
+
+      await expect(operation.run(client)).rejects.toMatchObject({
+        statusCode: 503,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(operation.attempts);
+    });
+  });
 });
