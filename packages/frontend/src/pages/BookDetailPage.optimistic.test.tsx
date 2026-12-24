@@ -183,6 +183,60 @@ describe('BookDetailPage optimistic read-status', () => {
     ).toHaveLength(1);
   });
 
+  it.each([
+    { result: 'saved', ok: true, pressed: 'true' },
+    { result: 'failed', ok: false, pressed: 'false' },
+  ])(
+    'shows a note whose refetch a $result status change cancelled',
+    async ({ ok, pressed }) => {
+      const note = {
+        id: 1,
+        pageNumber: null,
+        content: '새 메모',
+        createdAt: '2025-01-01',
+      };
+      let stored: BookItem['readStatus'] = 'unread';
+      let saved = false;
+      let detailGets = 0;
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'POST') {
+            saved = true;
+            return Response.json({ note });
+          }
+          if (init?.method === 'PATCH') {
+            if (ok) stored = 'finished';
+            return Response.json({}, { status: ok ? 200 : 500 });
+          }
+          if (!/\/api\/books\/1$/.test(urlOf(input))) {
+            return Response.json({}, { status: 404 });
+          }
+          detailGets += 1;
+          // The refetch for the saved note is still running at the press.
+          if (detailGets === 2) return new Promise<Response>(() => {});
+          return Response.json({
+            book: makeBook({ readStatus: stored }),
+            notes: saved ? [note] : [],
+          });
+        },
+      );
+      renderDetail();
+
+      fireEvent.click(await screen.findByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: note.content },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      await screen.findByText('+ 노트 추가');
+      expect(detailGets).toBe(2);
+      fireEvent.click(finishBtn());
+
+      expect(await screen.findByText(note.content)).toBeDefined();
+      expect(finishBtn().getAttribute('aria-pressed')).toBe(pressed);
+      expect(detailGets).toBe(3);
+    },
+  );
+
   it('rolls back the detail cache when the PATCH fails', async () => {
     let failPatch: (value: Response) => void = () => {};
     const patchGate = new Promise<Response>((resolve) => {

@@ -47,7 +47,12 @@ export function useReadStatusMutation({
       const isDetailOpen =
         queryClient.getQueryCache().find({ queryKey: detailKey })?.isActive() ??
         false;
-      const refetchDetail = !isDetailOpen || countPending(bookId) > 1;
+      // Canceling a running fetch (a note saved just before) drops its result,
+      // so that fetch has to run again as well.
+      const refetchDetail =
+        !isDetailOpen ||
+        countPending(bookId) > 1 ||
+        queryClient.isFetching({ queryKey: detailKey }) > 0;
       await Promise.all([
         queryClient.cancelQueries({ queryKey: detailKey }),
         queryClient.cancelQueries({ queryKey: ['books'] }),
@@ -74,8 +79,9 @@ export function useReadStatusMutation({
     },
     // Patching marks both entries fresh, which would hide an earlier
     // invalidation (a note saved just before). The list refetches on its next
-    // visit. The detail does too, unless it was opened during the change; then
-    // the last pending change refetches it, so no optimistic status is lost.
+    // visit. The detail does too, unless it was opened during the change or its
+    // fetch was canceled; then the last pending change refetches it, so no
+    // optimistic status is lost.
     onSettled: (_data, _err, { bookId }, context) => {
       const refetchNow = context?.refetchDetail && countPending(bookId) === 1;
       queryClient.invalidateQueries({
