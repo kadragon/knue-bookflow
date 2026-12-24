@@ -215,7 +215,7 @@ describe('scheduled handler', () => {
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
         .mockImplementation(async (input) =>
-          String(input).includes('api.telegram.org')
+          String(input).startsWith('https://api.telegram.org/')
             ? telegram()
             : new Response('{}', { status: 500 }),
         );
