@@ -23,9 +23,11 @@ export function usePlannedLoanMutation(
 
   const mutation = useMutation({
     mutationFn: (payload: PlannedLoanPayload) => createPlannedLoan(payload),
-    onSuccess: () => {
+    onSuccess: async () => {
       // Refresh the 대출 예정 list so a book added from another page is visible
-      // when the user opens it within the list's staleTime.
+      // when the user opens it within the list's staleTime. A load that began
+      // before the add would mark its older answer as fresh, so stop it first.
+      await queryClient.cancelQueries({ queryKey: ['planned-loans'] });
       queryClient.invalidateQueries({ queryKey: ['planned-loans'] });
       setFeedback({ open: true, message: successMessage, severity: 'success' });
     },
