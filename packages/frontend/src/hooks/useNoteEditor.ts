@@ -104,6 +104,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     deleteConfirmId,
     isSaving: createMutation.isPending || updateMutation.isPending,
     isDeleting: deleteMutation.isPending,
+    deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
     error: createMutation.error || updateMutation.error || deleteMutation.error,
     handleSubmit,
     handleEdit: (note: NoteItem) =>

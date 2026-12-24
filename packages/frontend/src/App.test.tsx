@@ -401,6 +401,23 @@ describe('App Component', () => {
       },
     );
 
+    it('blocks editing only the note whose delete is pending', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+      fireEvent.click(await screen.findByText('삭제'));
+      await waitFor(() => expect(writes).toHaveLength(1));
+
+      const [editA, editB] = screen.getAllByLabelText('노트 수정');
+      await waitFor(() => expect(editA).toHaveProperty('disabled', true));
+      fireEvent.click(editB);
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'note B');
+
+      writes[0].respond();
+      await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'note B');
+    });
+
     it('sends one DELETE when the confirm button is pressed twice', async () => {
       const writes = holdWrites();
       await openHeldNotes();
