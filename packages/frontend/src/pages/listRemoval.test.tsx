@@ -191,6 +191,24 @@ describe.each(pages)(
         expect(listedTitles()).toEqual(['첫 번째 책']);
       });
 
+      it('refetches only once the last removal settles', async () => {
+        await removeBothBooks();
+        // The server still lists the first book until its removal finishes.
+        fetchMock.mockImplementation(async () => json({ items: listed }));
+        listed = [toItem(1, '첫 번째 책')];
+
+        respondToDelete(json({ success: true }), 2);
+        await screen.findByText(removedMessage);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(listedTitles()).toEqual([]);
+        expect(listRequests()).toHaveLength(1);
+
+        listed = [toItem(3, '세 번째 책')];
+        respondToDelete(json({ success: true }), 1);
+        await waitFor(() => expect(listedTitles()).toEqual(['세 번째 책']));
+        expect(listRequests()).toHaveLength(2);
+      });
+
       it('keeps the list order when both removals fail', async () => {
         await removeBothBooks();
 
