@@ -8,10 +8,8 @@
  */
 
 import { z } from 'zod';
-import {
-  createLibraryClient,
-  createPlannedLoanDismissalRepository,
-} from '../services';
+import { createPlannedLoanDismissalRepository } from '../services';
+import { lookupAvailability } from '../services/availability';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   createPlannedLoanRepository,
@@ -21,17 +19,10 @@ import type {
   BranchAvailability,
   CreatePlannedLoanRequest,
   Env,
-  PlannedLoanAvailability,
   PlannedLoanRecord,
   PlannedLoanViewModel,
 } from '../types';
-import {
-  type AvailabilityFetcher,
-  clearAvailabilityCache,
-  createCachedFetcher,
-  normalizeBranchVolumes,
-  summarizeAvailability,
-} from '../utils';
+import { normalizeBranchVolumes } from '../utils';
 
 type PlannedRepo = Pick<
   PlannedLoanRepository,
@@ -107,30 +98,6 @@ function toViewModel(record: PlannedLoanRecord): PlannedLoanViewModel {
     availability: null,
     createdAt: record.created_at ?? '',
   };
-}
-
-// Exported for testing
-export { clearAvailabilityCache, createCachedFetcher, summarizeAvailability };
-
-// Singleton fetcher instance to maintain cache across requests
-let cachedAvailabilityFetcher: AvailabilityFetcher | null = null;
-
-function createAvailabilityFetcher(): AvailabilityFetcher {
-  // Return existing singleton if available
-  if (cachedAvailabilityFetcher) {
-    return cachedAvailabilityFetcher;
-  }
-
-  const client = createLibraryClient();
-  const fetcher: AvailabilityFetcher = async (
-    libraryId: number,
-  ): Promise<PlannedLoanAvailability | null> => {
-    const items = await client.getBiblioItems(libraryId);
-    return summarizeAvailability(items);
-  };
-
-  cachedAvailabilityFetcher = createCachedFetcher(fetcher);
-  return cachedAvailabilityFetcher;
 }
 
 function validatePayload(body: unknown): {
@@ -223,7 +190,6 @@ export async function handleGetPlannedLoans(
   env: Env,
   userId: number,
   repo: PlannedRepo = createPlannedLoanRepository(env.DB),
-  fetchAvailability: AvailabilityFetcher = createAvailabilityFetcher(),
 ): Promise<Response> {
   try {
     const items = await repo.findAll(userId);
@@ -232,15 +198,10 @@ export async function handleGetPlannedLoans(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     const withAvailability = await Promise.all(
-      view.map(async (item) => {
-        try {
-          const availability = await fetchAvailability(item.libraryId);
-          return { ...item, availability };
-        } catch (error) {
-          console.error('[PlannedLoans] Availability lookup failed', error);
-          return { ...item, availability: null };
-        }
-      }),
+      view.map(async (item) => ({
+        ...item,
+        availability: await lookupAvailability(item.libraryId),
+      })),
     );
 
     return new Response(JSON.stringify({ items: withAvailability }), {

@@ -20,6 +20,11 @@ vi.mock('../../services', () => ({
   createLibraryClient: vi.fn(),
 }));
 
+// Availability is covered in src/__tests__/catalog-availability.test.ts
+vi.mock('../../services/availability', () => ({
+  lookupAvailability: async () => null,
+}));
+
 describe('Search Handler', () => {
   describe('parsePublication', () => {
     // TEST-search-006
