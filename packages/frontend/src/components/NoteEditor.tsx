@@ -25,20 +25,24 @@ export const NOTES_LIST_SX: SxProps<Theme> = {};
 
 interface ConfirmDialogProps {
   open: boolean;
+  title: string;
   message: string;
+  confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 function ConfirmDialog({
   open,
+  title,
   message,
+  confirmLabel,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onClose={onCancel}>
-      <DialogTitle>확인</DialogTitle>
+      <DialogTitle>{title}</DialogTitle>
       <DialogContent>
         <DialogContentText>{message}</DialogContentText>
       </DialogContent>
@@ -47,7 +51,7 @@ function ConfirmDialog({
           취소
         </Button>
         <Button onClick={onConfirm} color="error" variant="contained" autoFocus>
-          삭제
+          {confirmLabel}
         </Button>
       </DialogActions>
     </Dialog>
@@ -86,6 +90,9 @@ export function NoteEditor({
     handleDeleteClick,
     handleDeleteConfirm,
     handleDeleteCancel,
+    isDiscardConfirmOpen,
+    handleDiscardConfirm,
+    handleDiscardCancel,
   } = editor;
 
   return (
@@ -209,9 +216,19 @@ export function NoteEditor({
 
       <ConfirmDialog
         open={deleteConfirmId !== null}
+        title="확인"
         message="이 노트를 삭제하시겠습니까?"
+        confirmLabel="삭제"
         onConfirm={handleDeleteConfirm}
         onCancel={handleDeleteCancel}
+      />
+      <ConfirmDialog
+        open={isDiscardConfirmOpen}
+        title="작성 중인 내용 버리기"
+        message="저장하지 않은 내용이 있습니다. 버리고 다른 노트를 수정하시겠습니까?"
+        confirmLabel="버리기"
+        onConfirm={handleDiscardConfirm}
+        onCancel={handleDiscardCancel}
       />
     </>
   );
