@@ -623,6 +623,55 @@ describe('LibraryClient', () => {
       });
     });
 
+    const mockRequestPages = (pages: [totalCount: number, ids: number[]][]) => {
+      for (const [totalCount, ids] of pages) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { list: ids.map((id) => ({ id })), totalCount },
+          }),
+        });
+      }
+    };
+
+    it('rejects a list where a repeated request hides a missing one', async () => {
+      mockRequestPages([
+        [3, [1, 2]],
+        [3, [2]],
+      ]);
+
+      await expect(client.getAllAcqRequests(2)).rejects.toMatchObject({
+        name: 'LibraryApiError',
+        message: 'Incomplete acquisition request list',
+        statusCode: 502,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns a request repeated across pages once', async () => {
+      mockRequestPages([
+        [3, [1, 2]],
+        [3, [2, 3]],
+      ]);
+
+      const requests = await client.getAllAcqRequests(2);
+
+      expect(requests.map(({ id }) => id)).toEqual([1, 2, 3]);
+    });
+
+    it('reads the list again when a request is withdrawn between pages', async () => {
+      mockRequestPages([
+        [3, [1, 2]],
+        [2, []],
+        [2, [2, 3]],
+      ]);
+
+      const requests = await client.getAllAcqRequests(2);
+
+      expect(requests.map(({ id }) => id)).toEqual([2, 3]);
+    });
+
     it('throws LibraryApiError when acq request API reports failure', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

@@ -76,51 +76,22 @@ export class LibraryClient {
    */
   async getCharges(): Promise<Charge[]> {
     const pageSize = 20;
-    let offset = 0;
-    let expectedTotal: number | undefined;
-    let restarted = false;
-    // The page order can shift between requests, so a loan may come back twice.
-    const charges = new Map<number, Charge>();
-
-    while (true) {
-      const { body } = await this.request<ChargesResponse>(
-        `/8/api/charges?max=${pageSize}&offset=${offset}`,
-        { failure: 'Failed to fetch charges', authenticated: true },
-      );
-
-      const total = body.data.totalCount;
-      if (expectedTotal !== undefined && total !== expectedTotal) {
-        // A loan was made or returned meanwhile, so the earlier pages are stale.
-        if (restarted) {
-          throw new LibraryApiError('Incomplete current charge list', 502);
-        }
-        restarted = true;
-        expectedTotal = undefined;
-        offset = 0;
-        charges.clear();
-        continue;
-      }
-      expectedTotal = total;
-
-      const known = charges.size;
-      for (const charge of body.data.list) {
-        charges.set(charge.id, charge);
-      }
-
-      offset += pageSize;
-
-      if (charges.size >= total) {
-        break;
-      }
-      if (charges.size === known) {
-        throw new LibraryApiError('Incomplete current charge list', 502);
-      }
-    }
+    const charges = await this.collectPages<Charge>(
+      async (offset) => {
+        const { body } = await this.request<ChargesResponse>(
+          `/8/api/charges?max=${pageSize}&offset=${offset}`,
+          { failure: 'Failed to fetch charges', authenticated: true },
+        );
+        return body.data;
+      },
+      pageSize,
+      'Incomplete current charge list',
+    );
 
     console.log(
-      `[LibraryClient] Retrieved ${charges.size} charges (paginated)`,
+      `[LibraryClient] Retrieved ${charges.length} charges (paginated)`,
     );
-    return [...charges.values()];
+    return charges;
   }
 
   /**
@@ -163,24 +134,15 @@ export class LibraryClient {
   /**
    * Get all acquisition requests by paging through all results
    * @param pageSize - Number of items per page (default: 20)
-   * @throws LibraryApiError when a page is empty before the reported total
+   * @throws LibraryApiError when the pages stop bringing new requests before
+   * the reported total, or the total changes during a second read as well
    */
   async getAllAcqRequests(pageSize: number = 20): Promise<AcqRequest[]> {
-    let offset = 0;
-    let all: AcqRequest[] = [];
-
-    while (true) {
-      const page = await this.getAcqRequests(pageSize, offset);
-      all = all.concat(page.list);
-      offset += pageSize;
-
-      if (all.length >= page.totalCount) {
-        break;
-      }
-      if (page.list.length === 0) {
-        throw new LibraryApiError('Incomplete acquisition request list', 502);
-      }
-    }
+    const all = await this.collectPages(
+      (offset) => this.getAcqRequests(pageSize, offset),
+      pageSize,
+      'Incomplete acquisition request list',
+    );
 
     console.log(
       `[LibraryClient] Retrieved ${all.length} acq requests (paginated)`,
@@ -270,6 +232,53 @@ export class LibraryClient {
       { failure: 'Failed to fetch items' },
     );
     return Object.values(body.data || {}).flat();
+  }
+
+  /**
+   * Read every page of a list and return each item once
+   * @param incomplete - Error message when the whole list cannot be read
+   */
+  private async collectPages<T extends { id: number }>(
+    fetchPage: (offset: number) => Promise<{ list: T[]; totalCount: number }>,
+    pageSize: number,
+    incomplete: string,
+  ): Promise<T[]> {
+    let offset = 0;
+    let expectedTotal: number | undefined;
+    let restarted = false;
+    // The page order can shift between requests, so an item may come back twice.
+    const items = new Map<number, T>();
+
+    while (true) {
+      const { list, totalCount } = await fetchPage(offset);
+
+      if (expectedTotal !== undefined && totalCount !== expectedTotal) {
+        // An item was added or removed meanwhile, so the earlier pages are stale.
+        if (restarted) {
+          throw new LibraryApiError(incomplete, 502);
+        }
+        restarted = true;
+        expectedTotal = undefined;
+        offset = 0;
+        items.clear();
+        continue;
+      }
+      expectedTotal = totalCount;
+
+      const known = items.size;
+      for (const item of list) {
+        items.set(item.id, item);
+      }
+
+      offset += pageSize;
+
+      if (items.size >= totalCount) {
+        return [...items.values()];
+      }
+      if (items.size === known) {
+        throw new LibraryApiError(incomplete, 502);
+      }
+    }
   }
 
   /**
