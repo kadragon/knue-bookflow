@@ -412,6 +412,80 @@ describe('App Component', () => {
     });
   });
 
+  it.each([
+    { result: 'a saved', ok: true, pressed: 'true' },
+    { result: 'a failed', ok: false, pressed: 'false' },
+  ])(
+    'shows $result shelf status change on the cached detail page',
+    async ({ ok, pressed }) => {
+      let respond: (response: Response) => void = () => {};
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return new Promise<Response>((resolve) => {
+            respond = resolve;
+          });
+        }
+        return Promise.resolve(
+          url === '/api/me'
+            ? Response.json({ isAdmin: false })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      const client = createTestQueryClient();
+      client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+      renderApp(client);
+
+      fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+      const cachedStatus = () =>
+        client.getQueryData<{ book: BookItem }>(['book', 1])?.book.readStatus;
+      await waitFor(() => expect(cachedStatus()).toBe('finished'));
+
+      respond(
+        Response.json(ok ? { success: true } : {}, { status: ok ? 200 : 500 }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '완독' })).toHaveProperty(
+          'disabled',
+          false,
+        ),
+      );
+      expect(cachedStatus()).toBe(ok ? 'finished' : 'unread');
+
+      // Keep the detail GET pending so the page renders the cached entry.
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+      fireEvent.click(screen.getByText('테스트책'));
+      await screen.findByText('Book Detail');
+      expect(
+        screen
+          .getByRole('button', { name: '완독' })
+          .getAttribute('aria-pressed'),
+      ).toBe(pressed);
+    },
+  );
+
+  it('still refetches a detail that was out of date before a shelf status change', async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+    await client.invalidateQueries({ queryKey: ['book', 1] });
+    renderApp(client);
+
+    fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]: unknown[]) =>
+          String(url).endsWith('read-status'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '완독' })).toHaveProperty(
+        'disabled',
+        false,
+      ),
+    );
+    expect(client.getQueryState(['book', 1])?.isInvalidated).toBe(true);
+  });
+
   it('keeps the add form available when shelf notes fail to load', async () => {
     fetchMock.mockImplementation(async (url: string) => {
       if (url === '/api/me') return Response.json({ isAdmin: false });

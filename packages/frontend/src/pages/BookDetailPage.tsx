@@ -34,20 +34,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  type ApiResponse,
   type BookDetailResponse,
   type BookItem,
   getBook,
   type NoteItem,
   type ReadStatus,
   updateReadingDates,
-  updateReadStatus,
 } from '../api';
 import { Header } from '../components/Header';
 import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useNoteEditor } from '../hooks/useNoteEditor';
+import { useReadStatusMutation } from '../hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
   getLoanStatusChip,
@@ -58,10 +57,6 @@ import {
   formatBookNotesMarkdown,
   toMarkdownFilename,
 } from '../notesMarkdown';
-import {
-  patchBookDetailReadStatus,
-  patchBooksReadStatus,
-} from '../optimisticReadStatus';
 
 function formatDate(dateStr: string): string {
   return dateStr.split(' ')[0];
@@ -451,7 +446,6 @@ function NotesPanel({
 export default function BookDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const bookId = parseInt(id || '0', 10);
 
   const [notification, setNotification] = useState<{
@@ -467,46 +461,16 @@ export default function BookDetailPage() {
     refetchOnWindowFocus: false,
   });
 
-  const readStatusMutation = useMutation({
-    mutationFn: (readStatus: ReadStatus) =>
-      updateReadStatus(bookId, readStatus),
-    // Optimistic: patch both the detail and list caches in place and skip the
-    // refetch, so the status flips instantly instead of blocking on the PATCH
-    // round-trip plus two fresh GETs.
-    onMutate: async (readStatus) => {
-      await Promise.all([
-        queryClient.cancelQueries({ queryKey: ['book', bookId] }),
-        queryClient.cancelQueries({ queryKey: ['books'] }),
-      ]);
-      const previousDetail = queryClient.getQueryData<BookDetailResponse>([
-        'book',
-        bookId,
-      ]);
-      const previousList = queryClient.getQueryData<ApiResponse>(['books']);
-      queryClient.setQueryData<BookDetailResponse>(['book', bookId], (data) =>
-        patchBookDetailReadStatus(data, readStatus),
-      );
-      queryClient.setQueryData<ApiResponse>(['books'], (data) =>
-        patchBooksReadStatus(data, bookId, readStatus),
-      );
-      return { previousDetail, previousList };
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previousDetail) {
-        queryClient.setQueryData(['book', bookId], context.previousDetail);
-      }
-      if (context?.previousList) {
-        queryClient.setQueryData(['books'], context.previousList);
-      }
+  const readStatusMutation = useReadStatusMutation({
+    onError: () =>
       setNotification({
         type: 'error',
         message: '독서 상태 변경에 실패했습니다.',
-      });
-    },
+      }),
   });
 
   const handleReadStatusChange = (readStatus: ReadStatus) => {
-    readStatusMutation.mutate(readStatus);
+    readStatusMutation.mutate({ bookId, readStatus });
   };
 
   const handleNotesChanged = () => {
