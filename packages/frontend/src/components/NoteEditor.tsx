@@ -77,6 +77,7 @@ export function NoteEditor({
     setFormData,
     deleteConfirmId,
     isSaving,
+    isFormSaving,
     isDeleting,
     deletingNoteId,
     handleSubmit,
@@ -102,6 +103,7 @@ export function NoteEditor({
                   onChange={(e) =>
                     setFormData({ ...formData, pageNumber: e.target.value })
                   }
+                  disabled={isFormSaving}
                   size="small"
                   slotProps={{ htmlInput: { min: 1 } }}
                 />
@@ -114,6 +116,7 @@ export function NoteEditor({
                   onChange={(e) =>
                     setFormData({ ...formData, content: e.target.value })
                   }
+                  disabled={isFormSaving}
                   required
                 />
                 <Box

@@ -171,6 +171,36 @@ describe('LibraryClient', () => {
       );
     });
 
+    const mockChargePages = (totalCount: number, pages: number[][]) => {
+      for (const ids of pages) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { list: ids.map((id) => ({ id })), totalCount },
+          }),
+        });
+      }
+    };
+    const firstPage = Array.from({ length: 20 }, (_, index) => index + 1);
+
+    it('rejects a list where a repeated loan hides a missing one', async () => {
+      mockChargePages(21, [firstPage, [20]]);
+
+      await expect(client.getCharges()).rejects.toThrow(
+        'Incomplete current charge list',
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns a loan repeated across pages once', async () => {
+      mockChargePages(21, [firstPage, [20, 21]]);
+
+      const charges = await client.getCharges();
+
+      expect(charges.map(({ id }) => id)).toEqual([...firstPage, 21]);
+    });
+
     it('should paginate when more than one page of charges', async () => {
       // first login response
       mockFetch.mockResolvedValueOnce({

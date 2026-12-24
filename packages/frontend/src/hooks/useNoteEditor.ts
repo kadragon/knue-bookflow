@@ -31,6 +31,12 @@ interface NoteForm {
 export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
   const [form, setForm] = useState<NoteForm | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
+  // The most recent failure; starting another note action clears it.
+  const [error, setError] = useState<Error | null>(null);
+  const reportError = {
+    onMutate: () => setError(null),
+    onError: (failure: Error) => setError(failure),
+  };
 
   const openForm = (note: NoteItem | null, data: NoteFormData) =>
     setForm({ session: Symbol('note-form'), note, data });
@@ -39,6 +45,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     setForm((current) => (current?.session === session ? null : current));
 
   const createMutation = useMutation({
+    ...reportError,
     mutationFn: ({ data }: { session: symbol; data: CreateNoteRequest }) =>
       createNote(bookId, data),
     onSuccess: (_result, { session }) => {
@@ -48,6 +55,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
   });
 
   const updateMutation = useMutation({
+    ...reportError,
     mutationFn: ({
       noteId,
       data,
@@ -63,12 +71,19 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
   });
 
   const deleteMutation = useMutation({
+    ...reportError,
     mutationFn: (noteId: number) => deleteNote(noteId),
     onSuccess: (_result, noteId) => {
       onInvalidate();
       setForm((current) => (current?.note?.id === noteId ? null : current));
     },
   });
+
+  // A successful save closes its form, so text typed meanwhile would be lost.
+  const isFormSaving = [createMutation, updateMutation].some(
+    ({ isPending, variables }) =>
+      isPending && variables?.session === form?.session,
+  );
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,9 +118,10 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
       setForm((current) => current && { ...current, data }),
     deleteConfirmId,
     isSaving: createMutation.isPending || updateMutation.isPending,
+    isFormSaving,
     isDeleting: deleteMutation.isPending,
     deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
-    error: createMutation.error || updateMutation.error || deleteMutation.error,
+    error,
     handleSubmit,
     handleEdit: (note: NoteItem) =>
       openForm(note, {

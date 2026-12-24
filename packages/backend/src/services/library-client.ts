@@ -71,12 +71,14 @@ export class LibraryClient {
   /**
    * Get list of currently borrowed books
    * @returns Array of charge records
-   * @throws LibraryApiError when the pages end before the reported total
+   * @throws LibraryApiError when the pages stop bringing new loans before the
+   * reported total
    */
   async getCharges(): Promise<Charge[]> {
     const pageSize = 20;
     let offset = 0;
-    let allCharges: Charge[] = [];
+    // The page order can shift between requests, so a loan may come back twice.
+    const charges = new Map<number, Charge>();
 
     while (true) {
       const { body } = await this.request<ChargesResponse>(
@@ -84,23 +86,26 @@ export class LibraryClient {
         { failure: 'Failed to fetch charges', authenticated: true },
       );
 
-      allCharges = allCharges.concat(body.data.list);
+      const known = charges.size;
+      for (const charge of body.data.list) {
+        charges.set(charge.id, charge);
+      }
 
       const total = body.data.totalCount;
       offset += pageSize;
 
-      if (allCharges.length >= total) {
+      if (charges.size >= total) {
         break;
       }
-      if (body.data.list.length === 0) {
+      if (charges.size === known) {
         throw new LibraryApiError('Incomplete current charge list', 502);
       }
     }
 
     console.log(
-      `[LibraryClient] Retrieved ${allCharges.length} charges (paginated)`,
+      `[LibraryClient] Retrieved ${charges.size} charges (paginated)`,
     );
-    return allCharges;
+    return [...charges.values()];
   }
 
   /**
