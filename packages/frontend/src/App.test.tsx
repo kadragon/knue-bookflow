@@ -348,6 +348,17 @@ describe('App Component', () => {
       if (dialog) dialog.scrollTo = vi.fn();
     };
 
+    const contentField = () => screen.getByLabelText(/내용/);
+    const typeContent = (value: string) =>
+      fireEvent.change(contentField(), { target: { value } });
+    const discardDialog = () =>
+      screen.findByRole('dialog', { name: '작성 중인 내용 버리기' });
+    const pressInDiscardDialog = async (name: string) => {
+      const dialog = await discardDialog();
+      fireEvent.click(within(dialog).getByRole('button', { name }));
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+    };
+
     it.each(['edited', 'new'])(
       'keeps the form of another note when the save of an %s note answers late',
       async (kind) => {
@@ -366,6 +377,7 @@ describe('App Component', () => {
         await waitFor(() => expect(writes).toHaveLength(1));
 
         fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+        if (kind === 'new') await pressInDiscardDialog('버리기');
         fireEvent.change(screen.getByLabelText(/내용/), {
           target: { value: 'note B, rewritten' },
         });
@@ -382,6 +394,94 @@ describe('App Component', () => {
         await waitFor(() =>
           expect(writes[1]?.request).toBe('PUT /api/notes/8'),
         );
+      },
+    );
+
+    it('keeps the typed text when the edited note is opened again', async () => {
+      holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      typeContent('note A, rewritten');
+
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+
+      expect(contentField()).toHaveProperty('value', 'note A, rewritten');
+      expect(screen.queryByText('작성 중인 내용 버리기')).toBeNull();
+    });
+
+    it.each(['edited', 'new'])(
+      'asks before another note replaces the unsaved text of an %s note',
+      async (kind) => {
+        holdWrites();
+        await openHeldNotes();
+        fireEvent.click(
+          kind === 'edited'
+            ? screen.getAllByLabelText('노트 수정')[0]
+            : screen.getByText('+ 노트 추가'),
+        );
+        typeContent('unsaved text');
+        const editB = screen.getAllByLabelText('노트 수정')[1];
+
+        fireEvent.click(editB);
+        await pressInDiscardDialog('취소');
+        expect(contentField()).toHaveProperty('value', 'unsaved text');
+
+        fireEvent.click(editB);
+        await pressInDiscardDialog('버리기');
+        expect(contentField()).toHaveProperty('value', 'note B');
+      },
+    );
+
+    it('asks before a changed page number is dropped', async () => {
+      holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+        target: { value: '99' },
+      });
+
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+
+      await pressInDiscardDialog('취소');
+      expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
+        'value',
+        '99',
+      );
+    });
+
+    it('moves on without asking when nothing was typed', async () => {
+      holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+
+      expect(contentField()).toHaveProperty('value', 'note B');
+      expect(screen.queryByText('작성 중인 내용 버리기')).toBeNull();
+    });
+
+    it.each(['save', 'delete'])(
+      'opens the other note once the %s it was asked during succeeds',
+      async (action) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+        typeContent('note A, rewritten');
+        if (action === 'save') {
+          fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        } else {
+          fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+          const confirm = await screen.findByText('삭제');
+          fireEvent.click(confirm);
+          await waitFor(() => expect(confirm.isConnected).toBe(false));
+        }
+        await waitFor(() => expect(writes).toHaveLength(1));
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+        const dialog = await discardDialog();
+
+        writes[0].respond();
+
+        await waitFor(() => expect(dialog.isConnected).toBe(false));
+        expect(contentField()).toHaveProperty('value', 'note B');
       },
     );
 
@@ -419,6 +519,7 @@ describe('App Component', () => {
       await submitNew('note D');
       await expectLocked(true);
       fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      await pressInDiscardDialog('버리기');
       await expectLocked(false);
       expect(screen.getByText('저장 중…')).toBeDefined();
     });

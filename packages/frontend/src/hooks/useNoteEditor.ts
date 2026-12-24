@@ -25,8 +25,32 @@ interface NoteForm {
   session: symbol;
   // null while adding a new note
   note: NoteItem | null;
+  // The text the form opened with, to tell whether anything was typed.
+  initialData: NoteFormData;
   data: NoteFormData;
+  // The note to edit next, while the user is asked to drop the typed text.
+  nextNote: NoteItem | null;
 }
+
+const createForm = (note: NoteItem | null): NoteForm => {
+  const data = note
+    ? { pageNumber: String(note.pageNumber ?? ''), content: note.content }
+    : EMPTY_FORM;
+  return {
+    session: Symbol('note-form'),
+    note,
+    initialData: data,
+    data,
+    nextNote: null,
+  };
+};
+
+const hasUnsavedText = ({ data, initialData }: NoteForm) =>
+  data.content !== initialData.content ||
+  data.pageNumber !== initialData.pageNumber;
+
+// Once the text is saved or its note deleted, a note waiting for an answer opens.
+const closeForm = ({ nextNote }: NoteForm) => nextNote && createForm(nextNote);
 
 export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
   const [form, setForm] = useState<NoteForm | null>(null);
@@ -38,11 +62,18 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     onError: (failure: Error) => setError(failure),
   };
 
-  const openForm = (note: NoteItem | null, data: NoteFormData) =>
-    setForm({ session: Symbol('note-form'), note, data });
-
   const closeSession = (session: symbol) =>
-    setForm((current) => (current?.session === session ? null : current));
+    setForm((current) =>
+      current?.session === session ? closeForm(current) : current,
+    );
+
+  const handleEdit = (note: NoteItem) =>
+    setForm((current) => {
+      if (current?.note?.id === note.id) return current;
+      return current && hasUnsavedText(current)
+        ? { ...current, nextNote: note }
+        : createForm(note);
+    });
 
   const createMutation = useMutation({
     ...reportError,
@@ -75,7 +106,9 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     mutationFn: (noteId: number) => deleteNote(noteId),
     onSuccess: (_result, noteId) => {
       onInvalidate();
-      setForm((current) => (current?.note?.id === noteId ? null : current));
+      setForm((current) =>
+        current?.note?.id === noteId ? closeForm(current) : current,
+      );
     },
   });
 
@@ -111,7 +144,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
 
   return {
     isFormOpen: form !== null,
-    openForm: () => openForm(null, EMPTY_FORM),
+    openForm: () => setForm(createForm(null)),
     editingNote: form?.note ?? null,
     formData: form?.data ?? EMPTY_FORM,
     setFormData: (data: NoteFormData) =>
@@ -123,11 +156,12 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
     error,
     handleSubmit,
-    handleEdit: (note: NoteItem) =>
-      openForm(note, {
-        pageNumber: String(note.pageNumber ?? ''),
-        content: note.content,
-      }),
+    handleEdit,
+    isDiscardConfirmOpen: Boolean(form?.nextNote),
+    handleDiscardConfirm: () =>
+      setForm((current) => current && closeForm(current)),
+    handleDiscardCancel: () =>
+      setForm((current) => current && { ...current, nextNote: null }),
     handleCancel: () => setForm(null),
     handleDeleteClick: (noteId: number) => setDeleteConfirmId(noteId),
     handleDeleteConfirm,
