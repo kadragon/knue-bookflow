@@ -157,7 +157,7 @@ describe('LibraryClient', () => {
       );
     });
 
-    it('rejects an incomplete current charge list when completeness is required', async () => {
+    it('rejects an incomplete current charge list', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -166,10 +166,9 @@ describe('LibraryClient', () => {
         }),
       });
 
-      await expect(
-        client.getCharges({ requireComplete: true }),
-      ).rejects.toThrow('Incomplete current charge list');
-      await expect(client.getCharges()).resolves.toEqual([]);
+      await expect(client.getCharges()).rejects.toThrow(
+        'Incomplete current charge list',
+      );
     });
 
     it('should paginate when more than one page of charges', async () => {
@@ -620,33 +619,24 @@ describe('LibraryClient', () => {
       await expect(client.renewCharge(123)).rejects.toThrow('Book is reserved');
     });
 
-    it('should retry on transient error and succeed', async () => {
-      // login first
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: { accessToken: 'token', id: '1', name: 'User' },
-        }),
-        headers: new Headers({ 'set-cookie': 'session=abc' }),
-      });
-      await client.login({ loginId: 'user', password: 'pass' });
-      mockFetch.mockReset();
+    it.each([
+      {
+        name: 'a 5xx answer',
+        respond: async () => ({ ok: false, status: 500 }),
+        error: 'Renewal failed with status 500',
+      },
+      {
+        name: 'a network error',
+        respond: async () => {
+          throw new TypeError('fetch failed');
+        },
+        error: 'fetch failed',
+      },
+    ])('sends the renewal once after $name', async ({ respond, error }) => {
+      mockFetch.mockImplementation(respond);
 
-      // first attempt: 500
-      mockFetch.mockResolvedValueOnce({ ok: false, status: 500 });
-      // second attempt: success
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: { id: 123, renewCnt: 1, dueDate: '2025-01-29' },
-        }),
-      });
-
-      const result = await client.renewCharge(123);
-      expect(result.data.renewCnt).toBe(1);
-      expect(mockFetch).toHaveBeenCalledTimes(2);
+      await expect(client.renewCharge(123)).rejects.toThrow(error);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
 

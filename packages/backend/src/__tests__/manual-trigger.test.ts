@@ -3,7 +3,8 @@
  * Verifies that renewal and sync phases run sequentially and are observable.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LibraryClient } from '../services/library-client';
 import type { Env } from '../types';
 
 const mockLibraryClient = {
@@ -52,6 +53,10 @@ const baseEnv: Env = {
   TELEGRAM_CHAT_ID: 'test-chat',
   ENVIRONMENT: 'test',
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -129,6 +134,53 @@ describe('POST /trigger', () => {
       (c) => c[0].phase === 'sync',
     );
     expect(syncCall?.[0].status).toBe('failure');
+  });
+
+  it('fails the renewal phase when the library returns an incomplete loan list', async () => {
+    const loans = Array.from({ length: 20 }, (_, index) => ({ id: index + 1 }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/login')) {
+          return Response.json({
+            success: true,
+            data: { accessToken: 'token', id: '1', name: 'User' },
+          });
+        }
+        const list = url.includes('offset=0') ? loans : [];
+        return Response.json({ success: true, data: { list, totalCount: 21 } });
+      }),
+    );
+    const libraryClient = new LibraryClient();
+    mockLibraryClient.login.mockImplementation((credentials) =>
+      libraryClient.login(credentials),
+    );
+    mockLibraryClient.getCharges.mockImplementation(() =>
+      libraryClient.getCharges(),
+    );
+    mockCheckAndRenewBooks.mockResolvedValue([]);
+    mockSyncBooksCore.mockResolvedValue({});
+
+    const worker = (await import('../index')).default;
+    const waitUntil = vi.fn();
+    await worker.fetch(
+      new Request('https://example.com/trigger', { method: 'POST' }),
+      baseEnv,
+      {
+        waitUntil,
+        passThroughOnException: vi.fn(),
+      } as unknown as ExecutionContext,
+    );
+    await waitUntil.mock.calls[0][0];
+
+    expect(mockCheckAndRenewBooks).not.toHaveBeenCalled();
+    expect(mockCronRunRepo.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        phase: 'renewal',
+        status: 'failure',
+        detail: 'Incomplete current charge list',
+      }),
+    );
   });
 
   it('rejects non-admin users with 403 without starting the pipeline', async () => {

@@ -8,6 +8,17 @@
 
 import type { PlannedLoanRecord } from '../types';
 
+/** Thrown when the user already has a planned loan for the library book */
+export class DuplicatePlannedLoanError extends Error {
+  constructor() {
+    super('Planned loan already exists for this book');
+    this.name = 'DuplicatePlannedLoanError';
+  }
+}
+
+const PLANNED_LOAN_CONFLICT =
+  /UNIQUE constraint failed: planned_loans\.user_id, planned_loans\.library_biblio_id/;
+
 export class PlannedLoanRepository {
   constructor(private db: D1Database) {}
 
@@ -88,7 +99,16 @@ export class PlannedLoanRepository {
         now,
         now,
       )
-      .first<PlannedLoanRecord>();
+      .first<PlannedLoanRecord>()
+      .catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          PLANNED_LOAN_CONFLICT.test(error.message)
+        ) {
+          throw new DuplicatePlannedLoanError();
+        }
+        throw error;
+      });
 
     if (!created) {
       throw new Error('Failed to create planned loan');

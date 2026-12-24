@@ -17,6 +17,9 @@ import theme from '../theme';
 import BookRequestsPage from './BookRequestsPage';
 import PlannedLoansPage from './PlannedLoansPage';
 
+// The API lists the newest item first, so item 1 is the newest.
+const listedAt = (id: number) => `2026-12-0${9 - id}T00:00:00.000Z`;
+
 const plannedLoan = (id: number, title: string) => ({
   id,
   libraryId: id * 100,
@@ -30,7 +33,7 @@ const plannedLoan = (id: number, title: string) => ({
   materialType: null,
   branchVolumes: [],
   availability: null,
-  createdAt: '2026-12-01T00:00:00.000Z',
+  createdAt: listedAt(id),
 });
 
 const bookRequest = (id: number, title: string) => ({
@@ -43,7 +46,7 @@ const bookRequest = (id: number, title: string) => ({
   pubDate: null,
   coverUrl: null,
   infoLink: null,
-  createdAt: '2026-12-01T00:00:00.000Z',
+  createdAt: listedAt(id),
 });
 
 const pages = [
@@ -72,20 +75,20 @@ describe.each(pages)(
   ({ Page, endpoint, toItem, removedMessage }) => {
     const fetchMock = vi.fn();
     let listed: ReturnType<typeof toItem>[];
-    let respondToDelete: (response: Response) => void;
+    let respondToDelete: (response: Response, id?: number) => void;
 
     const listRequests = () =>
       fetchMock.mock.calls.filter(([, init]) => init?.method !== 'DELETE');
 
     beforeEach(() => {
       listed = [toItem(1, '첫 번째 책'), toItem(2, '두 번째 책')];
-      const deleteResponse = new Promise<Response>((resolve) => {
-        respondToDelete = resolve;
-      });
+      const deletes = new Map<string, (response: Response) => void>();
+      respondToDelete = (response, id = 1) =>
+        deletes.get(`${endpoint}/${id}`)?.(response);
       fetchMock.mockReset();
-      fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
+      fetchMock.mockImplementation((url: string, init?: RequestInit) =>
         init?.method === 'DELETE'
-          ? deleteResponse
+          ? new Promise<Response>((resolve) => deletes.set(url, resolve))
           : Promise.resolve(json({ items: listed })),
       );
       vi.stubGlobal('fetch', fetchMock);
@@ -156,6 +159,49 @@ describe.each(pages)(
       expect(alert.closest('.MuiAlert-root')?.className).toContain('Error');
       expect(screen.getByText('첫 번째 책')).toBeTruthy();
       await waitFor(() => expect(listRequests()).toHaveLength(2));
+    });
+
+    describe('when two removals overlap', () => {
+      const failure = () => json({ error: 'Internal Server Error' }, 500);
+      const listedTitles = () =>
+        screen.queryAllByText(/번째 책$/).map((title) => title.textContent);
+
+      async function removeBothBooks() {
+        await removeFirstBook();
+        fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+        await waitFor(() => expect(listedTitles()).toEqual([]));
+        await waitFor(() =>
+          expect(fetchMock).toHaveBeenCalledWith(
+            `${endpoint}/2`,
+            expect.objectContaining({ method: 'DELETE' }),
+          ),
+        );
+        // Hold the refetches so only the rollback can restore an item.
+        fetchMock.mockImplementation(() => new Promise(() => {}));
+      }
+
+      it('restores only the item whose removal failed', async () => {
+        await removeBothBooks();
+
+        respondToDelete(json({ success: true }), 2);
+        await screen.findByText(removedMessage);
+        respondToDelete(failure(), 1);
+
+        await screen.findByText('삭제 중 오류가 발생했습니다.');
+        expect(listedTitles()).toEqual(['첫 번째 책']);
+      });
+
+      it('keeps the list order when both removals fail', async () => {
+        await removeBothBooks();
+
+        respondToDelete(failure(), 1);
+        await waitFor(() => expect(listedTitles()).toEqual(['첫 번째 책']));
+        respondToDelete(failure(), 2);
+
+        await waitFor(() =>
+          expect(listedTitles()).toEqual(['첫 번째 책', '두 번째 책']),
+        );
+      });
     });
   },
 );

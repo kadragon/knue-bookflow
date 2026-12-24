@@ -71,8 +71,9 @@ export class LibraryClient {
   /**
    * Get list of currently borrowed books
    * @returns Array of charge records
+   * @throws LibraryApiError when the pages end before the reported total
    */
-  async getCharges({ requireComplete = false } = {}): Promise<Charge[]> {
+  async getCharges(): Promise<Charge[]> {
     const pageSize = 20;
     let offset = 0;
     let allCharges: Charge[] = [];
@@ -92,10 +93,7 @@ export class LibraryClient {
         break;
       }
       if (body.data.list.length === 0) {
-        if (requireComplete) {
-          throw new LibraryApiError('Incomplete current charge list', 502);
-        }
-        break;
+        throw new LibraryApiError('Incomplete current charge list', 502);
       }
     }
 
@@ -167,7 +165,8 @@ export class LibraryClient {
   }
 
   /**
-   * Renew a specific book charge
+   * Renew a specific book charge. Sent once: after a lost response the library
+   * may already have renewed the loan, so the caller must read it again first.
    * @param chargeId - The ID of the charge to renew
    * @returns Renewal result with updated due date
    */
@@ -178,6 +177,7 @@ export class LibraryClient {
         failure: 'Renewal failed',
         authenticated: true,
         json: { circulationMethodCode: 'PYXIS' },
+        retries: 0,
       },
     );
 

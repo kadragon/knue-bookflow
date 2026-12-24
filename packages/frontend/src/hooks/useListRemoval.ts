@@ -2,6 +2,29 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { FeedbackState } from '../components/FeedbackSnackbar';
 
+interface ListItem {
+  id: number;
+  createdAt: string;
+}
+
+interface CachedList {
+  items: ListItem[];
+}
+
+/** Put an item back where the API lists it: newest first, then highest id. */
+function restoreItem(items: ListItem[], item: ListItem): ListItem[] {
+  // A refetch that finished during the removal may have brought it back.
+  if (items.some(({ id }) => id === item.id)) return items;
+
+  const next = items.findIndex(
+    ({ id, createdAt }) =>
+      createdAt < item.createdAt ||
+      (createdAt === item.createdAt && id < item.id),
+  );
+  const index = next === -1 ? items.length : next;
+  return [...items.slice(0, index), item, ...items.slice(index)];
+}
+
 interface UseListRemovalOptions {
   /** Cache key of the `{ items }` list the item is removed from. */
   queryKey: readonly string[];
@@ -29,15 +52,15 @@ export function useListRemoval({
     mutationFn: removeItem,
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<{ items: { id: number }[] }>(
-        queryKey,
-      );
-      queryClient.setQueryData<{ items: { id: number }[] }>(queryKey, (old) =>
+      const removed = queryClient
+        .getQueryData<CachedList>(queryKey)
+        ?.items.find((item) => item.id === id);
+      queryClient.setQueryData<CachedList>(queryKey, (old) =>
         old
           ? { ...old, items: old.items.filter((item) => item.id !== id) }
           : old,
       );
-      return { previous };
+      return { removed };
     },
     onSuccess: ({ success }) => {
       setFeedback({
@@ -47,8 +70,11 @@ export function useListRemoval({
       });
     },
     onError: (_error, _id, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(queryKey, context.previous);
+      const removed = context?.removed;
+      if (removed) {
+        queryClient.setQueryData<CachedList>(queryKey, (old) =>
+          old ? { ...old, items: restoreItem(old.items, removed) } : old,
+        );
       }
       setFeedback({
         open: true,
