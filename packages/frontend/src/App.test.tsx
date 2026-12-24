@@ -304,7 +304,8 @@ describe('App Component', () => {
 
     // Holds every write until the test answers it.
     const holdWrites = () => {
-      const writes: { request: string; respond: () => void }[] = [];
+      const writes: { request: string; respond: (error?: string) => void }[] =
+        [];
       let notes = [
         { id: 7, pageNumber: 1, content: 'note A' },
         { id: 8, pageNumber: 2, content: 'note B' },
@@ -315,7 +316,11 @@ describe('App Component', () => {
           return new Promise<Response>((resolve) => {
             writes.push({
               request: `${method} ${url}`,
-              respond: () => {
+              respond: (error) => {
+                if (error) {
+                  resolve(Response.json({ error }, { status: 500 }));
+                  return;
+                }
                 if (method === 'DELETE') {
                   notes = notes.filter(({ id }) => !url.endsWith(`/${id}`));
                 }
@@ -379,6 +384,35 @@ describe('App Component', () => {
         );
       },
     );
+
+    it('drops the error of an earlier note action when another one starts', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: 'note C' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      await waitFor(() => expect(writes).toHaveLength(1));
+      writes[0].respond('Add failed');
+      await screen.findByText('Add failed');
+      fireEvent.click(screen.getByText('취소'));
+
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      fireEvent.click(screen.getByRole('button', { name: '수정' }));
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(screen.queryByText('Add failed')).toBeNull();
+      writes[1].respond('Edit failed');
+      await screen.findByText('Edit failed');
+      expect(screen.queryByText('Add failed')).toBeNull();
+
+      fireEvent.click(screen.getAllByLabelText('노트 삭제')[1]);
+      fireEvent.click(await screen.findByText('삭제'));
+      await waitFor(() => expect(writes).toHaveLength(3));
+      expect(screen.queryByText('Edit failed')).toBeNull();
+      writes[2].respond('Delete failed');
+      await screen.findByText('Delete failed');
+    });
 
     it.each([
       { deleted: 'the edited note', index: 0, formStays: false },
