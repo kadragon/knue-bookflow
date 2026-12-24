@@ -10,9 +10,7 @@ export * from './book-shelf';
 export * from './cron-run-repository';
 export {
   createKakaoClient,
-  fetchNewBooksInfo,
   formatKakaoPubDate,
-  identifyNewBooks,
   KakaoClient,
   type KakaoKeywordSearchResult,
   parseKakaoIsbn,

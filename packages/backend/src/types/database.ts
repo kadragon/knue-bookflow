@@ -65,16 +65,6 @@ export interface NoteRecord {
 }
 
 /**
- * Note send statistics for Telegram broadcasts
- * Trace: spec_id: SPEC-notes-telegram-001, task_id: TASK-028
- */
-export interface NoteSendStat {
-  note_id: number;
-  send_count: number;
-  last_sent_at?: string | null;
-}
-
-/**
  * Planned loan record for future borrowing list
  * Trace: spec_id: SPEC-loan-plan-001, task_id: TASK-043
  */

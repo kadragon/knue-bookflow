@@ -44,7 +44,6 @@ describe('LibraryClient', () => {
       });
 
       expect(session.accessToken).toBe('test-token-123');
-      expect(client.isAuthenticated()).toBe(true);
       expect(mockFetch).toHaveBeenCalledWith(
         'https://lib.knue.ac.kr/pyxis-api/api/login',
         expect.objectContaining({
@@ -156,12 +155,6 @@ describe('LibraryClient', () => {
           }),
         }),
       );
-    });
-
-    it('should throw error when not authenticated', async () => {
-      client.clearSession();
-
-      await expect(client.getCharges()).rejects.toThrow('Not authenticated');
     });
 
     it('rejects an incomplete current charge list when completeness is required', async () => {

@@ -3,8 +3,6 @@
  * https://developers.kakao.com/docs/latest/ko/daum-search/dev-guide#search-book
  */
 
-import type { Charge } from './library';
-
 /** A single document returned by GET https://dapi.kakao.com/v3/search/book. */
 export interface KakaoBookDocument {
   title: string;
@@ -49,12 +47,4 @@ export interface BookInfo {
   description: string;
   coverUrl: string;
   tableOfContents?: string;
-}
-
-/**
- * Combined charge and book info for enrichment results
- */
-export interface ChargeWithBookInfo {
-  charge: Charge;
-  bookInfo: BookInfo | null;
 }

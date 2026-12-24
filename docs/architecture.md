@@ -25,7 +25,7 @@ packages/
       handlers/                 # HTTP / Telegram handlers
       services/                 # API clients + D1 repositories + business orchestration
       types/                    # env.ts, library.ts, kakao.ts, renewal.ts, database.ts
-      utils/                    # date, pagination, response, logger, branch-volumes
+      utils/                    # date, pagination, response, branch-volumes
     wrangler.toml               # bindings, route, cron, observability
   frontend/
     src/
@@ -98,4 +98,4 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 
 ## Observability
 
-`wrangler.toml` enables logs (1.0 sample) and traces (0.1 sample). Use `console.log` / `console.warn` with structured prefixes (`[BookFlow]`, `[Renewal]`, etc.) — see `utils/logger.ts`.
+`wrangler.toml` enables logs (1.0 sample) and traces (0.1 sample). Use `console.log` / `console.warn` with structured prefixes (`[BookFlow]`, `[Renewal]`, etc.).

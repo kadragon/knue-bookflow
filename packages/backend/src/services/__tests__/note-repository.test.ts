@@ -251,33 +251,6 @@ describe('NoteRepository', () => {
     });
   });
 
-  describe('countByBookId', () => {
-    it('should return count', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue({ count: 5 }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const count = await repository.countByBookId(USER_ID, 1);
-      expect(count).toBe(5);
-      expect(mockBind).toHaveBeenCalledWith(1, USER_ID);
-    });
-
-    it('should return 0 if result is null', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue(null),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const count = await repository.countByBookId(USER_ID, 1);
-      expect(count).toBe(0);
-    });
-  });
-
   describe('countNotesForBookIds', () => {
     it('should return counts for the requested books of the user', async () => {
       const mockBind = vi.fn().mockReturnValue({

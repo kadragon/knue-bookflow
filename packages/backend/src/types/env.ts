@@ -30,5 +30,4 @@ export interface Env {
 
   // Non-secret environment variables
   ENVIRONMENT: string;
-  DEBUG?: string;
 }

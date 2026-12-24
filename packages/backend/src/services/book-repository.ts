@@ -2,7 +2,7 @@ import type { ReadingDates } from '@knue-bookflow/shared';
 /**
  * Book Repository
  * Data access layer for D1 database operations. Every books query is scoped
- * by user_id; renewal_logs rows are read through the owner's books only.
+ * by user_id; renewal_logs has no user_id and holds the owner's rows only.
  *
  * Trace: spec_id: SPEC-storage-001, SPEC-return-001, task_id: TASK-006, TASK-034, TASK-082
  */
@@ -15,7 +15,6 @@ import type {
   ReadStatus,
   RenewalLog,
 } from '../types';
-import { OWNER_USER_ID } from '../utils/constants';
 import {
   getTodayString,
   normalizeDateString,
@@ -225,26 +224,6 @@ export class BookRepository {
   }
 
   /**
-   * Find a book record by ISBN
-   * @param isbn - ISBN to search for
-   */
-  async findByIsbn(
-    userId: number,
-    isbn: string,
-    limit = 10,
-  ): Promise<BookRecord[]> {
-    // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-076
-    const result = await this.db
-      .prepare(
-        'SELECT * FROM books WHERE user_id = ? AND isbn = ? ORDER BY charge_date DESC LIMIT ?',
-      )
-      .bind(userId, isbn, limit)
-      .all<BookRecord>();
-
-    return result.results;
-  }
-
-  /**
    * Find an on-loan manual book by ISBN, to refuse a duplicate registration
    * @param isbn - ISBN the manual book was registered with
    */
@@ -396,7 +375,7 @@ export class BookRepository {
 
   /**
    * Log a renewal action. renewal_logs carries no user_id: its rows come from
-   * the owner's library account only and are read through books.
+   * the owner's library account only.
    * @param log - Renewal log entry
    */
   async logRenewal(log: RenewalLog): Promise<void> {
@@ -414,33 +393,6 @@ export class BookRepository {
     console.log(
       `[BookRepository] Logged renewal: ${log.action} - ${log.status}`,
     );
-  }
-
-  /**
-   * Get renewal logs for a charge belonging to the owner.
-   * @param chargeId - Charge ID to get logs for
-   */
-  async getRenewalLogs(
-    userId: number,
-    chargeId: string,
-  ): Promise<RenewalLog[]> {
-    if (userId !== OWNER_USER_ID) {
-      return [];
-    }
-
-    const result = await this.db
-      .prepare(
-        `SELECT r.* FROM renewal_logs r
-         WHERE r.charge_id = ?
-           AND EXISTS (
-             SELECT 1 FROM books b WHERE b.user_id = ? AND b.charge_id = r.charge_id
-           )
-         ORDER BY r.created_at DESC`,
-      )
-      .bind(chargeId, userId)
-      .all<RenewalLog>();
-
-    return result.results;
   }
 }
 

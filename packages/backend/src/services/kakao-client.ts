@@ -7,15 +7,11 @@
 
 import type {
   BookInfo,
-  Charge,
-  ChargeWithBookInfo,
   KakaoBookDocument,
   KakaoBookSearchResponse,
 } from '../types';
 import {
-  isToday,
   KAKAO_CACHE_TTL_MS,
-  KAKAO_LOOKUP_CONCURRENCY,
   KAKAO_LOOKUP_TIMEOUT_MS,
   KAKAO_SEARCH_CACHE_TTL_MS,
   KAKAO_SEARCH_TIMEOUT_MS,
@@ -318,65 +314,6 @@ export class KakaoClient {
     );
     return result;
   }
-}
-
-/**
- * Identify newly borrowed books (charged today)
- * @param charges - List of current charges
- * @returns Books that were borrowed today
- */
-export function identifyNewBooks(
-  charges: Charge[],
-  offsetMinutes?: number,
-): Charge[] {
-  const newBooks = charges.filter((charge) =>
-    isToday(charge.chargeDate, offsetMinutes),
-  );
-
-  console.log(`[KakaoClient] Found ${newBooks.length} newly borrowed books`);
-  return newBooks;
-}
-
-/**
- * Fetch book information for new charges
- * @param client - Kakao API client
- * @param charges - New book charges
- * @returns Array of book info with charge data
- */
-export async function fetchNewBooksInfo(
-  client: KakaoClient,
-  charges: Charge[],
-  concurrency = KAKAO_LOOKUP_CONCURRENCY,
-): Promise<ChargeWithBookInfo[]> {
-  const results: ChargeWithBookInfo[] = [];
-
-  for (let i = 0; i < charges.length; i += concurrency) {
-    const batch = charges.slice(i, i + concurrency);
-    const batchResults = await Promise.all(
-      batch.map(async (charge) => {
-        try {
-          const isbn = charge.biblio.isbn;
-          const bookInfo = await client.lookupByIsbn(isbn);
-          return { charge, bookInfo };
-        } catch (error) {
-          console.error(
-            `[KakaoClient] Lookup failed for charge ${charge.id}:`,
-            error,
-          );
-          return { charge, bookInfo: null };
-        }
-      }),
-    );
-
-    results.push(...batchResults);
-  }
-
-  const foundCount = results.filter((r) => r.bookInfo !== null).length;
-  console.log(
-    `[KakaoClient] Retrieved info for ${foundCount}/${charges.length} books`,
-  );
-
-  return results;
 }
 
 /**

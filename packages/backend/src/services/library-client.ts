@@ -412,20 +412,6 @@ export class LibraryClient {
   }
 
   /**
-   * Check if client has an active session
-   */
-  isAuthenticated(): boolean {
-    return this.session !== null;
-  }
-
-  /**
-   * Clear the current session
-   */
-  clearSession(): void {
-    this.session = null;
-  }
-
-  /**
    * Extract cookies from response headers
    */
   private extractCookies(headers: Headers): string {

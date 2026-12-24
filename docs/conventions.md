@@ -43,7 +43,7 @@ export async function handleCreateNote(
 ```ts
 export function createBookRepository(db: D1Database) {
   return {
-    async findByIsbn(isbn: string): Promise<Book | null> { ... },
+    async findById(id: number): Promise<Book | null> { ... },
     async upsert(book: Book): Promise<void> { ... },
   };
 }

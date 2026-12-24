@@ -66,9 +66,6 @@ function seed(database: DatabaseSync): void {
     INSERT INTO notes (id, book_id, page_number, content)
     VALUES (1, 1, 10, 'owner note'), (2, 2, 20, 'member note');
 
-    INSERT INTO renewal_logs (charge_id, action, status, message)
-    VALUES ('c-1', 'renewal_attempt', 'success', 'Renewed');
-
     INSERT INTO planned_loans (id, user_id, library_biblio_id, source, title, author)
     VALUES (1, 1, 100, 'request_book', 'Owner Plan', 'A'),
            (2, 2, 100, 'search', 'Member Plan', 'B');
@@ -358,9 +355,6 @@ describe('repositories scope every query by user', () => {
       (await repo.findByIsbnAndChargeDate(MEMBER_ID, '111', '2026-11-01')) ??
         null,
     ).toBeNull();
-    expect((await repo.findByIsbn(OWNER_ID, '111')).map((b) => b.id)).toEqual([
-      1,
-    ]);
     expect(
       (await repo.findDueSoonBooks(MEMBER_ID, '2026-11-01', '2026-12-31')).map(
         (b) => b.id,
@@ -369,8 +363,6 @@ describe('repositories scope every query by user', () => {
     expect(await repo.findLoansDueForReturn(OWNER_ID, 1)).toEqual([
       { dueDate: '2026-11-30', title: 'Owner Book' },
     ]);
-    expect(await repo.getRenewalLogs(MEMBER_ID, 'c-1')).toEqual([]);
-    expect(await repo.getRenewalLogs(OWNER_ID, 'c-1')).toHaveLength(1);
   });
 
   it('saveBook updates only the user own row for a shared charge id', async () => {
@@ -393,7 +385,6 @@ describe('repositories scope every query by user', () => {
 
     expect(await notes.findById(MEMBER_ID, 1)).toBeNull();
     expect(await notes.findByBookId(MEMBER_ID, 1)).toEqual([]);
-    expect(await notes.countByBookId(MEMBER_ID, 1)).toBe(0);
     expect(
       await notes.create(MEMBER_ID, {
         book_id: 1,
@@ -431,7 +422,6 @@ describe('repositories scope every query by user', () => {
     expect(scalar('SELECT COUNT(*) FROM planned_loans WHERE user_id = 1')).toBe(
       1,
     );
-    expect(await planned.deleteByLibraryBiblioId(OWNER_ID, 100)).toBe(true);
 
     expect(await dismissals.findAllLibraryBiblioIds(MEMBER_ID)).toEqual([]);
     await dismissals.markDismissed(MEMBER_ID, 300);
