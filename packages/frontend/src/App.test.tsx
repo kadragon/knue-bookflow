@@ -1,6 +1,12 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -485,6 +491,76 @@ describe('App Component', () => {
     );
     expect(client.getQueryState(['book', 1])?.isInvalidated).toBe(true);
   });
+
+  it.each([{ from: '검색' }, { from: '신작' }])(
+    'lists a planned loan added from $from without waiting for the cache to expire',
+    async ({ from }) => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+      const catalogBook = {
+        id: 100,
+        title: '추가한 책',
+        author: '저자',
+        isbn: null,
+        branchVolumes: [],
+      };
+      const planned: unknown[] = [];
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/planned-loans') {
+          if (init?.method === 'POST') {
+            planned.push({
+              ...catalogBook,
+              id: 1,
+              libraryId: 100,
+              source: 'search',
+              availability: null,
+              createdAt: '2026-12-01T00:00:00.000Z',
+            });
+            return Response.json({ item: planned[0] }, { status: 201 });
+          }
+          return Response.json({ items: planned });
+        }
+        return Response.json({ items: [catalogBook], meta: { totalCount: 1 } });
+      });
+
+      try {
+        window.history.replaceState(null, '', '/planned');
+        const client = renderApp();
+        await waitFor(() =>
+          expect(client.getQueryState(['planned-loans'])?.status).toBe(
+            'success',
+          ),
+        );
+
+        const nav = within(screen.getByRole('navigation'));
+        fireEvent.click(nav.getByText(from));
+        if (from === '검색') {
+          fireEvent.change(screen.getByRole('textbox'), {
+            target: { value: 'book' },
+          });
+          fireEvent.submit(
+            screen.getByRole('textbox').closest('form') as HTMLFormElement,
+          );
+        }
+        await screen.findByText('추가한 책');
+        const addButton = screen
+          .getAllByRole('button', { name: '대출 예정' })
+          .find((button) => !button.closest('nav')) as HTMLElement;
+        fireEvent.click(addButton);
+        await screen.findByText('대출 예정에 추가했어요.');
+
+        fireEvent.click(nav.getByText('대출 예정'));
+        expect(await screen.findByText('추가한 책')).toBeDefined();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('keeps the add form available when shelf notes fail to load', async () => {
     fetchMock.mockImplementation(async (url: string) => {
