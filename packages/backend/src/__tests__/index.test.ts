@@ -180,4 +180,106 @@ describe('scheduled handler', () => {
     );
     expect(mockCtx.waitUntil).not.toHaveBeenCalled();
   });
+
+  describe('due-soon broadcast outcome', () => {
+    const dueBook = {
+      title: 'Due book',
+      due_date: '2099-01-01',
+      renew_count: 0,
+    };
+
+    // Runs the cron and returns the [status, detail] recorded for the phase.
+    const runDueSoon = async (
+      books: unknown[],
+      telegram: () => Response,
+      env: Partial<Env> = {},
+    ) => {
+      const recorded: unknown[][] = [];
+      const DB = {
+        prepare: (sql: string) => {
+          const statement = {
+            bind: (...args: unknown[]) => {
+              if (sql.includes('INSERT INTO cron_runs')) recorded.push(args);
+              return statement;
+            },
+            run: async () => ({ success: true }),
+            all: async () => ({
+              results: sql.includes('due_date') ? books : [],
+            }),
+            first: async () => null,
+          };
+          return statement;
+        },
+      } as unknown as D1Database;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockImplementation(async (input) =>
+          String(input).includes('api.telegram.org')
+            ? telegram()
+            : new Response('{}', { status: 500 }),
+        );
+
+      try {
+        await worker.scheduled(
+          { cron: DAILY_CRON, scheduledTime: Date.now() } as ScheduledEvent,
+          { ...mockEnv, DB, ...env },
+          mockCtx,
+        );
+        await Promise.all(collectWaitUntilPromises());
+      } finally {
+        fetchSpy.mockRestore();
+      }
+
+      const row = recorded.find(([phase]) => phase === 'due_soon_broadcast');
+      return [row?.[1], row?.[5]];
+    };
+
+    const accepted = () => Response.json({ result: { message_id: 1 } });
+
+    it.each([
+      [
+        'a rejected message',
+        () =>
+          Response.json(
+            { ok: false, description: 'Bad Request: chat not found' },
+            { status: 400 },
+          ),
+        /400.*chat not found/,
+      ],
+      [
+        'a response without a message id',
+        () => Response.json({ ok: true }),
+        /missing result\.message_id/,
+      ],
+      [
+        'a response that is not JSON',
+        () => new Response('<html>'),
+        /missing result\.message_id/,
+      ],
+    ])('records %s as a failure', async (_name, telegram, detail) => {
+      expect(await runDueSoon([dueBook], telegram)).toEqual([
+        'failure',
+        expect.stringMatching(detail),
+      ]);
+    });
+
+    it('records a sent message as a success', async () => {
+      expect(await runDueSoon([dueBook], accepted)).toEqual([
+        'success',
+        'sent due-soon message',
+      ]);
+    });
+
+    it('records no due books and missing credentials as different skips', async () => {
+      expect(await runDueSoon([], accepted)).toEqual([
+        'skipped',
+        'no due-soon books',
+      ]);
+      waitUntilSpy.mockClear();
+      expect(
+        await runDueSoon([dueBook], accepted, { TELEGRAM_BOT_TOKEN: '' }),
+      ).toEqual(['skipped', 'Telegram credentials missing']);
+    });
+  });
 });

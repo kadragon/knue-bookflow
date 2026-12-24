@@ -49,6 +49,7 @@ import {
   createKakaoClient,
   createLibraryClient,
   DAILY_CRON,
+  type DueSoonBroadcastOutcome,
   type ICronRunRepository,
   logRenewalResults,
   type RenewalConfig,
@@ -403,6 +404,15 @@ async function handleRenewalThenNotify(
   );
 }
 
+const DUE_SOON_PHASE_RESULTS: Record<DueSoonBroadcastOutcome, PhaseResult> = {
+  sent: { status: 'success', detail: 'sent due-soon message' },
+  no_due_books: { status: 'skipped', detail: 'no due-soon books' },
+  missing_credentials: {
+    status: 'skipped',
+    detail: 'Telegram credentials missing',
+  },
+};
+
 /**
  * Due-soon books broadcast handler (Telegram)
  */
@@ -412,15 +422,10 @@ async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
   );
 
   try {
-    const sent = await broadcastDueSoonBooks(env);
-    if (sent) {
-      console.log('[DueSoonBroadcast] Sent due-soon message to Telegram');
-      return { status: 'success', detail: 'sent due-soon message' };
-    }
-    console.log(
-      '[DueSoonBroadcast] No due-soon message sent (no books due soon or missing creds)',
-    );
-    return { status: 'skipped', detail: 'no due-soon books' };
+    const outcome = await broadcastDueSoonBooks(env);
+    const result = DUE_SOON_PHASE_RESULTS[outcome];
+    console.log(`[DueSoonBroadcast] ${result.status}: ${result.detail}`);
+    return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     console.error(`[DueSoonBroadcast] Broadcast failed: ${message}`);

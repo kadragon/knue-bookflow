@@ -1,6 +1,6 @@
 /**
  * Due-soon Telegram broadcast service
- * Exports: DAILY_CRON, formatDueSoonMessage, broadcastDueSoonBooks
+ * Exports: DAILY_CRON, formatDueSoonMessage, broadcastDueSoonBooks, DueSoonBroadcastOutcome
  */
 
 import type { BookRecord, Env } from '../types';
@@ -46,7 +46,7 @@ async function sendTelegramMessage(
   chatId: string,
   text: string,
   fetchFn: typeof fetch,
-): Promise<number | null> {
+): Promise<void> {
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
   const response = await fetchFn(url, {
@@ -64,20 +64,17 @@ async function sendTelegramMessage(
 
   if (!response.ok) {
     const details = await response.text().catch(() => '');
-    console.error(
-      `[DueSoonBroadcast] Telegram send failed: ${response.status} ${response.statusText} ${details}`,
+    throw new Error(
+      `Telegram send failed: ${response.status} ${response.statusText} ${details}`.trim(),
     );
-    return null;
   }
 
-  const data = await response.json<{ result?: { message_id?: number } }>();
-  if (!data.result?.message_id) {
-    console.error(
-      '[DueSoonBroadcast] Telegram response missing result.message_id',
-    );
-    return null;
+  const data = await response
+    .json<{ result?: { message_id?: number } } | null>()
+    .catch(() => null);
+  if (!data?.result?.message_id) {
+    throw new Error('Telegram response missing result.message_id');
   }
-  return data.result.message_id;
 }
 
 export interface DueSoonBroadcastDeps {
@@ -91,10 +88,14 @@ export interface DueSoonBroadcastDeps {
   };
 }
 
+export type DueSoonBroadcastOutcome =
+  'sent' | 'no_due_books' | 'missing_credentials';
+
+/** Throws when due books exist but Telegram does not accept the message. */
 export async function broadcastDueSoonBooks(
   env: Env,
   deps: DueSoonBroadcastDeps = {},
-): Promise<boolean> {
+): Promise<DueSoonBroadcastOutcome> {
   const fetchFn = deps.fetchFn ?? fetch;
   const bookRepository =
     deps.bookRepository ?? createBookRepository(env.DB as D1Database);
@@ -103,7 +104,7 @@ export async function broadcastDueSoonBooks(
     console.warn(
       '[DueSoonBroadcast] Telegram credentials missing; skipping send',
     );
-    return false;
+    return 'missing_credentials';
   }
 
   try {
@@ -119,15 +120,15 @@ export async function broadcastDueSoonBooks(
     );
     if (dueSoonBooks.length > 0) {
       const dueSoonMessage = formatDueSoonMessage(dueSoonBooks);
-      const messageId = await sendTelegramMessage(
+      await sendTelegramMessage(
         env.TELEGRAM_BOT_TOKEN,
         env.TELEGRAM_CHAT_ID,
         dueSoonMessage,
         fetchFn,
       );
-      return messageId !== null;
+      return 'sent';
     }
-    return false;
+    return 'no_due_books';
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`[DueSoonBroadcast] Failed to send due-soon message: ${msg}`);
