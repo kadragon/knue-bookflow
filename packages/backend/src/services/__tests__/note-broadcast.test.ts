@@ -236,12 +236,12 @@ describe('broadcastDueSoonBooks', () => {
       findDueSoonBooks: vi.fn().mockResolvedValue([dueSoonBook]),
     };
 
-    const sent = await broadcastDueSoonBooks(baseEnv, {
+    const outcome = await broadcastDueSoonBooks(baseEnv, {
       fetchFn: mockFetch,
       bookRepository,
     });
 
-    expect(sent).toBe(true);
+    expect(outcome).toBe('sent');
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const callBody = JSON.parse(mockFetch.mock.calls[0][1].body as string);
     expect(callBody.text).toContain('반납 예정');
@@ -276,34 +276,34 @@ describe('broadcastDueSoonBooks', () => {
     vi.useRealTimers();
   });
 
-  it('returns false when no books are due soon', async () => {
+  it('reports when no books are due soon', async () => {
     const mockFetch = vi.fn();
     const bookRepository = {
       findDueSoonBooks: vi.fn().mockResolvedValue([]),
     };
 
-    const sent = await broadcastDueSoonBooks(baseEnv, {
+    const outcome = await broadcastDueSoonBooks(baseEnv, {
       fetchFn: mockFetch,
       bookRepository,
     });
 
-    expect(sent).toBe(false);
+    expect(outcome).toBe('no_due_books');
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('returns false when Telegram credentials are missing', async () => {
+  it('reports missing Telegram credentials', async () => {
     const envNoCreds = {
       ...baseEnv,
       TELEGRAM_BOT_TOKEN: '',
       TELEGRAM_CHAT_ID: '',
     };
 
-    const sent = await broadcastDueSoonBooks(envNoCreds);
+    const outcome = await broadcastDueSoonBooks(envNoCreds);
 
-    expect(sent).toBe(false);
+    expect(outcome).toBe('missing_credentials');
   });
 
-  it('returns false when Telegram send fails (non-ok response)', async () => {
+  it('throws when Telegram rejects the message', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
@@ -332,12 +332,9 @@ describe('broadcastDueSoonBooks', () => {
       findDueSoonBooks: vi.fn().mockResolvedValue([dueSoonBook]),
     };
 
-    const sent = await broadcastDueSoonBooks(baseEnv, {
-      fetchFn: mockFetch,
-      bookRepository,
-    });
-
-    expect(sent).toBe(false);
+    await expect(
+      broadcastDueSoonBooks(baseEnv, { fetchFn: mockFetch, bookRepository }),
+    ).rejects.toThrow('Telegram send failed: 500 Internal Server Error');
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 

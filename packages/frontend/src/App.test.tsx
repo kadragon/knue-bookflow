@@ -1,6 +1,12 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { BrowserRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -295,7 +301,354 @@ describe('App Component', () => {
       }
       expect(writes).toEqual([]);
     });
+
+    // Holds every write until the test answers it.
+    const holdWrites = () => {
+      const writes: { request: string; respond: () => void }[] = [];
+      let notes = [
+        { id: 7, pageNumber: 1, content: 'note A' },
+        { id: 8, pageNumber: 2, content: 'note B' },
+      ];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        const method = init?.method ?? 'GET';
+        if (method !== 'GET') {
+          return new Promise<Response>((resolve) => {
+            writes.push({
+              request: `${method} ${url}`,
+              respond: () => {
+                if (method === 'DELETE') {
+                  notes = notes.filter(({ id }) => !url.endsWith(`/${id}`));
+                }
+                resolve(Response.json({ success: true }));
+              },
+            });
+          });
+        }
+        if (url === '/api/me') {
+          return Promise.resolve(Response.json({ isAdmin: false }));
+        }
+        return Promise.resolve(
+          url === '/api/books/1/notes' || url === '/api/books/1'
+            ? Response.json({ book: createBook(), notes })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      return writes;
+    };
+
+    const openHeldNotes = async () => {
+      await openNotes();
+      const note = await screen.findByText('note A');
+      const dialog = note.closest('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+    };
+
+    it.each(['edited', 'new'])(
+      'keeps the form of another note when the save of an %s note answers late',
+      async (kind) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        if (kind === 'edited') {
+          fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+          fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        } else {
+          fireEvent.click(screen.getByText('+ 노트 추가'));
+          fireEvent.change(screen.getByLabelText(/내용/), {
+            target: { value: 'note C' },
+          });
+          fireEvent.click(screen.getByRole('button', { name: '추가' }));
+        }
+        await waitFor(() => expect(writes).toHaveLength(1));
+
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+        fireEvent.change(screen.getByLabelText(/내용/), {
+          target: { value: 'note B, rewritten' },
+        });
+        await screen.findByText('저장 중…');
+        writes[0].respond();
+
+        // The submit label comes back once the save has settled.
+        await screen.findByRole('button', { name: '수정' });
+        expect(screen.getByLabelText(/내용/)).toHaveProperty(
+          'value',
+          'note B, rewritten',
+        );
+        fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        await waitFor(() =>
+          expect(writes[1]?.request).toBe('PUT /api/notes/8'),
+        );
+      },
+    );
+
+    it.each([
+      { deleted: 'the edited note', index: 0, formStays: false },
+      { deleted: 'another note', index: 1, formStays: true },
+    ])(
+      'after deleting $deleted, leaves the edit form open: $formStays',
+      async ({ index, formStays }) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+        fireEvent.click(screen.getAllByLabelText('노트 삭제')[index]);
+        fireEvent.click(await screen.findByText('삭제'));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        writes[0].respond();
+
+        await waitFor(() =>
+          expect(screen.getAllByLabelText('노트 삭제')).toHaveLength(1),
+        );
+        expect(screen.queryByLabelText(/내용/) !== null).toBe(formStays);
+      },
+    );
+
+    it('blocks editing only the note whose delete is pending', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+      fireEvent.click(await screen.findByText('삭제'));
+      await waitFor(() => expect(writes).toHaveLength(1));
+
+      const [editA, editB] = screen.getAllByLabelText('노트 수정');
+      await waitFor(() => expect(editA).toHaveProperty('disabled', true));
+      fireEvent.click(editB);
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'note B');
+
+      writes[0].respond();
+      await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'note B');
+    });
+
+    it('sends one DELETE when the confirm button is pressed twice', async () => {
+      const writes = holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+      const confirm = await screen.findByText('삭제');
+      fireEvent.click(confirm);
+      await waitFor(() => expect(writes).toHaveLength(1));
+      fireEvent.click(confirm);
+      writes[0].respond();
+
+      await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+      expect(writes.map(({ request }) => request)).toEqual([
+        'DELETE /api/notes/7',
+      ]);
+    });
   });
+
+  it.each([
+    { result: 'a saved', ok: true, pressed: 'true' },
+    { result: 'a failed', ok: false, pressed: 'false' },
+  ])(
+    'shows $result shelf status change on the cached detail page',
+    async ({ ok, pressed }) => {
+      let respond: (response: Response) => void = () => {};
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          return new Promise<Response>((resolve) => {
+            respond = resolve;
+          });
+        }
+        return Promise.resolve(
+          url === '/api/me'
+            ? Response.json({ isAdmin: false })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      const client = createTestQueryClient();
+      client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+      renderApp(client);
+
+      fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+      const cachedStatus = () =>
+        client.getQueryData<{ book: BookItem }>(['book', 1])?.book.readStatus;
+      await waitFor(() => expect(cachedStatus()).toBe('finished'));
+
+      respond(
+        Response.json(ok ? { success: true } : {}, { status: ok ? 200 : 500 }),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: '완독' })).toHaveProperty(
+          'disabled',
+          false,
+        ),
+      );
+      expect(cachedStatus()).toBe(ok ? 'finished' : 'unread');
+
+      // Keep the detail GET pending so the page renders the cached entry.
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+      fireEvent.click(screen.getByText('테스트책'));
+      await screen.findByText('Book Detail');
+      expect(
+        screen
+          .getByRole('button', { name: '완독' })
+          .getAttribute('aria-pressed'),
+      ).toBe(pressed);
+    },
+  );
+
+  it('still refetches a detail that was out of date before a shelf status change', async () => {
+    const client = createTestQueryClient();
+    client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+    await client.invalidateQueries({ queryKey: ['book', 1] });
+    renderApp(client);
+
+    fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url]: unknown[]) =>
+          String(url).endsWith('read-status'),
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '완독' })).toHaveProperty(
+        'disabled',
+        false,
+      ),
+    );
+    expect(client.getQueryState(['book', 1])?.isInvalidated).toBe(true);
+  });
+
+  describe('detail opened while a shelf status change is pending', () => {
+    // The cached detail is older than the note the server already holds.
+    const openDetailDuringChange = async () => {
+      let stored: BookItem['readStatus'] = 'unread';
+      let detailGets = 0;
+      const answers: (() => void)[] = [];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          const { readStatus } = JSON.parse(String(init.body));
+          return new Promise<Response>((resolve) => {
+            answers.push(() => {
+              stored = readStatus;
+              resolve(Response.json({ success: true }));
+            });
+          });
+        }
+        if (url === '/api/books/1') {
+          detailGets += 1;
+          return Promise.resolve(
+            Response.json({
+              book: createBook({ readStatus: stored }),
+              notes: [{ id: 7, pageNumber: null, content: 'saved note' }],
+            }),
+          );
+        }
+        return Promise.resolve(
+          url === '/api/me'
+            ? Response.json({ isAdmin: false })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      const client = createTestQueryClient();
+      client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+      await client.invalidateQueries({ queryKey: ['book', 1] });
+      renderApp(client);
+
+      fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+      await waitFor(() => expect(answers).toHaveLength(1));
+      fireEvent.click(screen.getByText('테스트책'));
+      await screen.findByText('Book Detail');
+      return { answers, detailGets: () => detailGets };
+    };
+
+    const isPressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    it('shows the saved note once the change settles', async () => {
+      const { answers } = await openDetailDuringChange();
+      expect(isPressed('완독')).toBe('true');
+
+      answers[0]();
+      expect(await screen.findByText('saved note')).toBeDefined();
+      expect(isPressed('완독')).toBe('true');
+    });
+
+    it('waits for a second change made on the detail page', async () => {
+      const { answers, detailGets } = await openDetailDuringChange();
+      fireEvent.click(screen.getByRole('button', { name: '중단' }));
+      await waitFor(() => expect(answers).toHaveLength(2));
+
+      answers[0]();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(detailGets()).toBe(0);
+      expect(isPressed('중단')).toBe('true');
+
+      answers[1]();
+      expect(await screen.findByText('saved note')).toBeDefined();
+      expect(isPressed('중단')).toBe('true');
+    });
+  });
+
+  it.each([{ from: '검색' }, { from: '신작' }])(
+    'lists a planned loan added from $from without waiting for the cache to expire',
+    async ({ from }) => {
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          observe() {}
+          disconnect() {}
+        },
+      );
+      const catalogBook = {
+        id: 100,
+        title: '추가한 책',
+        author: '저자',
+        isbn: null,
+        branchVolumes: [],
+      };
+      const planned: unknown[] = [];
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/planned-loans') {
+          if (init?.method === 'POST') {
+            planned.push({
+              ...catalogBook,
+              id: 1,
+              libraryId: 100,
+              source: 'search',
+              availability: null,
+              createdAt: '2026-12-01T00:00:00.000Z',
+            });
+            return Response.json({ item: planned[0] }, { status: 201 });
+          }
+          return Response.json({ items: planned });
+        }
+        return Response.json({ items: [catalogBook], meta: { totalCount: 1 } });
+      });
+
+      try {
+        window.history.replaceState(null, '', '/planned');
+        const client = renderApp();
+        await waitFor(() =>
+          expect(client.getQueryState(['planned-loans'])?.status).toBe(
+            'success',
+          ),
+        );
+
+        const nav = within(screen.getByRole('navigation'));
+        fireEvent.click(nav.getByText(from));
+        if (from === '검색') {
+          fireEvent.change(screen.getByRole('textbox'), {
+            target: { value: 'book' },
+          });
+          fireEvent.submit(
+            screen.getByRole('textbox').closest('form') as HTMLFormElement,
+          );
+        }
+        await screen.findByText('추가한 책');
+        const addButton = screen
+          .getAllByRole('button', { name: '대출 예정' })
+          .find((button) => !button.closest('nav')) as HTMLElement;
+        fireEvent.click(addButton);
+        await screen.findByText('대출 예정에 추가했어요.');
+
+        fireEvent.click(nav.getByText('대출 예정'));
+        expect(await screen.findByText('추가한 책')).toBeDefined();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('keeps the add form available when shelf notes fail to load', async () => {
     fetchMock.mockImplementation(async (url: string) => {

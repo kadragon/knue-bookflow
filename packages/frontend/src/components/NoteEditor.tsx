@@ -78,6 +78,7 @@ export function NoteEditor({
     deleteConfirmId,
     isSaving,
     isDeleting,
+    deletingNoteId,
     handleSubmit,
     handleEdit,
     handleCancel,
@@ -170,6 +171,7 @@ export function NoteEditor({
                     <IconButton
                       size="small"
                       onClick={() => handleEdit(note)}
+                      disabled={note.id === deletingNoteId}
                       aria-label="노트 수정"
                     >
                       <EditIcon fontSize="small" />

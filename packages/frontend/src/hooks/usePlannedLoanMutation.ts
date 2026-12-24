@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, createPlannedLoan, type PlannedLoanPayload } from '../api';
 import type { FeedbackState } from '../components/FeedbackSnackbar';
@@ -13,6 +13,7 @@ export function usePlannedLoanMutation(
   options: UsePlannedLoanMutationOptions = {},
 ) {
   const { successMessage = '대출 예정에 추가했어요.' } = options;
+  const queryClient = useQueryClient();
 
   const [feedback, setFeedback] = useState<FeedbackState>({
     open: false,
@@ -23,6 +24,9 @@ export function usePlannedLoanMutation(
   const mutation = useMutation({
     mutationFn: (payload: PlannedLoanPayload) => createPlannedLoan(payload),
     onSuccess: () => {
+      // Refresh the 대출 예정 list so a book added from another page is visible
+      // when the user opens it within the list's staleTime.
+      queryClient.invalidateQueries({ queryKey: ['planned-loans'] });
       setFeedback({ open: true, message: successMessage, severity: 'success' });
     },
     onError: (error) => {

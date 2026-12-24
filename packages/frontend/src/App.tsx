@@ -35,7 +35,6 @@ import {
   getNotes,
   type ReadStatus,
   triggerWorkflow,
-  updateReadStatus,
 } from './api';
 import { BottomNavigation } from './components/BottomNavigation';
 import { Header } from './components/Header';
@@ -51,12 +50,12 @@ import {
   type StatFilter,
 } from './filterBooks';
 import { useNoteEditor } from './hooks/useNoteEditor';
+import { useReadStatusMutation } from './hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
   getLoanStatusChip,
   shouldShowDdayChip,
 } from './loanStatusPresentation';
-import { patchBooksReadStatus } from './optimisticReadStatus';
 import BookDetailPage from './pages/BookDetailPage';
 import BookRequestsPage from './pages/BookRequestsPage';
 import NewBooksPage from './pages/NewBooksPage';
@@ -590,34 +589,12 @@ function BookshelfPage() {
     });
   };
 
-  const readStatusMutation = useMutation({
-    mutationFn: ({
-      bookId,
-      readStatus,
-    }: {
-      bookId: number;
-      readStatus: ReadStatus;
-    }) => updateReadStatus(bookId, readStatus),
-    // Optimistic: patch the cached list immediately and skip the full refetch,
-    // so the button reflects the change instantly instead of waiting for the
-    // PATCH round-trip plus a fresh GET /api/books.
-    onMutate: async ({ bookId, readStatus }) => {
-      await queryClient.cancelQueries({ queryKey: ['books'] });
-      const previous = queryClient.getQueryData<ApiResponse>(['books']);
-      queryClient.setQueryData<ApiResponse>(['books'], (data) =>
-        patchBooksReadStatus(data, bookId, readStatus),
-      );
-      return { previous };
-    },
-    onError: (_err, _vars, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['books'], context.previous);
-      }
+  const readStatusMutation = useReadStatusMutation({
+    onError: () =>
       setNotification({
         type: 'error',
         message: '독서 상태 변경에 실패했습니다.',
-      });
-    },
+      }),
   });
 
   const handleReadStatusChange = (book: BookItem, readStatus: ReadStatus) => {
