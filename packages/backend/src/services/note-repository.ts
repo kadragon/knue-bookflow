@@ -148,22 +148,6 @@ export class NoteRepository {
   }
 
   /**
-   * Count notes for one of the user's books
-   * @param userId - Owner of the book
-   * @param bookId - Book ID
-   */
-  async countByBookId(userId: number, bookId: number): Promise<number> {
-    const result = await this.db
-      .prepare(
-        `SELECT COUNT(*) as count FROM notes WHERE book_id = ? AND ${OWNED_BY_USER}`,
-      )
-      .bind(bookId, userId)
-      .first<{ count: number }>();
-
-    return result?.count || 0;
-  }
-
-  /**
    * Count notes for several of the user's books in a single query
    * @param userId - Owner of the books
    * @param bookIds - Array of book IDs

@@ -15,19 +15,19 @@ import {
   IconButton,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   deletePlannedLoan,
   getPlannedLoans,
   type PlannedLoanItem,
-  type PlannedLoansResponse,
 } from '../api';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { useListRemoval } from '../hooks/useListRemoval';
 import { summarizeBranches } from '../plannedLoanPayload';
 
 // Trace: spec_id: SPEC-loan-plan-001, SPEC-loan-plan-002
@@ -208,12 +208,11 @@ function PlannedLoanCard({
 
 export default function PlannedLoansPage() {
   const _navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [snackbar, setSnackbar] = useState<{
-    open: boolean;
-    message: string;
-    severity: 'success' | 'error' | 'info' | 'warning';
-  }>({ open: false, message: '', severity: 'success' });
+  const { remove, feedback, closeFeedback } = useListRemoval({
+    queryKey: ['planned-loans'],
+    removeItem: deletePlannedLoan,
+    removedMessage: '대출 예정에서 제거했습니다.',
+  });
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
 
   const { data, isLoading, isError } = useQuery({
@@ -222,48 +221,6 @@ export default function PlannedLoansPage() {
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
   });
-
-  const deleteMutation = useMutation({
-    mutationFn: deletePlannedLoan,
-    onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: ['planned-loans'] });
-      const previous = queryClient.getQueryData<PlannedLoansResponse>([
-        'planned-loans',
-      ]);
-      queryClient.setQueryData<PlannedLoansResponse>(
-        ['planned-loans'],
-        (old) =>
-          old
-            ? { ...old, items: old.items.filter((item) => item.id !== id) }
-            : old,
-      );
-      return { previous };
-    },
-    onSuccess: (res) => {
-      setSnackbar({
-        open: true,
-        message: res.success
-          ? '대출 예정에서 제거했습니다.'
-          : '이미 목록에 없습니다.',
-        severity: res.success ? 'success' : 'info',
-      });
-    },
-    onError: (_err, _id, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['planned-loans'], context.previous);
-      }
-      setSnackbar({
-        open: true,
-        message: '삭제 중 오류가 발생했습니다.',
-        severity: 'error',
-      });
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['planned-loans'] });
-    },
-  });
-
-  const handleRemove = (id: number) => deleteMutation.mutate(id);
 
   const items = data?.items ?? [];
 
@@ -309,7 +266,7 @@ export default function PlannedLoansPage() {
               <PlannedLoanCard
                 key={item.id}
                 item={item}
-                onRemove={handleRemove}
+                onRemove={remove}
                 onImageClick={setSelectedIsbn}
               />
             ))}
@@ -317,10 +274,7 @@ export default function PlannedLoansPage() {
         )}
       </Container>
 
-      <FeedbackSnackbar
-        feedback={snackbar}
-        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
-      />
+      <FeedbackSnackbar feedback={feedback} onClose={closeFeedback} />
 
       <BookDetailModal
         isbn={selectedIsbn}

@@ -83,9 +83,6 @@ describe('renewal service', () => {
         saveBook: vi.fn(),
         updateReadStatus: vi.fn(),
         findByChargeId: vi.fn(),
-        findByIsbn: vi.fn(),
-        findMostRecentByIsbn: vi.fn(),
-        findAllUnread: vi.fn(),
       };
 
       await logRenewalResults(

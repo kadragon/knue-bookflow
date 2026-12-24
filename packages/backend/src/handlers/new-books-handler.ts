@@ -41,12 +41,6 @@ function transformNewBook(book: NewBook) {
   };
 }
 
-export interface NewBooksQuery {
-  days?: number;
-  max?: number;
-  offset?: number;
-}
-
 /**
  * Handle GET /api/new-books
  * Fetches new books from the library within the specified date range

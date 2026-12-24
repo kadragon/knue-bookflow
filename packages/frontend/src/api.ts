@@ -31,7 +31,6 @@ import type {
   ReadStatus,
   SearchBookItem,
   SearchBooksResponse,
-  SyncResponse,
   UpdateNoteRequest,
 } from '@knue-bookflow/shared';
 
@@ -74,7 +73,6 @@ export type {
   ReadStatus,
   SearchBookItem,
   SearchBooksResponse,
-  SyncResponse,
 };
 
 export const getMe = async (): Promise<{ isAdmin: boolean }> => {
@@ -149,20 +147,6 @@ export const triggerWorkflow = async (): Promise<{ message: string }> => {
   if (!res.ok) {
     throw new Error('Failed to trigger workflow');
   }
-  return res.json();
-};
-
-export const syncBooks = async (): Promise<SyncResponse> => {
-  const res = await fetch('/api/books/sync', {
-    method: 'POST',
-    headers: { Accept: 'application/json' },
-  });
-
-  if (!res.ok) {
-    const error = await res.json().catch(() => ({ error: 'Unknown error' }));
-    throw new Error(error.error || 'Failed to sync books');
-  }
-
   return res.json();
 };
 

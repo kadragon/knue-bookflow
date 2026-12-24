@@ -48,38 +48,6 @@ export function normalizeKstDate(
 }
 
 /**
- * Calculate the number of days between two dates
- * @param date1 - First date
- * @param date2 - Second date
- * @returns Number of days difference
- */
-export function daysBetween(date1: Date, date2: Date): number {
-  const diffMs = date2.getTime() - date1.getTime();
-  return Math.round(diffMs / DAY_MS);
-}
-
-/**
- * Check if a date is within N days from today
- * @param dateString - Date string in YYYY-MM-DD format
- * @param days - Number of days threshold
- * @param offsetMinutes - Timezone offset in minutes (default KST +540)
- * @returns true if date is within N days from today
- */
-export function isWithinDays(
-  dateString: string,
-  days: number,
-  offsetMinutes = KST_OFFSET_MINUTES,
-): boolean {
-  const normalized = normalizeDateString(dateString);
-  const targetMs = new Date(`${normalized}T00:00:00Z`).getTime();
-  const target = zoneDayNumber(targetMs, offsetMinutes);
-  const today = zoneDayNumber(Date.now(), offsetMinutes);
-
-  const diff = target - today;
-  return diff >= 0 && diff <= days;
-}
-
-/**
  * Check if a date is within a range of days from today
  * @param dateString - Date string in YYYY-MM-DD format
  * @param maxDays - Maximum days in future (upper bound, inclusive)
@@ -117,24 +85,6 @@ export function daysFromToday(
   const target = zoneDayNumber(targetMs, offsetMinutes);
   const today = zoneDayNumber(Date.now(), offsetMinutes);
   return target - today;
-}
-
-/**
- * Check if a date is today
- * @param dateString - Date string in YYYY-MM-DD format
- * @param offsetMinutes - Timezone offset in minutes (default KST +540)
- * @returns true if date is today
- */
-export function isToday(
-  dateString: string,
-  offsetMinutes = KST_OFFSET_MINUTES,
-): boolean {
-  const normalized = normalizeDateString(dateString);
-  const targetMs = new Date(`${normalized}T00:00:00Z`).getTime();
-  const target = zoneDayNumber(targetMs, offsetMinutes);
-  const today = zoneDayNumber(Date.now(), offsetMinutes);
-
-  return target === today;
 }
 
 /**

@@ -5,7 +5,6 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookInfo, BookRecord, Charge, RenewalLog } from '../../types';
-import { OWNER_USER_ID } from '../../utils/constants';
 import {
   BookRepository,
   createBookRecord,
@@ -371,44 +370,6 @@ describe('BookRepository', () => {
     });
   });
 
-  describe('findByIsbn', () => {
-    it('should return array of book records', async () => {
-      const mockRecords = [
-        createMockBookRecord({ charge_id: '1', isbn: '9781234567890' }),
-        createMockBookRecord({ charge_id: '2', isbn: '9781234567890' }),
-      ];
-
-      const mockBind = vi.fn().mockReturnValue({
-        all: vi.fn().mockResolvedValue({ results: mockRecords }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const result = await repository.findByIsbn(USER_ID, '9781234567890');
-
-      expect(result).toHaveLength(2);
-      expect(mockDb.prepare).toHaveBeenCalledWith(
-        'SELECT * FROM books WHERE user_id = ? AND isbn = ? ORDER BY charge_date DESC LIMIT ?',
-      );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, '9781234567890', 10);
-    });
-
-    it('should return empty array when no records found', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        all: vi.fn().mockResolvedValue({ results: [] }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const result = await repository.findByIsbn(USER_ID, 'nonexistent');
-
-      expect(result).toHaveLength(0);
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'nonexistent', 10);
-    });
-  });
-
   describe('findByIsbnAndChargeDate', () => {
     it('should return book record when found', async () => {
       const mockRecord = createMockBookRecord({
@@ -549,62 +510,6 @@ describe('BookRepository', () => {
         'Book is reserved',
         expect.any(String),
       );
-    });
-  });
-
-  describe('getRenewalLogs', () => {
-    it('should return renewal logs for charge', async () => {
-      const mockLogs: RenewalLog[] = [
-        {
-          id: 1,
-          charge_id: '123',
-          action: 'renewal_success',
-          status: 'success',
-          message: 'Renewed',
-          created_at: '2025-01-15T10:00:00Z',
-        },
-        {
-          id: 2,
-          charge_id: '123',
-          action: 'renewal_attempt',
-          status: 'success',
-          message: 'Attempting renewal',
-          created_at: '2025-01-14T10:00:00Z',
-        },
-      ];
-
-      const mockBind = vi.fn().mockReturnValue({
-        all: vi.fn().mockResolvedValue({ results: mockLogs }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const result = await repository.getRenewalLogs(OWNER_USER_ID, '123');
-
-      expect(result).toHaveLength(2);
-      expect(mockDb.prepare).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /FROM renewal_logs r\s+WHERE r\.charge_id = \?.*b\.user_id = \? AND b\.charge_id = r\.charge_id/s,
-        ),
-      );
-      expect(mockBind).toHaveBeenCalledWith('123', OWNER_USER_ID);
-    });
-
-    it('should return empty array when no logs', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        all: vi.fn().mockResolvedValue({ results: [] }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const result = await repository.getRenewalLogs(
-        OWNER_USER_ID,
-        'nonexistent',
-      );
-
-      expect(result).toHaveLength(0);
     });
   });
 });

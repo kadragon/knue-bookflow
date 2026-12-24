@@ -158,10 +158,6 @@ export interface AcqRequestsResponse {
   };
 }
 
-export interface RenewalRequest {
-  circulationMethodCode: string;
-}
-
 export interface RenewalResponse {
   success: boolean;
   code: string;

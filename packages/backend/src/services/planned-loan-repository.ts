@@ -106,20 +106,6 @@ export class PlannedLoanRepository {
     return result.meta.changes > 0;
   }
 
-  async deleteByLibraryBiblioId(
-    userId: number,
-    libraryBiblioId: number,
-  ): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        'DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id = ?',
-      )
-      .bind(userId, libraryBiblioId)
-      .run();
-
-    return result.meta.changes > 0;
-  }
-
   /**
    * Delete the user's planned loans matching any of the given library biblio IDs.
    * Chunks the IDs so each statement stays under D1's bound-parameter limit,

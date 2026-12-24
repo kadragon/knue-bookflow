@@ -3,14 +3,11 @@
  * Trace: spec_id: SPEC-bookinfo-001, SPEC-backend-refactor-001, task_id: TASK-009, TASK-032, TASK-072
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Charge } from '../../types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __clearKakaoIsbnCache,
   __clearKakaoKeywordCache,
-  fetchNewBooksInfo,
   formatKakaoPubDate,
-  identifyNewBooks,
   KakaoClient,
   parseKakaoIsbn,
 } from '../kakao-client';
@@ -18,37 +15,6 @@ import {
 // Mock fetch globally
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
-
-// Helper to create mock charge
-function createMockCharge(chargeDate: string, id = 1): Charge {
-  return {
-    id,
-    barcode: '123',
-    biblio: {
-      id: 1,
-      titleStatement: 'Test Book',
-      isbn: '9781234567890',
-      thumbnail: null,
-    },
-    branch: {
-      id: 1,
-      name: 'Test Library',
-      alias: 'Test',
-      libraryCode: '123456',
-      sortOrder: 1,
-    },
-    callNo: '000',
-    chargeDate,
-    dueDate: '2025-01-15',
-    overdueDays: 0,
-    renewCnt: 0,
-    holdCnt: 0,
-    isMediaCharge: false,
-    supplementNote: null,
-    isRenewed: false,
-    isRenewable: true,
-  };
-}
 
 const sampleDoc = {
   title: 'Clean Code',
@@ -327,113 +293,6 @@ describe('KakaoClient', () => {
       expect(second?.title).toBe('Clean Code');
       expect(mockFetch).toHaveBeenCalledTimes(1);
     });
-  });
-});
-
-describe('fetchNewBooksInfo', () => {
-  it('should limit concurrency and keep result order', async () => {
-    vi.useFakeTimers();
-
-    let inFlight = 0;
-    let maxInFlight = 0;
-    const lookupByIsbn = vi.fn(async () => {
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      inFlight -= 1;
-      return {
-        isbn: '9780132350884',
-        isbn13: '9780132350884',
-        title: 'Test',
-        author: 'Author',
-        publisher: 'Publisher',
-        pubDate: '2025-01-01',
-        description: 'Desc',
-        coverUrl: 'https://example.com/cover.jpg',
-        tableOfContents: undefined,
-      };
-    });
-
-    const mockClient = { lookupByIsbn } as unknown as KakaoClient;
-    const charges = Array.from({ length: 25 }, (_value, index) =>
-      createMockCharge('2025-01-15', index + 1),
-    );
-
-    const promise = fetchNewBooksInfo(mockClient, charges, 10);
-    await vi.runAllTimersAsync();
-
-    const results = await promise;
-
-    expect(results).toHaveLength(25);
-    expect(results[0]?.charge.id).toBe(1);
-    expect(results[24]?.charge.id).toBe(25);
-    expect(maxInFlight).toBeLessThanOrEqual(10);
-
-    vi.useRealTimers();
-  });
-
-  it('should return null bookInfo for failed lookups', async () => {
-    const lookupByIsbn = vi
-      .fn()
-      .mockResolvedValueOnce({
-        isbn: '1',
-        isbn13: '1',
-        title: 'Ok',
-        author: 'Author',
-        publisher: 'Publisher',
-        pubDate: '2025-01-01',
-        description: 'Desc',
-        coverUrl: 'https://example.com/cover.jpg',
-        tableOfContents: undefined,
-      })
-      .mockRejectedValueOnce(new Error('boom'));
-
-    const mockClient = { lookupByIsbn } as unknown as KakaoClient;
-    const charges = [
-      createMockCharge('2025-01-15', 1),
-      createMockCharge('2025-01-15', 2),
-    ];
-
-    const results = await fetchNewBooksInfo(mockClient, charges, 10);
-
-    expect(results).toHaveLength(2);
-    expect(results[0]?.bookInfo).not.toBeNull();
-    expect(results[1]?.bookInfo).toBeNull();
-  });
-});
-
-describe('identifyNewBooks', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2025-01-15'));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('should identify books charged today', () => {
-    const charges = [
-      createMockCharge('2025-01-15', 1), // today
-      createMockCharge('2025-01-14', 2), // yesterday
-      createMockCharge('2025-01-15', 3), // today
-    ];
-
-    const newBooks = identifyNewBooks(charges);
-
-    expect(newBooks).toHaveLength(2);
-    expect(newBooks.map((b) => b.id)).toEqual([1, 3]);
-  });
-
-  it('should return empty array when no new books', () => {
-    const charges = [
-      createMockCharge('2025-01-14', 1),
-      createMockCharge('2025-01-10', 2),
-    ];
-
-    const newBooks = identifyNewBooks(charges);
-
-    expect(newBooks).toHaveLength(0);
   });
 });
 

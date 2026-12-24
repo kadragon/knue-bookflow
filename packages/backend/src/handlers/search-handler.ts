@@ -39,12 +39,6 @@ function transformSearchBook(
   };
 }
 
-export interface SearchBooksQuery {
-  query?: string;
-  max?: number;
-  offset?: number;
-}
-
 /**
  * Handle GET /api/search
  * Searches for books in the library

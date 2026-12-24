@@ -37,7 +37,6 @@ const mockKakaoClient = {
 };
 const mockBookRepository = {
   findByChargeId: vi.fn(),
-  findByIsbn: vi.fn(),
   findByIsbnAndChargeDate: vi.fn(),
   findOutstandingLibraryLoans: vi.fn(),
   markLibraryLoanReturned: vi.fn(),
@@ -46,7 +45,6 @@ const mockBookRepository = {
 const mockPlannedLoanRepository = {
   findAllLibraryBiblioIds: vi.fn(),
   create: vi.fn(),
-  deleteByLibraryBiblioId: vi.fn(),
   deleteByLibraryBiblioIds: vi.fn(),
 };
 const mockPlannedLoanDismissalRepository = {

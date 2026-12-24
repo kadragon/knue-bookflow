@@ -216,24 +216,6 @@ describe('PlannedLoanRepository', () => {
     });
   });
 
-  describe('deleteByLibraryBiblioId', () => {
-    it('should return true when deleted', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
-      });
-      (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
-        bind: mockBind,
-      });
-
-      const result = await repository.deleteByLibraryBiblioId(USER_ID, 123);
-      expect(result).toBe(true);
-      expect(mockDb.prepare).toHaveBeenCalledWith(
-        'DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id = ?',
-      );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, 123);
-    });
-  });
-
   describe('deleteByLibraryBiblioIds', () => {
     it('should return 0 and skip query when ids are empty', async () => {
       const result = await repository.deleteByLibraryBiblioIds(USER_ID, []);
