@@ -7,31 +7,13 @@
  */
 
 import { createLibraryClient } from '../services';
+import { lookupAvailability } from '../services/availability';
 import type { PlannedLoanAvailability, SearchBook } from '../types';
 import {
-  type AvailabilityFetcher,
-  createCachedFetcher,
   normalizeBranchVolumes,
   parsePaginationParams,
   parsePublication,
-  summarizeAvailability,
 } from '../utils';
-
-function createAvailabilityFetcher(): AvailabilityFetcher {
-  const client = createLibraryClient();
-  return createCachedFetcher(async (libraryId: number) => {
-    try {
-      const items = await client.getBiblioItems(libraryId);
-      return summarizeAvailability(items);
-    } catch (error) {
-      console.error(
-        `[SearchHandler] Failed to fetch availability for ${libraryId}:`,
-        error,
-      );
-      return null;
-    }
-  });
-}
 
 /**
  * Transform SearchBook to simplified frontend format
@@ -112,7 +94,6 @@ export async function handleSearchBooksApi(
 
   try {
     const libraryClient = createLibraryClient();
-    const fetchAvailability = createAvailabilityFetcher();
 
     const searchResult = await libraryClient.searchBooks(
       query.trim(),
@@ -122,18 +103,9 @@ export async function handleSearchBooksApi(
 
     // Fetch availability for all search results in parallel
     const itemsWithAvailability = await Promise.all(
-      searchResult.data.list.map(async (book) => {
-        try {
-          const availability = await fetchAvailability(book.id);
-          return transformSearchBook(book, availability);
-        } catch (error) {
-          console.error(
-            `[SearchHandler] Failed to fetch availability for book ${book.id}:`,
-            error,
-          );
-          return transformSearchBook(book, null);
-        }
-      }),
+      searchResult.data.list.map(async (book) =>
+        transformSearchBook(book, await lookupAvailability(book.id)),
+      ),
     );
 
     return new Response(
