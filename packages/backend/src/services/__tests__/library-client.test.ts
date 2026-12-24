@@ -4,7 +4,7 @@
  *        task_id: TASK-009, TASK-061
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryApiError, LibraryClient } from '../library-client';
 
 // Mock fetch globally
@@ -853,6 +853,56 @@ describe('LibraryClient', () => {
         statusCode: 503,
       });
       expect(mockFetch).toHaveBeenCalledTimes(operation.attempts);
+    });
+
+    describe('when the response body never finishes', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each([
+        { operation: operations[0], attempts: 2 },
+        { operation: operations[4], attempts: 1 },
+        { operation: operations[7], attempts: 3 },
+      ])(
+        '$operation.name times out after $attempts attempts',
+        async ({ operation, attempts }) => {
+          const target = await clientFor(operation);
+          // Like fetch, the signal also aborts a body that is still being read.
+          mockFetch.mockImplementation(
+            async (_url: string, { signal }: { signal: AbortSignal }) =>
+              new Response(
+                new ReadableStream({
+                  start(controller) {
+                    signal.addEventListener('abort', () =>
+                      controller.error(signal.reason),
+                    );
+                  },
+                }),
+              ),
+          );
+          const failed = vi.fn();
+          operation.run(target).catch(failed);
+
+          await vi.advanceTimersByTimeAsync(20_000);
+
+          expect(failed).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'AbortError' }),
+          );
+          expect(mockFetch).toHaveBeenCalledTimes(attempts);
+        },
+      );
+    });
+
+    it('does not ask again for a body that is not JSON', async () => {
+      mockFetch.mockImplementation(async () => new Response('<html>'));
+
+      await expect(operations[7].run(client)).rejects.toThrow(SyntaxError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
     });
   });
 });
