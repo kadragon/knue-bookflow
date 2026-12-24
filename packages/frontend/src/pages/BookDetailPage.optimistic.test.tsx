@@ -237,6 +237,73 @@ describe('BookDetailPage optimistic read-status', () => {
     },
   );
 
+  it.each([
+    { result: 'saved', refetch: 'finished', ok: true, pressed: 'true' },
+    { result: 'saved', refetch: 'running', ok: true, pressed: 'true' },
+    { result: 'failed', refetch: 'finished', ok: false, pressed: 'false' },
+    { result: 'failed', refetch: 'running', ok: false, pressed: 'false' },
+  ])(
+    'keeps a note saved during a $result status change whose refetch is $refetch',
+    async ({ refetch, ok, pressed }) => {
+      const note = {
+        id: 1,
+        pageNumber: null,
+        content: '새 메모',
+        createdAt: '2025-01-01',
+      };
+      let stored: BookItem['readStatus'] = 'unread';
+      let saved = false;
+      let detailGets = 0;
+      let settleChange: () => void = () => {};
+      fetchMock.mockImplementation(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'POST') {
+            saved = true;
+            return Response.json({ note });
+          }
+          if (init?.method === 'PATCH') {
+            return new Promise<Response>((resolve) => {
+              settleChange = () => {
+                if (ok) stored = 'finished';
+                resolve(Response.json({}, { status: ok ? 200 : 500 }));
+              };
+            });
+          }
+          if (!/\/api\/books\/1$/.test(urlOf(input))) {
+            return Response.json({}, { status: 404 });
+          }
+          detailGets += 1;
+          if (detailGets === 2 && refetch === 'running') {
+            return new Promise<Response>(() => {});
+          }
+          return Response.json({
+            book: makeBook({ readStatus: stored }),
+            notes: saved ? [note] : [],
+          });
+        },
+      );
+      renderDetail();
+
+      fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: note.content },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      await screen.findByText('+ 노트 추가');
+      if (refetch === 'finished') await screen.findByText(note.content);
+      expect(detailGets).toBe(2);
+
+      settleChange();
+      await waitFor(() => expect(detailGets).toBe(3));
+      expect(await screen.findByText(note.content)).toBeDefined();
+      await waitFor(() =>
+        expect(finishBtn().getAttribute('aria-pressed')).toBe(pressed),
+      );
+      expect(finishBtn().disabled).toBe(false);
+    },
+  );
+
   it('rolls back the detail cache when the PATCH fails', async () => {
     let failPatch: (value: Response) => void = () => {};
     const patchGate = new Promise<Response>((resolve) => {
