@@ -104,17 +104,20 @@ export function useReadStatusMutation({
               bookId,
           }),
         ),
-      ];
-      await Promise.all([
-        ...queries.map(({ queryKey }) =>
-          queryClient.cancelQueries({ queryKey }),
+        // The list shows every book, so it waits for the changes of all books.
+        watch(LIST_KEY, () =>
+          queryClient.isMutating({ mutationKey: MUTATION_KEY }),
         ),
-        queryClient.cancelQueries({ queryKey: LIST_KEY }),
-      ]);
+      ];
+      await Promise.all(
+        queries.map(({ queryKey }) => queryClient.cancelQueries({ queryKey })),
+      );
       const previousDetail =
         queryClient.getQueryData<BookDetailResponse>(detailKey)?.book
           .readStatus;
-      const previousList = queryClient.getQueryData<ApiResponse>(LIST_KEY);
+      const previousList = queryClient
+        .getQueryData<ApiResponse>(LIST_KEY)
+        ?.items.find(({ dbId }) => dbId === bookId)?.readStatus;
       patchDetail(bookId, readStatus);
       patchList(bookId, readStatus);
       for (const query of queries) {
@@ -137,9 +140,7 @@ export function useReadStatusMutation({
       }));
       // Put back the status only: the rest may be newer than this change.
       if (error && previousDetail) patchDetail(bookId, previousDetail);
-      if (error && previousList) {
-        queryClient.setQueryData<ApiResponse>(LIST_KEY, previousList);
-      }
+      if (error && previousList) patchList(bookId, previousList);
       for (const { queryKey, refetch } of settled) {
         // A page left meanwhile may still be fetching the earlier status.
         if (refetch) void queryClient.cancelQueries({ queryKey });
@@ -148,10 +149,6 @@ export function useReadStatusMutation({
           refetchType: refetch ? 'active' : 'none',
         });
       }
-      queryClient.invalidateQueries({
-        queryKey: LIST_KEY,
-        refetchType: 'none',
-      });
     },
   });
 }
