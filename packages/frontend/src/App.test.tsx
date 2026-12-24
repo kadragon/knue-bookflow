@@ -586,14 +586,14 @@ describe('App Component', () => {
     const openDetailDuringChange = async () => {
       let stored: BookItem['readStatus'] = 'unread';
       let detailGets = 0;
-      const answers: (() => void)[] = [];
+      const answers: ((ok?: boolean) => void)[] = [];
       fetchMock.mockImplementation((url: string, init?: RequestInit) => {
         if (init?.method === 'PATCH') {
           const { readStatus } = JSON.parse(String(init.body));
           return new Promise<Response>((resolve) => {
-            answers.push(() => {
-              stored = readStatus;
-              resolve(Response.json({ success: true }));
+            answers.push((ok = true) => {
+              if (ok) stored = readStatus;
+              resolve(Response.json({}, { status: ok ? 200 : 500 }));
             });
           });
         }
@@ -609,7 +609,7 @@ describe('App Component', () => {
         return Promise.resolve(
           url === '/api/me'
             ? Response.json({ isAdmin: false })
-            : Response.json({ items: [createBook()] }),
+            : Response.json({ items: [createBook({ readStatus: stored })] }),
         );
       });
       const client = createTestQueryClient();
@@ -621,8 +621,19 @@ describe('App Component', () => {
       await waitFor(() => expect(answers).toHaveLength(1));
       fireEvent.click(screen.getByText('테스트책'));
       await screen.findByText('Book Detail');
-      return { answers, detailGets: () => detailGets };
+      const cached = () => [
+        client.getQueryData<{ book: BookItem }>(['book', 1])?.book.readStatus,
+        client.getQueryData<{ items: BookItem[] }>(['books'])?.items[0]
+          .readStatus,
+      ];
+      return { answers, cached, detailGets: () => detailGets };
     };
+
+    const abandonOnDetail = async (answers: unknown[]) => {
+      fireEvent.click(screen.getByRole('button', { name: '중단' }));
+      await waitFor(() => expect(answers).toHaveLength(2));
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
     const isPressed = (name: string) =>
       screen.getByRole('button', { name }).getAttribute('aria-pressed');
@@ -649,6 +660,53 @@ describe('App Component', () => {
       answers[1]();
       expect(await screen.findByText('saved note')).toBeDefined();
       expect(isPressed('중단')).toBe('true');
+    });
+
+    it('keeps a later pending choice when the earlier change fails', async () => {
+      const { answers, cached } = await openDetailDuringChange();
+      await abandonOnDetail(answers);
+
+      answers[0](false);
+      await settle();
+      expect(cached()).toEqual(['abandoned', 'abandoned']);
+      expect(isPressed('중단')).toBe('true');
+
+      answers[1]();
+      expect(await screen.findByText('saved note')).toBeDefined();
+      expect(cached()).toEqual(['abandoned', 'abandoned']);
+    });
+
+    it.each([{ order: [0, 1] }, { order: [1, 0] }])(
+      'returns to the first status when both changes fail (order: $order)',
+      async ({ order }) => {
+        const { answers, cached } = await openDetailDuringChange();
+        await abandonOnDetail(answers);
+        // Without an answer to the refetch, only the rollback sets the status.
+        const respond = fetchMock.getMockImplementation();
+        fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+          init?.method === 'PATCH'
+            ? respond?.(url, init)
+            : new Promise<Response>(() => {}),
+        );
+
+        for (const index of order) {
+          answers[index](false);
+          await settle();
+        }
+        expect(cached()).toEqual(['unread', 'unread']);
+      },
+    );
+
+    it('keeps a later saved choice when the earlier change fails last', async () => {
+      const { answers, cached } = await openDetailDuringChange();
+      await abandonOnDetail(answers);
+      fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+
+      answers[1]();
+      await settle();
+      answers[0](false);
+      await settle();
+      expect(cached()).toEqual(['abandoned', 'abandoned']);
     });
   });
 

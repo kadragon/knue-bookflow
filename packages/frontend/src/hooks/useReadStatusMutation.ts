@@ -23,6 +23,13 @@ interface ReadStatusChange {
   readStatus: ReadStatus;
 }
 
+/** What a change needs to undo its patch and refetch. */
+interface ChangeContext {
+  previousDetail: ReadStatus | undefined;
+  previousList: ReadStatus | undefined;
+  queries: PatchedQuery[];
+}
+
 /** A cached query that shows the status, and what happened to it meanwhile. */
 interface PatchedQuery {
   queryKey: QueryKey;
@@ -75,6 +82,34 @@ export function useReadStatusMutation({
     };
   };
 
+  // The change of the same book made right after this one, unless it failed.
+  const findNextChange = (bookId: number, context: ChangeContext) => {
+    const changes = queryClient.getMutationCache().findAll({
+      mutationKey: MUTATION_KEY,
+      predicate: ({ state }) =>
+        (state.variables as ReadStatusChange | undefined)?.bookId === bookId,
+    });
+    const own = changes.findIndex(({ state }) => state.context === context);
+    return changes
+      .slice(own + 1)
+      .find(({ state }) => state.context && state.status !== 'error')?.state
+      .context as ChangeContext | undefined;
+  };
+
+  // Put back the status only: the rest may be newer than this change. A later
+  // change keeps its own status and takes over the one to go back to.
+  const rollBack = (bookId: number, context: ChangeContext) => {
+    const { previousDetail, previousList } = context;
+    const next = findNextChange(bookId, context);
+    if (next) {
+      if (previousDetail) next.previousDetail = previousDetail;
+      if (previousList) next.previousList = previousList;
+      return;
+    }
+    if (previousDetail) patchDetail(bookId, previousDetail);
+    if (previousList) patchList(bookId, previousList);
+  };
+
   // Something else fetched, patched or invalidated the query since the patch
   // (a note saved meanwhile). Its data may carry the status from before.
   const hasChanged = ({ queryKey, updateCount }: PatchedQuery) => {
@@ -93,7 +128,7 @@ export function useReadStatusMutation({
     // Optimistic: patch both the detail and list caches in place and skip the
     // refetch, so the status flips instantly instead of blocking on the PATCH
     // round-trip plus two fresh GETs.
-    onMutate: async ({ bookId, readStatus }) => {
+    onMutate: async ({ bookId, readStatus }): Promise<ChangeContext> => {
       const detailKey = ['book', bookId];
       const queries = [
         watch(detailKey, () =>
@@ -131,16 +166,13 @@ export function useReadStatusMutation({
     // patch is final and the query refetches on its next visit.
     onSettled: (_data, error, { bookId }, context) => {
       if (!context) return;
-      const { previousDetail, previousList, queries } = context;
-      const settled = queries.map((query) => ({
+      const settled = context.queries.map((query) => ({
         queryKey: query.queryKey,
         refetch:
           query.countPending() === 1 &&
           (query.needsRefetch || hasChanged(query)),
       }));
-      // Put back the status only: the rest may be newer than this change.
-      if (error && previousDetail) patchDetail(bookId, previousDetail);
-      if (error && previousList) patchList(bookId, previousList);
+      if (error) rollBack(bookId, context);
       for (const { queryKey, refetch } of settled) {
         // A page left meanwhile may still be fetching the earlier status.
         if (refetch) void queryClient.cancelQueries({ queryKey });
