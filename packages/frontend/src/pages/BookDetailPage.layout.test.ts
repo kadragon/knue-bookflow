@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NOTES_LIST_SX } from './bookDetailLayout';
+import { NOTES_LIST_SX } from '../components/NoteEditor';
 
 // Trace: spec_id: SPEC-book-detail-001, task_id: TASK-031
 

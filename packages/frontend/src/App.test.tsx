@@ -197,6 +197,127 @@ describe('App Component', () => {
     expect(writes[3]).toEqual(['DELETE', '/api/notes/7', undefined]);
   });
 
+  function mockNotes(
+    notes: { id: number; pageNumber: number | null; content: string }[],
+  ) {
+    const writes: string[] = [];
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') writes.push(init.method);
+      if (url === '/api/me') return Response.json({ isAdmin: false });
+      if (url === '/api/books/1/notes' || url === '/api/books/1') {
+        return Response.json({ book: createBook(), notes });
+      }
+      return Response.json({ items: [createBook()] });
+    });
+    return writes;
+  }
+
+  describe.each([
+    { surface: 'shelf', path: '/' },
+    { surface: 'detail', path: '/books/1' },
+  ])('note editor on the $surface', ({ path }) => {
+    const openNotes = async () => {
+      window.history.replaceState(null, '', path);
+      renderApp();
+      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+    };
+
+    it('offers only the add button when there are no notes', async () => {
+      mockNotes([]);
+      await openNotes();
+
+      expect(
+        await screen.findByText('아직 작성된 노트가 없습니다.'),
+      ).toBeDefined();
+      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.queryByLabelText('노트 수정')).toBeNull();
+    });
+
+    it('discards a cancelled edit and shows a page chip only for paged notes', async () => {
+      const writes = mockNotes([
+        { id: 7, pageNumber: 12, content: 'paged' },
+        { id: 8, pageNumber: null, content: 'unpaged' },
+      ]);
+      await openNotes();
+      const note = await screen.findByText('paged');
+      const dialog = note.closest('.MuiDialogContent-root');
+      const scrollTo = vi.fn();
+      if (dialog) dialog.scrollTo = scrollTo;
+
+      expect(
+        screen.getAllByText(/^p\. /).map((chip) => chip.textContent),
+      ).toEqual(['p. 12']);
+
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
+        'value',
+        '12',
+      );
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'paged');
+      expect(screen.getByRole('button', { name: '수정' })).toBeDefined();
+      // Only the shelf modal scrolls its form into view.
+      expect(scrollTo.mock.calls).toEqual(
+        path === '/' ? [[{ top: 0, behavior: 'smooth' }]] : [],
+      );
+
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: 'changed' },
+      });
+      fireEvent.click(screen.getByText('취소'));
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
+        'value',
+        '',
+      );
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', '');
+      expect(screen.getByRole('button', { name: '추가' })).toBeDefined();
+      expect(writes).toEqual([]);
+    });
+
+    it('closes only the delete confirmation on cancel or Escape', async () => {
+      const writes = mockNotes([{ id: 7, pageNumber: 12, content: 'paged' }]);
+      await openNotes();
+      await screen.findByText('paged');
+
+      for (const dismiss of [
+        () => fireEvent.click(screen.getByText('취소')),
+        () =>
+          fireEvent.keyDown(document.activeElement ?? document.body, {
+            key: 'Escape',
+          }),
+      ]) {
+        fireEvent.click(screen.getByLabelText('노트 삭제'));
+        const confirm = await screen.findByText('이 노트를 삭제하시겠습니까?');
+        expect(document.activeElement?.textContent).toBe('삭제');
+        dismiss();
+        await waitFor(() => expect(confirm.isConnected).toBe(false));
+        expect(screen.getByText('paged')).toBeDefined();
+      }
+      expect(writes).toEqual([]);
+    });
+  });
+
+  it('keeps the add form available when shelf notes fail to load', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/me') return Response.json({ isAdmin: false });
+      if (url === '/api/books/1/notes') {
+        return Response.json({ error: 'Load failed' }, { status: 500 });
+      }
+      return Response.json({ items: [createBook()] });
+    });
+    renderApp();
+    fireEvent.click(await screen.findByText('작성'));
+
+    expect(screen.getByRole('progressbar')).toBeDefined();
+    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+    expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
+
+    expect(await screen.findByText('Load failed')).toBeDefined();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+    expect(screen.getByText('아직 작성된 노트가 없습니다.')).toBeDefined();
+  });
+
   it('renders without crashing', () => {
     renderApp();
 
