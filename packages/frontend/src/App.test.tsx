@@ -432,6 +432,22 @@ describe('App Component', () => {
       },
     );
 
+    it('keeps the other note open when the discard button is pressed twice', async () => {
+      holdWrites();
+      await openHeldNotes();
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+      typeContent('unsaved text');
+      fireEvent.click(screen.getAllByLabelText('노트 수정')[1]);
+      const dialog = await discardDialog();
+      // The button stays on screen while the dialog fades out.
+      const discard = within(dialog).getByRole('button', { name: '버리기' });
+      fireEvent.click(discard);
+      fireEvent.click(discard);
+
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
+      expect(contentField()).toHaveProperty('value', 'note B');
+    });
+
     it('asks before a changed page number is dropped', async () => {
       holdWrites();
       await openHeldNotes();

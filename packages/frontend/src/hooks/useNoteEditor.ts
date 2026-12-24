@@ -159,7 +159,8 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     handleEdit,
     isDiscardConfirmOpen: Boolean(form?.nextNote),
     handleDiscardConfirm: () =>
-      setForm((current) => current && closeForm(current)),
+      // A second press finds no waiting note and must not close the new form.
+      setForm((current) => (current?.nextNote ? closeForm(current) : current)),
     handleDiscardCancel: () =>
       setForm((current) => current && { ...current, nextNote: null }),
     handleCancel: () => setForm(null),
