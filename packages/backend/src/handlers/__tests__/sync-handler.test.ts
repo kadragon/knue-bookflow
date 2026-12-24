@@ -14,7 +14,7 @@ import {
   createBookRecord,
 } from '../../services/book-repository';
 import type { KakaoClient } from '../../services/kakao-client';
-import { LibraryApiError } from '../../services/library-client';
+import { LibraryApiError, LibraryClient } from '../../services/library-client';
 import type { PlannedLoanRepository } from '../../services/planned-loan-repository';
 import type { Charge, ChargeHistory, Env } from '../../types';
 import { OWNER_USER_ID, parsePublication } from '../../utils';
@@ -1054,6 +1054,51 @@ describe('syncBooksCore request book sync behavior', () => {
     expect(summary.total_charges).toBe(1);
     expect(summary.added).toBe(1);
     expect(mockBookRepository.saveBook).toHaveBeenCalled();
+  });
+
+  it('adds nothing from an incomplete request list and still syncs loans and returns', async () => {
+    const client = new LibraryClient();
+    vi.spyOn(client, 'getAcqRequests')
+      .mockResolvedValueOnce({
+        list: [
+          {
+            id: 1,
+            biblio: {
+              id: 700,
+              titleStatement: '희망도서',
+              author: null,
+              publication: null,
+              isbn: null,
+            },
+            branch: null,
+            acqState: null,
+            itemState: { id: 5, code: 'ON_SHELF', name: '배가완료' },
+            dateCreated: '2025-12-29 22:38:47',
+            materialType: null,
+          },
+        ],
+        totalCount: 2,
+      } as never)
+      .mockResolvedValueOnce({ list: [], totalCount: 2 } as never);
+    mockLibraryClient.getAllAcqRequests.mockImplementation(() =>
+      client.getAllAcqRequests(),
+    );
+    mockLibraryClient.getCharges.mockResolvedValue([
+      createMockCharge({ id: 10 }),
+    ]);
+    mockLibraryClient.getChargeHistories.mockResolvedValue({
+      list: [createMockChargeHistory({ id: 11 })],
+      totalCount: 1,
+    });
+    mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([
+      { charge_id: '11', isbn: null },
+    ]);
+    mockBookRepository.markLibraryLoanReturned.mockResolvedValue(true);
+
+    const summary = await syncBooksCore(baseEnv);
+
+    expect(mockPlannedLoanRepository.create).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ total_charges: 1, added: 1, returned: 1 });
   });
 });
 

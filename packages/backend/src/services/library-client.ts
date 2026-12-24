@@ -72,11 +72,13 @@ export class LibraryClient {
    * Get list of currently borrowed books
    * @returns Array of charge records
    * @throws LibraryApiError when the pages stop bringing new loans before the
-   * reported total
+   * reported total, or the total changes during a second read as well
    */
   async getCharges(): Promise<Charge[]> {
     const pageSize = 20;
     let offset = 0;
+    let expectedTotal: number | undefined;
+    let restarted = false;
     // The page order can shift between requests, so a loan may come back twice.
     const charges = new Map<number, Charge>();
 
@@ -86,12 +88,25 @@ export class LibraryClient {
         { failure: 'Failed to fetch charges', authenticated: true },
       );
 
+      const total = body.data.totalCount;
+      if (expectedTotal !== undefined && total !== expectedTotal) {
+        // A loan was made or returned meanwhile, so the earlier pages are stale.
+        if (restarted) {
+          throw new LibraryApiError('Incomplete current charge list', 502);
+        }
+        restarted = true;
+        expectedTotal = undefined;
+        offset = 0;
+        charges.clear();
+        continue;
+      }
+      expectedTotal = total;
+
       const known = charges.size;
       for (const charge of body.data.list) {
         charges.set(charge.id, charge);
       }
 
-      const total = body.data.totalCount;
       offset += pageSize;
 
       if (charges.size >= total) {
@@ -148,6 +163,7 @@ export class LibraryClient {
   /**
    * Get all acquisition requests by paging through all results
    * @param pageSize - Number of items per page (default: 20)
+   * @throws LibraryApiError when a page is empty before the reported total
    */
   async getAllAcqRequests(pageSize: number = 20): Promise<AcqRequest[]> {
     let offset = 0;
@@ -158,8 +174,11 @@ export class LibraryClient {
       all = all.concat(page.list);
       offset += pageSize;
 
-      if (all.length >= page.totalCount || page.list.length === 0) {
+      if (all.length >= page.totalCount) {
         break;
+      }
+      if (page.list.length === 0) {
+        throw new LibraryApiError('Incomplete acquisition request list', 502);
       }
     }
 
