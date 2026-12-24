@@ -115,7 +115,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
 
   // Step 2: Fetch all current charges
   console.log('[SyncHandler] Fetching all charges...');
-  const charges = await libraryClient.getCharges({ requireComplete: true });
+  const charges = await libraryClient.getCharges();
   summary.total_charges = charges.length;
 
   try {

@@ -157,7 +157,7 @@ describe('LibraryClient', () => {
       );
     });
 
-    it('rejects an incomplete current charge list when completeness is required', async () => {
+    it('rejects an incomplete current charge list', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
         json: async () => ({
@@ -166,10 +166,9 @@ describe('LibraryClient', () => {
         }),
       });
 
-      await expect(
-        client.getCharges({ requireComplete: true }),
-      ).rejects.toThrow('Incomplete current charge list');
-      await expect(client.getCharges()).resolves.toEqual([]);
+      await expect(client.getCharges()).rejects.toThrow(
+        'Incomplete current charge list',
+      );
     });
 
     it('should paginate when more than one page of charges', async () => {
