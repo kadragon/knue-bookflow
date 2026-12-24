@@ -201,6 +201,34 @@ describe('LibraryClient', () => {
       expect(charges.map(({ id }) => id)).toEqual([...firstPage, 21]);
     });
 
+    it('reads the list again when the total changes between pages', async () => {
+      const afterReturn = [...firstPage.slice(1), 21];
+      mockChargePages(21, [firstPage]);
+      mockChargePages(20, [[], afterReturn]);
+
+      const charges = await client.getCharges();
+
+      expect(charges.map(({ id }) => id)).toEqual(afterReturn);
+      expect(mockFetch.mock.calls.map(([url]) => url)).toEqual(
+        [0, 20, 0].map((offset) =>
+          expect.stringMatching(new RegExp(`offset=${offset}$`)),
+        ),
+      );
+    });
+
+    it('rejects a list whose total changes again on the second read', async () => {
+      mockChargePages(21, [firstPage]);
+      mockChargePages(22, [[21, 22], firstPage]);
+      mockChargePages(21, [[21]]);
+
+      await expect(client.getCharges()).rejects.toMatchObject({
+        name: 'LibraryApiError',
+        message: 'Incomplete current charge list',
+        statusCode: 502,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+    });
+
     it('should paginate when more than one page of charges', async () => {
       // first login response
       mockFetch.mockResolvedValueOnce({
