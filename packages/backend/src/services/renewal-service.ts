@@ -75,6 +75,47 @@ export function identifyRenewalCandidates(
   return candidates;
 }
 
+/** Only a non-5xx library answer proves the renewal was not applied. */
+function isOutcomeUnknown(error: unknown): boolean {
+  return !(error instanceof LibraryApiError) || error.statusCode >= 500;
+}
+
+/**
+ * Renew one loan. When the response is lost, read the loan again: report the
+ * renewal if the library applied it, and resend once if it did not.
+ */
+async function renewLoan(
+  client: LibraryClient,
+  charge: Charge,
+): Promise<Pick<Charge, 'dueDate' | 'renewCnt'>> {
+  let responseLost = false;
+
+  for (let resent = false; ; resent = true) {
+    try {
+      return (await client.renewCharge(charge.id)).data;
+    } catch (error) {
+      const outcomeUnknown = isOutcomeUnknown(error);
+      responseLost ||= outcomeUnknown;
+      if (!responseLost) throw error;
+
+      let current: Charge | undefined;
+      try {
+        current = (await client.getCharges()).find(
+          ({ id }) => id === charge.id,
+        );
+      } catch (readError) {
+        console.error(
+          `[RenewalService] Could not check charge ${charge.id} after a lost renewal response:`,
+          readError,
+        );
+      }
+
+      if (current && current.renewCnt > charge.renewCnt) return current;
+      if (!current || !outcomeUnknown || resent) throw error;
+    }
+  }
+}
+
 /**
  * Process renewals for identified candidates
  * @param client - Authenticated library client
@@ -92,14 +133,14 @@ export async function processRenewals(
     const title = charge.biblio.titleStatement;
 
     try {
-      const response = await client.renewCharge(charge.id);
+      const renewed = await renewLoan(client, charge);
 
       results.push({
         chargeId: charge.id,
         title,
         success: true,
-        newDueDate: response.data.dueDate,
-        newRenewCount: response.data.renewCnt,
+        newDueDate: renewed.dueDate,
+        newRenewCount: renewed.renewCnt,
       });
 
       console.log(`[RenewalService] Successfully renewed: ${title}`);

@@ -10,6 +10,7 @@ import {
   DEFAULT_RENEWAL_MAX_COUNT,
 } from '../../utils';
 import type { BookRepository } from '../book-repository';
+import { LibraryApiError } from '../library-client';
 import {
   checkAndRenewBooks,
   identifyRenewalCandidates,
@@ -294,6 +295,112 @@ describe('renewal service', () => {
       expect(results[0].newRenewCount).toBe(1);
       expect(charges[0].dueDate).toBe('2025-01-15');
       expect(charges[0].renewCnt).toBe(0);
+    });
+
+    describe('when the renewal response is lost', () => {
+      const charge = createMockCharge({
+        id: 1,
+        dueDate: '2025-01-15',
+        renewCnt: 0,
+      });
+      const renewed = { ...charge, dueDate: '2025-01-22', renewCnt: 1 };
+      const lost = new TypeError('fetch failed');
+      const refusal = new LibraryApiError('Renewal failed: refused', 400);
+      const renewCharge = vi.fn();
+      const getCharges = vi.fn();
+      const run = () =>
+        processRenewals(
+          { renewCharge, getCharges } as unknown as Parameters<
+            typeof processRenewals
+          >[0],
+          [{ charge, reason: 'due' }],
+        );
+
+      beforeEach(() => {
+        renewCharge.mockReset();
+        getCharges.mockReset();
+      });
+
+      it.each([
+        { name: 'a network error', error: lost },
+        {
+          name: 'a 5xx answer',
+          error: new LibraryApiError('Renewal failed with status 503', 503),
+        },
+      ])(
+        'reports success without resending when the loan was renewed ($name)',
+        async ({ error }) => {
+          // Resending would be refused, as the library already renewed the loan.
+          renewCharge.mockRejectedValueOnce(error).mockRejectedValue(refusal);
+          getCharges.mockResolvedValue([renewed]);
+
+          const [result] = await run();
+
+          expect(result).toMatchObject({
+            success: true,
+            newDueDate: '2025-01-22',
+            newRenewCount: 1,
+          });
+          expect(renewCharge).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('resends once when the loan was not renewed', async () => {
+        renewCharge
+          .mockRejectedValueOnce(lost)
+          .mockResolvedValueOnce({ data: renewed });
+        getCharges.mockResolvedValue([charge]);
+
+        const [result] = await run();
+
+        expect(result).toMatchObject({ success: true, newRenewCount: 1 });
+        expect(renewCharge).toHaveBeenCalledTimes(2);
+      });
+
+      it('reads the loan again when the resend is refused', async () => {
+        renewCharge.mockRejectedValueOnce(lost).mockRejectedValueOnce(refusal);
+        getCharges
+          .mockResolvedValueOnce([charge])
+          .mockResolvedValueOnce([renewed]);
+
+        const [result] = await run();
+
+        expect(result).toMatchObject({ success: true, newRenewCount: 1 });
+        expect(renewCharge).toHaveBeenCalledTimes(2);
+      });
+
+      it('reports the refusal when the loan is still not renewed', async () => {
+        renewCharge.mockRejectedValueOnce(lost).mockRejectedValueOnce(refusal);
+        getCharges.mockResolvedValue([charge]);
+
+        const [result] = await run();
+
+        expect(result).toMatchObject({
+          success: false,
+          errorMessage: 'Renewal failed: refused',
+        });
+        expect(renewCharge).toHaveBeenCalledTimes(2);
+      });
+
+      it('reports failure without resending when the loan cannot be read', async () => {
+        renewCharge.mockRejectedValue(lost);
+        getCharges.mockRejectedValue(new Error('library down'));
+
+        const [result] = await run();
+
+        expect(result.success).toBe(false);
+        expect(renewCharge).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not read the loans after a plain refusal', async () => {
+        renewCharge.mockRejectedValue(refusal);
+
+        const [result] = await run();
+
+        expect(result.success).toBe(false);
+        expect(renewCharge).toHaveBeenCalledTimes(1);
+        expect(getCharges).not.toHaveBeenCalled();
+      });
     });
   });
 

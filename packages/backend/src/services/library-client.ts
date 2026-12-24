@@ -165,7 +165,8 @@ export class LibraryClient {
   }
 
   /**
-   * Renew a specific book charge
+   * Renew a specific book charge. Sent once: after a lost response the library
+   * may already have renewed the loan, so the caller must read it again first.
    * @param chargeId - The ID of the charge to renew
    * @returns Renewal result with updated due date
    */
@@ -176,6 +177,7 @@ export class LibraryClient {
         failure: 'Renewal failed',
         authenticated: true,
         json: { circulationMethodCode: 'PYXIS' },
+        retries: 0,
       },
     );
 
