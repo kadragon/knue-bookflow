@@ -608,6 +608,21 @@ describe('LibraryClient', () => {
       expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
+    it('rejects an acquisition request list that ends before its total', async () => {
+      for (const list of [[{ id: 1 }], []]) {
+        mockFetch.mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ success: true, data: { list, totalCount: 2 } }),
+        });
+      }
+
+      await expect(client.getAllAcqRequests(1)).rejects.toMatchObject({
+        name: 'LibraryApiError',
+        message: 'Incomplete acquisition request list',
+        statusCode: 502,
+      });
+    });
+
     it('throws LibraryApiError when acq request API reports failure', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
