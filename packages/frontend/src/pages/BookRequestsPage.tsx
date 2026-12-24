@@ -16,10 +16,8 @@ import {
   Link,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
-  type BookRequestsResponse,
   type BookRequestViewModel,
   deleteBookRequest,
   getBookRequests,
@@ -27,6 +25,7 @@ import {
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { useListRemoval } from '../hooks/useListRemoval';
 
 // TODO: confirm the exact KNUE 희망도서 신청 (acquisition request) URL with the
 // maintainer. Until then, link to the library site so the user can submit there.
@@ -130,12 +129,11 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
 }
 
 export default function BookRequestsPage() {
-  const queryClient = useQueryClient();
-  const [snackbar, setSnackbar] = useState<{
-    open: boolean;
-    message: string;
-    severity: 'success' | 'error' | 'info' | 'warning';
-  }>({ open: false, message: '', severity: 'success' });
+  const { remove, feedback, closeFeedback } = useListRemoval({
+    queryKey: ['book-requests'],
+    removeItem: deleteBookRequest,
+    removedMessage: '신청 목록에서 제거했습니다.',
+  });
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['book-requests'],
@@ -143,48 +141,6 @@ export default function BookRequestsPage() {
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
   });
-
-  const deleteMutation = useMutation({
-    mutationFn: deleteBookRequest,
-    onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: ['book-requests'] });
-      const previous = queryClient.getQueryData<BookRequestsResponse>([
-        'book-requests',
-      ]);
-      queryClient.setQueryData<BookRequestsResponse>(
-        ['book-requests'],
-        (old) =>
-          old
-            ? { ...old, items: old.items.filter((item) => item.id !== id) }
-            : old,
-      );
-      return { previous };
-    },
-    onSuccess: (res) => {
-      setSnackbar({
-        open: true,
-        message: res.success
-          ? '신청 목록에서 제거했습니다.'
-          : '이미 목록에 없습니다.',
-        severity: res.success ? 'success' : 'info',
-      });
-    },
-    onError: (_err, _id, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(['book-requests'], context.previous);
-      }
-      setSnackbar({
-        open: true,
-        message: '삭제 중 오류가 발생했습니다.',
-        severity: 'error',
-      });
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['book-requests'] });
-    },
-  });
-
-  const handleRemove = (id: number) => deleteMutation.mutate(id);
 
   const items = data?.items ?? [];
 
@@ -240,20 +196,13 @@ export default function BookRequestsPage() {
             }}
           >
             {items.map((item) => (
-              <BookRequestCard
-                key={item.id}
-                item={item}
-                onRemove={handleRemove}
-              />
+              <BookRequestCard key={item.id} item={item} onRemove={remove} />
             ))}
           </Box>
         )}
       </Container>
 
-      <FeedbackSnackbar
-        feedback={snackbar}
-        onClose={() => setSnackbar((prev) => ({ ...prev, open: false }))}
-      />
+      <FeedbackSnackbar feedback={feedback} onClose={closeFeedback} />
     </Box>
   );
 }
