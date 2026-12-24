@@ -6,6 +6,10 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
 import type { Env, PlannedLoanRecord } from '../../types';
 import {
   handleCreatePlannedLoan,
@@ -173,6 +177,35 @@ describe('handleCreatePlannedLoan', () => {
     const body = (await response.json()) as { code: string; message: string };
     expect(body.code).toBe('DUPLICATE_PLANNED_LOAN');
     expect(body.message).toMatch(/already exists/i);
+  });
+
+  it('returns 409 to the loser when two adds of one book race', async () => {
+    const env = { ...makeEnv(), DB: createSqliteD1(createMigratedDatabase()) };
+    const add = () =>
+      handleCreatePlannedLoan(
+        env,
+        1,
+        new Request('http://localhost/api/planned-loans', {
+          method: 'POST',
+          body: JSON.stringify({
+            libraryId: 123,
+            source: 'search',
+            title: '경합 도서',
+            author: '저자',
+          }),
+        }),
+      );
+
+    // Both duplicate checks run before either insert.
+    const responses = await Promise.all([add(), add()]);
+
+    expect(responses.map((response) => response.status).sort()).toEqual([
+      201, 409,
+    ]);
+    const loser = responses.find((response) => response.status === 409);
+    expect(await loser?.json()).toMatchObject({
+      code: 'DUPLICATE_PLANNED_LOAN',
+    });
   });
 
   it('validates required fields (TEST-loan-plan-001)', async () => {

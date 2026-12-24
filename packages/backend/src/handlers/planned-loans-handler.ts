@@ -13,6 +13,7 @@ import { lookupAvailability } from '../services/availability';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   createPlannedLoanRepository,
+  DuplicatePlannedLoanError,
   type PlannedLoanRepository,
 } from '../services/planned-loan-repository';
 import type {
@@ -123,6 +124,19 @@ function validatePayload(body: unknown): {
   };
 }
 
+function duplicatePlannedLoanResponse(): Response {
+  return new Response(
+    JSON.stringify({
+      code: 'DUPLICATE_PLANNED_LOAN',
+      message: 'Planned loan already exists for this book',
+    }),
+    {
+      status: 409,
+      headers: { 'Content-Type': 'application/json' },
+    },
+  );
+}
+
 export async function handleCreatePlannedLoan(
   env: Env,
   userId: number,
@@ -148,16 +162,7 @@ export async function handleCreatePlannedLoan(
       payload.libraryId,
     );
     if (existing) {
-      return new Response(
-        JSON.stringify({
-          code: 'DUPLICATE_PLANNED_LOAN',
-          message: 'Planned loan already exists for this book',
-        }),
-        {
-          status: 409,
-          headers: { 'Content-Type': 'application/json' },
-        },
-      );
+      return duplicatePlannedLoanResponse();
     }
 
     const created = await repo.create(userId, {
@@ -178,6 +183,10 @@ export async function handleCreatePlannedLoan(
       headers: { 'Content-Type': 'application/json' },
     });
   } catch (error) {
+    // A concurrent add of the same book passed the check above and won.
+    if (error instanceof DuplicatePlannedLoanError) {
+      return duplicatePlannedLoanResponse();
+    }
     console.error('[PlannedLoans] Failed to create planned loan', error);
     return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
       status: 500,
