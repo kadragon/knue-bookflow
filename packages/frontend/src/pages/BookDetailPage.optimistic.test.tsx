@@ -175,6 +175,12 @@ describe('BookDetailPage optimistic read-status', () => {
     );
     await waitFor(() => expect(finishBtn().disabled).toBe(false));
     expect(finishBtn().getAttribute('aria-pressed')).toBe('true');
+    // The page was already open, so the change sends no extra detail GET.
+    expect(
+      fetchMock.mock.calls.filter(([url]: unknown[]) =>
+        String(url).endsWith('/api/books/1'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('rolls back the detail cache when the PATCH fails', async () => {

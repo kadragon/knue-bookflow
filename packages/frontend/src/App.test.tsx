@@ -509,6 +509,77 @@ describe('App Component', () => {
     expect(client.getQueryState(['book', 1])?.isInvalidated).toBe(true);
   });
 
+  describe('detail opened while a shelf status change is pending', () => {
+    // The cached detail is older than the note the server already holds.
+    const openDetailDuringChange = async () => {
+      let stored: BookItem['readStatus'] = 'unread';
+      let detailGets = 0;
+      const answers: (() => void)[] = [];
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') {
+          const { readStatus } = JSON.parse(String(init.body));
+          return new Promise<Response>((resolve) => {
+            answers.push(() => {
+              stored = readStatus;
+              resolve(Response.json({ success: true }));
+            });
+          });
+        }
+        if (url === '/api/books/1') {
+          detailGets += 1;
+          return Promise.resolve(
+            Response.json({
+              book: createBook({ readStatus: stored }),
+              notes: [{ id: 7, pageNumber: null, content: 'saved note' }],
+            }),
+          );
+        }
+        return Promise.resolve(
+          url === '/api/me'
+            ? Response.json({ isAdmin: false })
+            : Response.json({ items: [createBook()] }),
+        );
+      });
+      const client = createTestQueryClient();
+      client.setQueryData(['book', 1], { book: createBook(), notes: [] });
+      await client.invalidateQueries({ queryKey: ['book', 1] });
+      renderApp(client);
+
+      fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+      await waitFor(() => expect(answers).toHaveLength(1));
+      fireEvent.click(screen.getByText('테스트책'));
+      await screen.findByText('Book Detail');
+      return { answers, detailGets: () => detailGets };
+    };
+
+    const isPressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+
+    it('shows the saved note once the change settles', async () => {
+      const { answers } = await openDetailDuringChange();
+      expect(isPressed('완독')).toBe('true');
+
+      answers[0]();
+      expect(await screen.findByText('saved note')).toBeDefined();
+      expect(isPressed('완독')).toBe('true');
+    });
+
+    it('waits for a second change made on the detail page', async () => {
+      const { answers, detailGets } = await openDetailDuringChange();
+      fireEvent.click(screen.getByRole('button', { name: '중단' }));
+      await waitFor(() => expect(answers).toHaveLength(2));
+
+      answers[0]();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(detailGets()).toBe(0);
+      expect(isPressed('중단')).toBe('true');
+
+      answers[1]();
+      expect(await screen.findByText('saved note')).toBeDefined();
+      expect(isPressed('중단')).toBe('true');
+    });
+  });
+
   it.each([{ from: '검색' }, { from: '신작' }])(
     'lists a planned loan added from $from without waiting for the cache to expire',
     async ({ from }) => {
