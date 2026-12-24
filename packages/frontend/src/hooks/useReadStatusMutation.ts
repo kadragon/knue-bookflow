@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryKey,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   type ApiResponse,
   type BookDetailResponse,
@@ -19,19 +23,68 @@ interface ReadStatusChange {
   readStatus: ReadStatus;
 }
 
+/** A cached query that shows the status, and what happened to it meanwhile. */
+interface PatchedQuery {
+  queryKey: QueryKey;
+  /** Pending changes that patch this query, the current one included. */
+  countPending: () => number;
+  /** Known at the start of the change to need a refetch once it settles. */
+  needsRefetch: boolean;
+  /** Data updates counted right after the optimistic patch. */
+  updateCount: number | undefined;
+}
+
 const MUTATION_KEY = ['read-status'];
+const LIST_KEY = ['books'];
 
 export function useReadStatusMutation({
   onError,
 }: UseReadStatusMutationOptions) {
   const queryClient = useQueryClient();
 
-  const countPending = (bookId: number) =>
-    queryClient.isMutating({
-      mutationKey: MUTATION_KEY,
-      predicate: ({ state }) =>
-        (state.variables as ReadStatusChange | undefined)?.bookId === bookId,
-    });
+  const findQuery = (queryKey: QueryKey) =>
+    queryClient.getQueryCache().find({ queryKey });
+
+  const patchDetail = (bookId: number, readStatus: ReadStatus) =>
+    queryClient.setQueryData<BookDetailResponse>(['book', bookId], (data) =>
+      patchBookDetailReadStatus(data, readStatus),
+    );
+
+  const patchList = (bookId: number, readStatus: ReadStatus) =>
+    queryClient.setQueryData<ApiResponse>(LIST_KEY, (data) =>
+      patchBooksReadStatus(data, bookId, readStatus),
+    );
+
+  const watch = (
+    queryKey: QueryKey,
+    countPending: () => number,
+  ): PatchedQuery => {
+    const query = findQuery(queryKey);
+    return {
+      queryKey,
+      countPending,
+      needsRefetch:
+        // A page opened while this change is pending shows the patched cache
+        // without fetching, so it has to be loaded once the change settles.
+        !query?.isActive() ||
+        countPending() > 1 ||
+        // Canceling a running fetch (a note saved just before) drops its
+        // result, so that fetch has to run again as well.
+        query.state.fetchStatus !== 'idle',
+      updateCount: undefined,
+    };
+  };
+
+  // Something else fetched, patched or invalidated the query since the patch
+  // (a note saved meanwhile). Its data may carry the status from before.
+  const hasChanged = ({ queryKey, updateCount }: PatchedQuery) => {
+    const state = findQuery(queryKey)?.state;
+    return (
+      state?.fetchStatus !== 'idle' ||
+      state.isInvalidated ||
+      state.dataUpdateCount !== updateCount
+    );
+  };
 
   return useMutation({
     mutationKey: MUTATION_KEY,
@@ -42,56 +95,60 @@ export function useReadStatusMutation({
     // round-trip plus two fresh GETs.
     onMutate: async ({ bookId, readStatus }) => {
       const detailKey = ['book', bookId];
-      // A detail page opened while this change is pending shows the patched
-      // cache without fetching, so it has to be loaded once the change settles.
-      const isDetailOpen =
-        queryClient.getQueryCache().find({ queryKey: detailKey })?.isActive() ??
-        false;
-      // Canceling a running fetch (a note saved just before) drops its result,
-      // so that fetch has to run again as well.
-      const refetchDetail =
-        !isDetailOpen ||
-        countPending(bookId) > 1 ||
-        queryClient.isFetching({ queryKey: detailKey }) > 0;
-      await Promise.all([
-        queryClient.cancelQueries({ queryKey: detailKey }),
-        queryClient.cancelQueries({ queryKey: ['books'] }),
-      ]);
+      const queries = [
+        watch(detailKey, () =>
+          queryClient.isMutating({
+            mutationKey: MUTATION_KEY,
+            predicate: ({ state }) =>
+              (state.variables as ReadStatusChange | undefined)?.bookId ===
+              bookId,
+          }),
+        ),
+        // The list shows every book, so it waits for the changes of all books.
+        watch(LIST_KEY, () =>
+          queryClient.isMutating({ mutationKey: MUTATION_KEY }),
+        ),
+      ];
+      await Promise.all(
+        queries.map(({ queryKey }) => queryClient.cancelQueries({ queryKey })),
+      );
       const previousDetail =
-        queryClient.getQueryData<BookDetailResponse>(detailKey);
-      const previousList = queryClient.getQueryData<ApiResponse>(['books']);
-      queryClient.setQueryData<BookDetailResponse>(detailKey, (data) =>
-        patchBookDetailReadStatus(data, readStatus),
-      );
-      queryClient.setQueryData<ApiResponse>(['books'], (data) =>
-        patchBooksReadStatus(data, bookId, readStatus),
-      );
-      return { previousDetail, previousList, refetchDetail };
-    },
-    onError: (_err, { bookId }, context) => {
-      if (context?.previousDetail) {
-        queryClient.setQueryData(['book', bookId], context.previousDetail);
+        queryClient.getQueryData<BookDetailResponse>(detailKey)?.book
+          .readStatus;
+      const previousList = queryClient
+        .getQueryData<ApiResponse>(LIST_KEY)
+        ?.items.find(({ dbId }) => dbId === bookId)?.readStatus;
+      patchDetail(bookId, readStatus);
+      patchList(bookId, readStatus);
+      for (const query of queries) {
+        query.updateCount = findQuery(query.queryKey)?.state.dataUpdateCount;
       }
-      if (context?.previousList) {
-        queryClient.setQueryData(['books'], context.previousList);
-      }
-      onError();
+      return { previousDetail, previousList, queries };
     },
-    // Patching marks both entries fresh, which would hide an earlier
-    // invalidation (a note saved just before). The list refetches on its next
-    // visit. The detail does too, unless it was opened during the change or its
-    // fetch was canceled; then the last pending change refetches it, so no
-    // optimistic status is lost.
-    onSettled: (_data, _err, { bookId }, context) => {
-      const refetchNow = context?.refetchDetail && countPending(bookId) === 1;
-      queryClient.invalidateQueries({
-        queryKey: ['book', bookId],
-        refetchType: refetchNow ? 'active' : 'none',
-      });
-      queryClient.invalidateQueries({
-        queryKey: ['books'],
-        refetchType: 'none',
-      });
+    onError,
+    // The last pending change refetches what it or an earlier one disturbed, so
+    // no optimistic status is lost. A change that ran alone sends no GET: its
+    // patch is final and the query refetches on its next visit.
+    onSettled: (_data, error, { bookId }, context) => {
+      if (!context) return;
+      const { previousDetail, previousList, queries } = context;
+      const settled = queries.map((query) => ({
+        queryKey: query.queryKey,
+        refetch:
+          query.countPending() === 1 &&
+          (query.needsRefetch || hasChanged(query)),
+      }));
+      // Put back the status only: the rest may be newer than this change.
+      if (error && previousDetail) patchDetail(bookId, previousDetail);
+      if (error && previousList) patchList(bookId, previousList);
+      for (const { queryKey, refetch } of settled) {
+        // A page left meanwhile may still be fetching the earlier status.
+        if (refetch) void queryClient.cancelQueries({ queryKey });
+        queryClient.invalidateQueries({
+          queryKey,
+          refetchType: refetch ? 'active' : 'none',
+        });
+      }
     },
   });
 }

@@ -652,6 +652,162 @@ describe('App Component', () => {
     });
   });
 
+  describe('shelf list during a status change', () => {
+    // Holds every PATCH, and the list GETs named in `heldListGets`.
+    const openShelf = async (heldListGets: number[] = []) => {
+      const books = [
+        createBook(),
+        createBook({ id: 'charge-2', dbId: 2, title: '다른책' }),
+      ];
+      const changes: ((ok: boolean) => void)[] = [];
+      const releaseListGets: (() => void)[] = [];
+      let listGets = 0;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        const id = Number(url.match(/\/api\/books\/(\d+)/)?.[1]);
+        const book = books.find(({ dbId }) => dbId === id);
+        if (book && init?.method === 'PATCH') {
+          const { readStatus } = JSON.parse(String(init.body));
+          return new Promise<Response>((resolve) => {
+            changes.push((ok) => {
+              if (ok) book.readStatus = readStatus;
+              resolve(Response.json({}, { status: ok ? 200 : 500 }));
+            });
+          });
+        }
+        if (book && init?.method === 'POST') {
+          book.noteCount += 1;
+          return Response.json({ note: {} });
+        }
+        if (book) return Response.json({ book, notes: [] });
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        listGets += 1;
+        const answer = Response.json({ items: books });
+        return heldListGets.includes(listGets)
+          ? new Promise<Response>((resolve) => {
+              releaseListGets.push(() => resolve(answer));
+            })
+          : answer;
+      });
+      renderApp();
+      await screen.findByText('테스트책');
+      return { changes, releaseListGets, listGets: () => listGets };
+    };
+
+    // Card order on the shelf: 테스트책, 다른책.
+    const finishButton = (card: number) =>
+      screen.getAllByRole('button', { name: '완독' })[card];
+    const isFinished = (card: number) =>
+      finishButton(card).getAttribute('aria-pressed') === 'true';
+
+    const saveNote = async () => {
+      fireEvent.click(screen.getAllByText('작성')[0]);
+      fireEvent.click(await screen.findByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: 'note' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '추가' }));
+      await screen.findByText('+ 노트 추가');
+      fireEvent.click(screen.getByLabelText('노트 창 닫기'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+
+    it.each([{ ok: true }, { ok: false }])(
+      'sends no list GET for the change alone (saved: $ok)',
+      async ({ ok }) => {
+        const { changes, listGets } = await openShelf();
+        fireEvent.click(finishButton(0));
+        await waitFor(() => expect(changes).toHaveLength(1));
+
+        changes[0](ok);
+        await waitFor(() =>
+          expect(finishButton(0)).toHaveProperty('disabled', false),
+        );
+        expect(isFinished(0)).toBe(ok);
+        expect(listGets()).toBe(1);
+      },
+    );
+
+    it.each([{ ok: true }, { ok: false }])(
+      'shows the note count whose refetch the change canceled (saved: $ok)',
+      async ({ ok }) => {
+        const { changes, listGets } = await openShelf([2, 3]);
+        await saveNote();
+        const before = listGets();
+        fireEvent.click(finishButton(0));
+        await waitFor(() => expect(changes).toHaveLength(1));
+        expect(screen.queryByText('노트 1개')).toBeNull();
+
+        changes[0](ok);
+        expect(await screen.findByText('노트 1개')).toBeDefined();
+        expect(isFinished(0)).toBe(ok);
+        expect(listGets()).toBe(before + 1);
+      },
+    );
+
+    it.each([{ ok: true }, { ok: false }])(
+      'keeps a note saved during the change (saved: $ok)',
+      async ({ ok }) => {
+        const { changes } = await openShelf();
+        fireEvent.click(finishButton(0));
+        await waitFor(() => expect(changes).toHaveLength(1));
+        await saveNote();
+        await screen.findByText('노트 1개');
+
+        changes[0](ok);
+        await waitFor(() =>
+          expect(finishButton(0)).toHaveProperty('disabled', false),
+        );
+        await waitFor(() => expect(isFinished(0)).toBe(ok));
+        expect(screen.getByText('노트 1개')).toBeDefined();
+      },
+    );
+
+    it('ignores a list GET still running when the shelf was left', async () => {
+      const { changes, releaseListGets } = await openShelf([2, 3]);
+      fireEvent.click(finishButton(0));
+      await waitFor(() => expect(changes).toHaveLength(1));
+      await saveNote();
+      const nav = within(screen.getByRole('navigation'));
+      fireEvent.click(nav.getByText('검색'));
+      await waitFor(() => expect(screen.queryByText('테스트책')).toBeNull());
+
+      changes[0](true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      for (const release of releaseListGets) release();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      fireEvent.click(nav.getByText('내 책장'));
+
+      expect(await screen.findByText('노트 1개')).toBeDefined();
+      expect(isFinished(0)).toBe(true);
+    });
+
+    it.each([{ ok: true }, { ok: false }])(
+      'keeps the pending status of another book (saved: $ok)',
+      async ({ ok }) => {
+        const { changes, listGets } = await openShelf();
+        fireEvent.click(finishButton(0));
+        await waitFor(() => expect(changes).toHaveLength(1));
+        fireEvent.click(screen.getByText('다른책'));
+        await screen.findByText('Book Detail');
+        fireEvent.click(await screen.findByRole('button', { name: '완독' }));
+        await waitFor(() => expect(changes).toHaveLength(2));
+        fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
+        await screen.findByText('테스트책');
+        expect([isFinished(0), isFinished(1)]).toEqual([true, true]);
+
+        changes[0](ok);
+        await waitFor(() => expect(isFinished(0)).toBe(ok));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(isFinished(1)).toBe(true);
+        expect(listGets()).toBe(1);
+
+        changes[1](true);
+        await waitFor(() => expect(listGets()).toBe(2));
+        expect([isFinished(0), isFinished(1)]).toEqual([ok, true]);
+      },
+    );
+  });
+
   it.each([{ from: '검색' }, { from: '신작' }])(
     'lists a planned loan added from $from without waiting for the cache to expire',
     async ({ from }) => {

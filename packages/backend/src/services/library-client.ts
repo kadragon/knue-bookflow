@@ -268,15 +268,18 @@ export class LibraryClient {
       retries,
     }: PyxisRequest,
   ): Promise<{ body: T; headers: Headers }> {
-    const response = await this.fetchWithResilience(`${BASE_URL}${path}`, {
-      method: json === undefined ? 'GET' : 'POST',
-      headers: {
-        ...(authenticated ? this.getAuthHeaders() : {}),
-        ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
+    const { response, json: received } = await this.fetchWithResilience(
+      `${BASE_URL}${path}`,
+      {
+        method: json === undefined ? 'GET' : 'POST',
+        headers: {
+          ...(authenticated ? this.getAuthHeaders() : {}),
+          ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: json === undefined ? undefined : JSON.stringify(json),
+        retries,
       },
-      body: json === undefined ? undefined : JSON.stringify(json),
-      retries,
-    });
+    );
 
     if (!response.ok) {
       throw new LibraryApiError(
@@ -285,7 +288,7 @@ export class LibraryClient {
       );
     }
 
-    const body: T = await response.json();
+    const body = received as T;
 
     if (!body.success) {
       throw new LibraryApiError(
@@ -342,12 +345,13 @@ export class LibraryClient {
   }
 
   /**
-   * Fetch with timeout and limited retries for transient failures
+   * Fetch with timeout and limited retries for transient failures. The timeout
+   * also covers reading the JSON body of a successful response.
    */
   private async fetchWithResilience(
     url: string,
     options: FetchOptions,
-  ): Promise<Response> {
+  ): Promise<{ response: Response; json: unknown }> {
     const {
       retries = 2,
       retryBackoffMs = 200,
@@ -378,12 +382,19 @@ export class LibraryClient {
           continue;
         }
 
-        return response;
+        return {
+          response,
+          json: response.ok ? await response.json() : undefined,
+        };
       } catch (error) {
         lastError = error;
         const isAbort =
           error instanceof DOMException && error.name === 'AbortError';
-        if (attempt < retries && (isAbort || error instanceof Error)) {
+        // A complete body that is not JSON is an answer, not a transient failure.
+        const isTransient =
+          isAbort ||
+          (error instanceof Error && !(error instanceof SyntaxError));
+        if (attempt < retries && isTransient) {
           await this.delay(retryBackoffMs * 2 ** attempt);
           continue;
         }

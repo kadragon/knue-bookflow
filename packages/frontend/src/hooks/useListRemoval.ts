@@ -34,7 +34,7 @@ interface UseListRemovalOptions {
 
 /**
  * Remove an item from a cached list at once, put it back if the request
- * fails, and refetch the list either way.
+ * fails, and refetch the list either way once no other removal is pending.
  */
 export function useListRemoval({
   queryKey,
@@ -48,7 +48,10 @@ export function useListRemoval({
     severity: 'success',
   });
 
+  const mutationKey = ['list-removal', ...queryKey];
+
   const mutation = useMutation({
+    mutationKey,
     mutationFn: removeItem,
     onMutate: async (id) => {
       await queryClient.cancelQueries({ queryKey });
@@ -83,7 +86,11 @@ export function useListRemoval({
       });
     },
     onSettled: () => {
-      queryClient.invalidateQueries({ queryKey });
+      // The server still lists an item whose removal is pending, so only the
+      // last removal refetches.
+      if (queryClient.isMutating({ mutationKey }) === 1) {
+        queryClient.invalidateQueries({ queryKey });
+      }
     },
   });
 
