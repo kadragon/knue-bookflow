@@ -8,9 +8,7 @@
 import type { ReadingDates } from '@knue-bookflow/shared';
 import {
   ArrowBack as ArrowBackIcon,
-  Delete as DeleteIcon,
   Download as DownloadIcon,
-  Edit as EditIcon,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -22,7 +20,6 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
-  DialogContentText,
   DialogTitle,
   Divider,
   IconButton,
@@ -47,6 +44,7 @@ import {
   updateReadStatus,
 } from '../api';
 import { Header } from '../components/Header';
+import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useNoteEditor } from '../hooks/useNoteEditor';
@@ -64,42 +62,9 @@ import {
   patchBookDetailReadStatus,
   patchBooksReadStatus,
 } from '../optimisticReadStatus';
-import { NOTES_LIST_SX } from './bookDetailLayout';
 
 function formatDate(dateStr: string): string {
   return dateStr.split(' ')[0];
-}
-
-// Confirm Dialog Component
-interface ConfirmDialogProps {
-  open: boolean;
-  message: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
-
-function ConfirmDialog({
-  open,
-  message,
-  onConfirm,
-  onCancel,
-}: ConfirmDialogProps) {
-  return (
-    <Dialog open={open} onClose={onCancel}>
-      <DialogTitle>확인</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{message}</DialogContentText>
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onCancel} color="inherit">
-          취소
-        </Button>
-        <Button onClick={onConfirm} color="error" variant="contained" autoFocus>
-          삭제
-        </Button>
-      </DialogActions>
-    </Dialog>
-  );
 }
 
 function ReadingDatesEditor({
@@ -431,23 +396,8 @@ function NotesPanel({
     onNotesChanged();
   };
 
-  const {
-    isFormOpen,
-    openForm,
-    editingNote,
-    formData,
-    setFormData,
-    deleteConfirmId,
-    isSaving,
-    isDeleting,
-    error,
-    handleSubmit,
-    handleEdit,
-    handleCancel,
-    handleDeleteClick,
-    handleDeleteConfirm,
-    handleDeleteCancel,
-  } = useNoteEditor({ bookId, onInvalidate: invalidateQueries });
+  const editor = useNoteEditor({ bookId, onInvalidate: invalidateQueries });
+  const { error } = editor;
 
   const handleExportMarkdown = () => {
     downloadMarkdown(
@@ -491,123 +441,8 @@ function NotesPanel({
           </Alert>
         )}
 
-        {/* Add Note Form */}
-        {isFormOpen ? (
-          <Paper variant="outlined" sx={{ p: 2 }}>
-            <form onSubmit={handleSubmit}>
-              <Stack spacing={2}>
-                <TextField
-                  fullWidth
-                  label="페이지 (선택)"
-                  type="number"
-                  value={formData.pageNumber}
-                  onChange={(e) =>
-                    setFormData({ ...formData, pageNumber: e.target.value })
-                  }
-                  size="small"
-                  slotProps={{ htmlInput: { min: 1 } }}
-                />
-                <TextField
-                  fullWidth
-                  label="내용"
-                  multiline
-                  rows={4}
-                  value={formData.content}
-                  onChange={(e) =>
-                    setFormData({ ...formData, content: e.target.value })
-                  }
-                  required
-                />
-                <Box
-                  sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1 }}
-                >
-                  <Button onClick={handleCancel} color="inherit">
-                    취소
-                  </Button>
-                  <Button type="submit" variant="contained" disabled={isSaving}>
-                    {isSaving ? '저장 중…' : editingNote ? '수정' : '추가'}
-                  </Button>
-                </Box>
-              </Stack>
-            </form>
-          </Paper>
-        ) : (
-          <Button
-            fullWidth
-            variant="outlined"
-            onClick={openForm}
-            sx={{ borderStyle: 'dashed', py: 2 }}
-          >
-            + 노트 추가
-          </Button>
-        )}
-
-        {/* Notes List */}
-        {notes.length === 0 ? (
-          <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-            <Typography>아직 작성된 노트가 없습니다.</Typography>
-          </Box>
-        ) : (
-          <Stack spacing={2} sx={NOTES_LIST_SX}>
-            {notes.map((note) => (
-              <Paper key={note.id} variant="outlined" sx={{ p: 2 }}>
-                <Box
-                  sx={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    mb: 1,
-                  }}
-                >
-                  {note.pageNumber != null && (
-                    <Chip
-                      label={`p. ${note.pageNumber}`}
-                      size="small"
-                      color="primary"
-                    />
-                  )}
-                  <Box sx={{ ml: 'auto' }}>
-                    <IconButton
-                      size="small"
-                      onClick={() => handleEdit(note)}
-                      aria-label="노트 수정"
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={() => handleDeleteClick(note.id)}
-                      color="error"
-                      disabled={isDeleting}
-                      aria-label="노트 삭제"
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Box>
-                </Box>
-                <Typography
-                  variant="body2"
-                  sx={{
-                    whiteSpace: 'pre-wrap',
-                    pl: 1,
-                    borderLeft: 3,
-                    borderColor: 'primary.main',
-                  }}
-                >
-                  {note.content}
-                </Typography>
-              </Paper>
-            ))}
-          </Stack>
-        )}
+        <NoteEditor editor={editor} notes={notes} />
       </Stack>
-
-      <ConfirmDialog
-        open={deleteConfirmId !== null}
-        message="이 노트를 삭제하시겠습니까?"
-        onConfirm={handleDeleteConfirm}
-        onCancel={handleDeleteCancel}
-      />
     </Paper>
   );
 }
