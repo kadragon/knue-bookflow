@@ -82,7 +82,7 @@ function ReadingDatesEditor({
       queryClient.setQueryData<BookDetailResponse>(queryKey, (detail) =>
         detail ? { ...detail, book: { ...detail.book, ...dates } } : detail,
       );
-      void queryClient.invalidateQueries({ queryKey });
+      refreshQuery(queryClient, queryKey);
       setDraft(null);
     },
   });

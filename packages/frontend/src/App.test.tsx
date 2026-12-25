@@ -258,6 +258,46 @@ describe('App Component', () => {
     expect(screen.getByText('new note')).toBeDefined();
   });
 
+  it('shows a book registered while the first shelf load is running', async () => {
+    const books = [createBook()];
+    let answerFirstLoad: () => void = () => {};
+    let listGets = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/me') return Response.json({ isAdmin: false });
+      if (url.startsWith('/api/external-search')) {
+        return Response.json({
+          items: [{ isbn13: '9780000000002', title: '검색 결과', author: '' }],
+          meta: { totalResults: 1 },
+        });
+      }
+      if (init?.method === 'POST') {
+        const item = createBook({ id: 'manual-2', dbId: 2, title: '등록한책' });
+        books.push(item);
+        return Response.json({ item }, { status: 201 });
+      }
+      const answer = Response.json({ items: books });
+      listGets += 1;
+      if (listGets > 1) return answer;
+      return new Promise<Response>((resolve) => {
+        answerFirstLoad = () => resolve(answer);
+      });
+    });
+    renderApp();
+    fireEvent.click(screen.getAllByRole('button', { name: '직접 등록' })[0]);
+    fireEvent.change(screen.getByLabelText('도서 검색'), {
+      target: { value: '책' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    fireEvent.click(await screen.findByRole('button', { name: '등록' }));
+    await screen.findByText(/책장에 등록했습니다/);
+
+    answerFirstLoad();
+    expect(await screen.findByText('등록한책')).toBeDefined();
+    // The late answer must not replace the list either.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('등록한책')).toBeDefined();
+  });
+
   describe.each([
     { surface: 'shelf', path: '/' },
     { surface: 'detail', path: '/books/1' },
