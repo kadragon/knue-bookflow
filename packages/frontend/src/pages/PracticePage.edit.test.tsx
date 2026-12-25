@@ -2,6 +2,7 @@ import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { refreshQuery } from '../refreshQuery';
 import theme from '../theme';
 import PracticePage from './PracticePage';
 
@@ -29,18 +30,18 @@ function urlOf(input: RequestInfo | URL): string {
       : input.url;
 }
 
-function renderPractice(): { queryClient: QueryClient } {
+function renderPractice() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
         <PracticePage />
       </ThemeProvider>
     </QueryClientProvider>,
   );
-  return { queryClient };
+  return { queryClient, unmount };
 }
 
 describe('PracticePage note editing', () => {
@@ -239,5 +240,59 @@ describe('PracticePage note editing', () => {
     await load;
 
     expect(queryClient.getQueryData(['notes', 1])).toBeUndefined();
+  });
+
+  describe('redraw', () => {
+    const redrawn = { ...note, id: 6, content: '다시 뽑은 문장이다.' };
+    const redrawButton = () =>
+      screen.getByRole('button', { name: /다시 뽑기/ });
+    // Each practice load waits until the test answers it, by its URL.
+    let answers: Record<string, (content: typeof note) => void>;
+
+    beforeEach(() => {
+      answers = {};
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (input: RequestInfo | URL) =>
+            new Promise<Response>((resolve) => {
+              answers[urlOf(input)] = (answered) =>
+                resolve(Response.json({ note: answered, book }));
+            }),
+        ),
+      );
+    });
+
+    it('keeps the redrawn note when the first load answers late', async () => {
+      renderPractice();
+      fireEvent.click(redrawButton());
+      answers['/api/practice/today?force=1'](redrawn);
+      await screen.findByText(/다시 뽑은 문장이다/);
+
+      answers['/api/practice/today'](note);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(/오탈자가 있는/)).toBeNull();
+      expect(screen.getByText(/다시 뽑은 문장이다/)).toBeTruthy();
+    });
+
+    it('loads again when a note was written before the redraw answered', async () => {
+      const { queryClient, unmount } = renderPractice();
+      answers['/api/practice/today'](note);
+      await screen.findByText(/오탈자가 있는/);
+      fireEvent.click(redrawButton());
+      unmount();
+      refreshQuery(queryClient, ['practice']);
+
+      answers['/api/practice/today?force=1'](redrawn);
+      await waitFor(() =>
+        expect(
+          queryClient.getQueriesData<{ note: typeof note }>({
+            queryKey: ['practice'],
+          })[0][1]?.note.id,
+        ).toBe(6),
+      );
+      const [query] = queryClient.getQueryCache().findAll();
+      expect(query.state.isInvalidated).toBe(true);
+    });
   });
 });

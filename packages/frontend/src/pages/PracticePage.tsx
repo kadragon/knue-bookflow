@@ -3,6 +3,7 @@
  * A4 landscape — traced handwriting with adjustable guide lines and opacity
  */
 
+import type { PracticeSheetResponse } from '@knue-bookflow/shared';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CreateIcon from '@mui/icons-material/Create';
 import EditIcon from '@mui/icons-material/Edit';
@@ -159,12 +160,23 @@ export default function PracticePage() {
   });
   const queryClient = useQueryClient();
 
+  const queryKey = ['practice', 'today', kstToday];
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['practice', 'today', kstToday],
+    queryKey,
     queryFn: () => getPracticeNote(false),
     staleTime: Infinity,
     retry: false,
   });
+
+  // A load that began earlier must not replace the sheet. If a note was written
+  // on another page since the last load, the sheet may be out of date as well.
+  const showSheet = (sheet: PracticeSheetResponse) => {
+    void queryClient.cancelQueries({ queryKey });
+    const isOutdated = queryClient.getQueryState(queryKey)?.isInvalidated;
+    queryClient.setQueryData(queryKey, sheet);
+    if (isOutdated) refreshQuery(queryClient, queryKey);
+  };
 
   const handleRedraw = async () => {
     setRedrawError(null);
@@ -175,7 +187,7 @@ export default function PracticePage() {
         setRedrawError('다시 뽑기할 노트가 없습니다.');
         return;
       }
-      queryClient.setQueryData(['practice', 'today', kstToday], newData);
+      showSheet(newData);
       setEditing(false);
     } catch (err) {
       setRedrawError(
@@ -207,10 +219,7 @@ export default function PracticePage() {
       setSaving(false);
     }
     if (result) {
-      queryClient.setQueryData(['practice', 'today', kstToday], {
-        ...data,
-        note: result.note,
-      });
+      showSheet({ ...data, note: result.note });
       refreshQuery(queryClient, ['notes', data.note.bookId]);
       refreshQuery(queryClient, ['book', data.note.bookId]);
       refreshQuery(queryClient, ['books']);
