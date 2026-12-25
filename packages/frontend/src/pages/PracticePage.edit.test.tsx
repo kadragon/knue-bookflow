@@ -322,6 +322,46 @@ describe('PracticePage note editing', () => {
     expect(await screen.findByText(/오탈자가 없는 문장이다/)).toBeTruthy();
   });
 
+  it.each([
+    { today: 'another note', id: 8 },
+    { today: 'the same note', id: note.id },
+  ])(
+    'keeps the sheet of the new day after midnight ($today)',
+    async ({ id }) => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-06-01T23:59+09:00'),
+      });
+      try {
+        renderPractice();
+        await openEditor();
+        const savedFetch = fetch;
+        const todayLoads = vi.fn(() =>
+          Response.json({
+            note: { ...note, id, content: '새 날의 노트' },
+            book,
+          }),
+        );
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+          url === '/api/practice/today' ? todayLoads() : savedFetch(url, init),
+        );
+        vi.setSystemTime(new Date('2026-06-02T00:01+09:00'));
+        fireEvent.change(screen.getByRole('textbox'), {
+          target: { value: '고친 문장' },
+        });
+        await screen.findByText(/새 날의 노트/);
+
+        fireEvent.click(screen.getByRole('button', { name: '저장' }));
+        await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+        expect(screen.getByText(/새 날의 노트/)).toBeTruthy();
+        // The new day may show the saved note too, so it loads once more.
+        await waitFor(() => expect(todayLoads).toHaveBeenCalledTimes(2));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('allows no edit of the earlier text while the note loads again', async () => {
     const { queryClient } = renderPractice();
     const editButton = screen.getByRole('button', { name: '수정' });

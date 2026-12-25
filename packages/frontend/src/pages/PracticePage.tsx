@@ -145,11 +145,13 @@ export default function PracticePage() {
   const [opacity, setOpacity] = useState(0.35);
   const [fontSize, setFontSize] = useState(24);
   const [guide, setGuide] = useState<GuideMode>('lines');
-  // The sheet the draft belongs to. The one on screen may load again meanwhile.
-  const [editedSheet, setEditedSheet] = useState<PracticeSheetResponse | null>(
-    null,
-  );
-  const editing = editedSheet !== null;
+  // The sheet the draft belongs to and its day. The one on screen may load again
+  // meanwhile, and it changes at midnight.
+  const [edited, setEdited] = useState<{
+    sheet: PracticeSheetResponse;
+    day: string;
+  } | null>(null);
+  const editing = edited !== null;
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -164,10 +166,8 @@ export default function PracticePage() {
   });
   const queryClient = useQueryClient();
 
-  const queryKey = ['practice', 'today', kstToday];
-
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey,
+    queryKey: ['practice', 'today', kstToday],
     queryFn: () => getPracticeNote(false),
     staleTime: Infinity,
     retry: false,
@@ -175,7 +175,8 @@ export default function PracticePage() {
 
   // A load that began earlier must not replace the sheet. If a note was written
   // on another page since the last load, the sheet may be out of date as well.
-  const showSheet = (sheet: PracticeSheetResponse) => {
+  const showSheet = (sheet: PracticeSheetResponse, day: string) => {
+    const queryKey = ['practice', 'today', day];
     void queryClient.cancelQueries({ queryKey });
     const isOutdated = queryClient.getQueryState(queryKey)?.isInvalidated;
     queryClient.setQueryData(queryKey, sheet);
@@ -191,7 +192,7 @@ export default function PracticePage() {
         setRedrawError('다시 뽑기할 노트가 없습니다.');
         return;
       }
-      showSheet(newData);
+      showSheet(newData, kstToday);
     } catch (err) {
       setRedrawError(
         err instanceof Error ? err.message : '다시 뽑기에 실패했습니다.',
@@ -206,28 +207,31 @@ export default function PracticePage() {
     setDraft(data.note.content);
     setSaveError(null);
     setRedrawError(null);
-    setEditedSheet(data);
+    setEdited({ sheet: data, day: kstToday });
   };
 
   const handleEditSave = async () => {
-    if (!editedSheet) return;
+    if (!edited) return;
+    const { sheet, day } = edited;
     setSaving(true);
     setSaveError(null);
     let result: Awaited<ReturnType<typeof updateNote>> | undefined;
     try {
-      result = await updateNote(editedSheet.note.id, { content: draft });
+      result = await updateNote(sheet.note.id, { content: draft });
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '저장에 실패했습니다.');
     } finally {
       setSaving(false);
     }
     if (result) {
-      const { bookId } = editedSheet.note;
-      showSheet({ ...editedSheet, note: result.note });
+      const { bookId } = sheet.note;
+      showSheet({ ...sheet, note: result.note }, day);
+      // The sheet of the new day may show the same note.
+      if (day !== kstToday) refreshQuery(queryClient, ['practice']);
       refreshQuery(queryClient, ['notes', bookId]);
       refreshQuery(queryClient, ['book', bookId]);
       refreshQuery(queryClient, ['books']);
-      setEditedSheet(null);
+      setEdited(null);
     }
   };
 
@@ -417,7 +421,7 @@ export default function PracticePage() {
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
             <Button
               size="small"
-              onClick={() => setEditedSheet(null)}
+              onClick={() => setEdited(null)}
               disabled={saving}
               sx={{ color: 'text.secondary' }}
             >
