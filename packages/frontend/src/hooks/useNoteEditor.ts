@@ -2,15 +2,10 @@ import type {
   CreateNoteRequest,
   UpdateNoteRequest,
 } from '@knue-bookflow/shared';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { createNote, deleteNote, type NoteItem, updateNote } from '../api';
-
-interface UseNoteEditorOptions {
-  bookId: number;
-  // Surface-specific cache invalidation, run after every successful mutation.
-  onInvalidate: () => void;
-}
+import { refreshQuery } from '../refreshQuery';
 
 interface NoteFormData {
   pageNumber: string;
@@ -52,11 +47,21 @@ const hasUnsavedText = ({ data, initialData }: NoteForm) =>
 // Once the text is saved or its note deleted, a note waiting for an answer opens.
 const closeForm = ({ nextNote }: NoteForm) => nextNote && createForm(nextNote);
 
-export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
+export function useNoteEditor(bookId: number) {
+  const queryClient = useQueryClient();
   const [form, setForm] = useState<NoteForm | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<number | null>(null);
   // The most recent failure; starting another note action clears it.
   const [error, setError] = useState<Error | null>(null);
+
+  // Every query that shows notes, whichever page the note is changed on.
+  const refreshNotes = () => {
+    refreshQuery(queryClient, ['notes', bookId]);
+    refreshQuery(queryClient, ['book', bookId]);
+    refreshQuery(queryClient, ['books']);
+    refreshQuery(queryClient, ['practice']);
+  };
+
   const reportError = {
     onMutate: () => setError(null),
     onError: (failure: Error) => setError(failure),
@@ -80,7 +85,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     mutationFn: ({ data }: { session: symbol; data: CreateNoteRequest }) =>
       createNote(bookId, data),
     onSuccess: (_result, { session }) => {
-      onInvalidate();
+      refreshNotes();
       closeSession(session);
     },
   });
@@ -96,7 +101,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
       data: UpdateNoteRequest;
     }) => updateNote(noteId, data),
     onSuccess: (_result, { session }) => {
-      onInvalidate();
+      refreshNotes();
       closeSession(session);
     },
   });
@@ -105,7 +110,7 @@ export function useNoteEditor({ bookId, onInvalidate }: UseNoteEditorOptions) {
     ...reportError,
     mutationFn: (noteId: number) => deleteNote(noteId),
     onSuccess: (_result, noteId) => {
-      onInvalidate();
+      refreshNotes();
       setForm((current) =>
         current?.note?.id === noteId ? closeForm(current) : current,
       );

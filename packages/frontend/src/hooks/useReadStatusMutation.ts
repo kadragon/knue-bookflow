@@ -13,6 +13,7 @@ import {
   patchBookDetailReadStatus,
   patchBooksReadStatus,
 } from '../optimisticReadStatus';
+import { refreshQuery } from '../refreshQuery';
 
 interface UseReadStatusMutationOptions {
   onError: () => void;
@@ -174,12 +175,9 @@ export function useReadStatusMutation({
       }));
       if (error) rollBack(bookId, context);
       for (const { queryKey, refetch } of settled) {
-        // A page left meanwhile may still be fetching the earlier status.
-        if (refetch) void queryClient.cancelQueries({ queryKey });
-        queryClient.invalidateQueries({
-          queryKey,
-          refetchType: refetch ? 'active' : 'none',
-        });
+        if (refetch) refreshQuery(queryClient, queryKey);
+        else
+          void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
       }
     },
   });

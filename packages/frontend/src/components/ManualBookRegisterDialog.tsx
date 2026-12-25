@@ -27,6 +27,7 @@ import {
   searchExternalBooks,
 } from '../api';
 import { buildManualBookFromExternalItem } from '../bookRequestPayload';
+import { refreshQuery } from '../refreshQuery';
 import { ExternalBookCard } from './ExternalBookCard';
 
 interface ManualBookRegisterDialogProps {
@@ -75,7 +76,7 @@ export function ManualBookRegisterDialog({
   const registerMutation = useMutation({
     mutationFn: createManualBook,
     onSuccess: ({ item }) => {
-      queryClient.invalidateQueries({ queryKey: ['books'] });
+      refreshQuery(queryClient, ['books']);
       onRegistered(item);
     },
     onError: (error) => setRegisterError(registerErrorMessage(error)),

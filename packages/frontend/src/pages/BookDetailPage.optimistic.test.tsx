@@ -36,7 +36,7 @@ function renderDetail() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
         <MemoryRouter initialEntries={['/books/1']}>
@@ -47,6 +47,7 @@ function renderDetail() {
       </ThemeProvider>
     </QueryClientProvider>,
   );
+  return { queryClient, unmount };
 }
 
 function urlOf(input: RequestInfo | URL): string {
@@ -146,6 +147,41 @@ describe('BookDetailPage optimistic read-status', () => {
     expect(screen.queryByText('대출일')).toBeNull();
     expect(screen.queryByText('반납 예정일')).toBeNull();
     expect(screen.queryByText('D-0')).toBeNull();
+  });
+
+  it('drops a detail load that began before the reading dates were saved', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      Response.json(
+        init?.method === 'PUT'
+          ? { readingStartedOn: '2026-12-01', readingEndedOn: null }
+          : { book: makeBook({ source: 'manual' }), notes: [] },
+      ),
+    );
+    const { queryClient, unmount } = renderDetail();
+    fireEvent.click(
+      await screen.findByRole('button', { name: '독서 날짜 수정' }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '저장' }));
+    // The page closes before the save answers, with a load still running.
+    unmount();
+    let answerLoad: (data: unknown) => void = () => {};
+    const load = queryClient
+      .fetchQuery({
+        queryKey: ['book', 1],
+        queryFn: () =>
+          new Promise((resolve) => {
+            answerLoad = resolve;
+          }),
+      })
+      .catch(() => undefined);
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    answerLoad({ book: makeBook({ source: 'manual' }), notes: [] });
+    await load;
+
+    expect(queryClient.getQueryData(['book', 1])).toMatchObject({
+      book: { readingStartedOn: '2026-12-01' },
+    });
+    expect(queryClient.getQueryState(['book', 1])?.isInvalidated).toBe(true);
   });
 
   it('flips optimistically and keeps the value on success', async () => {

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { FeedbackState } from '../components/FeedbackSnackbar';
+import { refreshQuery } from '../refreshQuery';
 
 interface ListItem {
   id: number;
@@ -89,7 +90,7 @@ export function useListRemoval({
       // The server still lists an item whose removal is pending, so only the
       // last removal refetches.
       if (queryClient.isMutating({ mutationKey }) === 1) {
-        queryClient.invalidateQueries({ queryKey });
+        refreshQuery(queryClient, queryKey);
       }
     },
   });

@@ -24,7 +24,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
 import {
@@ -62,7 +62,6 @@ import NewBooksPage from './pages/NewBooksPage';
 import PlannedLoansPage from './pages/PlannedLoansPage';
 import PracticePage from './pages/PracticePage';
 import SearchBooksPage from './pages/SearchBooksPage';
-import { refreshQuery } from './refreshQuery';
 
 // Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-scheduler-001, task_id: TASK-019, TASK-023, TASK-029, TASK-070
 
@@ -352,11 +351,9 @@ function EmptyState() {
 interface NoteModalProps {
   book: BookItem;
   onClose: () => void;
-  onNotesChanged: () => void;
 }
 
-function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
-  const queryClient = useQueryClient();
+function NoteModal({ book, onClose }: NoteModalProps) {
   const dialogContentRef = useRef<HTMLDivElement>(null);
 
   // Fetch notes using react-query
@@ -373,17 +370,7 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
 
   const notes = notesData?.notes || [];
 
-  const invalidateQueries = () => {
-    refreshQuery(queryClient, ['notes', book.dbId]);
-    refreshQuery(queryClient, ['book', book.dbId]);
-    refreshQuery(queryClient, ['books']);
-    onNotesChanged();
-  };
-
-  const editor = useNoteEditor({
-    bookId: book.dbId,
-    onInvalidate: invalidateQueries,
-  });
+  const editor = useNoteEditor(book.dbId);
   const { editingNote } = editor;
 
   const error = fetchError || editor.error;
@@ -543,7 +530,6 @@ function ShelfStats({
 
 function BookshelfPage() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { data, isLoading, isError } = useBooks();
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
   const canTriggerRenewal =
@@ -562,10 +548,6 @@ function BookshelfPage() {
 
   const handleCloseModal = () => {
     setSelectedBook(null);
-  };
-
-  const handleNotesChanged = () => {
-    queryClient.invalidateQueries({ queryKey: ['books'] });
   };
 
   const handleBookClick = (book: BookItem) => {
@@ -730,11 +712,7 @@ function BookshelfPage() {
       </Snackbar>
 
       {selectedBook && (
-        <NoteModal
-          book={selectedBook}
-          onClose={handleCloseModal}
-          onNotesChanged={handleNotesChanged}
-        />
+        <NoteModal book={selectedBook} onClose={handleCloseModal} />
       )}
 
       <ManualBookRegisterDialog

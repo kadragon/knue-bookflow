@@ -1,7 +1,14 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { refreshQuery } from '../refreshQuery';
 import theme from '../theme';
 import PracticePage from './PracticePage';
 
@@ -29,18 +36,18 @@ function urlOf(input: RequestInfo | URL): string {
       : input.url;
 }
 
-function renderPractice(): { queryClient: QueryClient } {
+function renderPractice() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
         <PracticePage />
       </ThemeProvider>
     </QueryClientProvider>,
   );
-  return { queryClient };
+  return { queryClient, unmount };
 }
 
 describe('PracticePage note editing', () => {
@@ -239,5 +246,132 @@ describe('PracticePage note editing', () => {
     await load;
 
     expect(queryClient.getQueryData(['notes', 1])).toBeUndefined();
+  });
+
+  describe('redraw', () => {
+    const redrawn = { ...note, id: 6, content: '다시 뽑은 문장이다.' };
+    const redrawButton = () =>
+      screen.getByRole('button', { name: /다시 뽑기/ });
+    // Each practice load waits until the test answers it, by its URL.
+    let answers: Record<string, (content: typeof note) => void>;
+
+    beforeEach(() => {
+      answers = {};
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          (input: RequestInfo | URL) =>
+            new Promise<Response>((resolve) => {
+              answers[urlOf(input)] = (answered) =>
+                resolve(Response.json({ note: answered, book }));
+            }),
+        ),
+      );
+    });
+
+    it('keeps the redrawn note when the first load answers late', async () => {
+      renderPractice();
+      fireEvent.click(redrawButton());
+      answers['/api/practice/today?force=1'](redrawn);
+      await screen.findByText(/다시 뽑은 문장이다/);
+
+      answers['/api/practice/today'](note);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByText(/오탈자가 있는/)).toBeNull();
+      expect(screen.getByText(/다시 뽑은 문장이다/)).toBeTruthy();
+    });
+
+    it('loads again when a note was written before the redraw answered', async () => {
+      const { queryClient, unmount } = renderPractice();
+      answers['/api/practice/today'](note);
+      await screen.findByText(/오탈자가 있는/);
+      fireEvent.click(redrawButton());
+      unmount();
+      refreshQuery(queryClient, ['practice']);
+
+      answers['/api/practice/today?force=1'](redrawn);
+      await waitFor(() =>
+        expect(
+          queryClient.getQueriesData<{ note: typeof note }>({
+            queryKey: ['practice'],
+          })[0][1]?.note.id,
+        ).toBe(6),
+      );
+      const [query] = queryClient.getQueryCache().findAll();
+      expect(query.state.isInvalidated).toBe(true);
+    });
+  });
+
+  it('saves the draft to its own note when another one loads meanwhile', async () => {
+    const { queryClient } = renderPractice();
+    await openEditor();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: '고친 문장' },
+    });
+    act(() => {
+      queryClient.setQueriesData(
+        { queryKey: ['practice'] },
+        { note: { ...note, id: 8, content: '다른 노트' }, book },
+      );
+    });
+    await screen.findByText(/다른 노트/);
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(putBody).toEqual({ content: '고친 문장' }));
+    // The sheet shows the note that was saved.
+    expect(await screen.findByText(/오탈자가 없는 문장이다/)).toBeTruthy();
+  });
+
+  it.each([
+    { today: 'another note', id: 8 },
+    { today: 'the same note', id: note.id },
+  ])(
+    'keeps the sheet of the new day after midnight ($today)',
+    async ({ id }) => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-06-01T23:59+09:00'),
+      });
+      try {
+        renderPractice();
+        await openEditor();
+        const savedFetch = fetch;
+        const todayLoads = vi.fn(() =>
+          Response.json({
+            note: { ...note, id, content: '새 날의 노트' },
+            book,
+          }),
+        );
+        vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+          url === '/api/practice/today' ? todayLoads() : savedFetch(url, init),
+        );
+        vi.setSystemTime(new Date('2026-06-02T00:01+09:00'));
+        fireEvent.change(screen.getByRole('textbox'), {
+          target: { value: '고친 문장' },
+        });
+        await screen.findByText(/새 날의 노트/);
+
+        fireEvent.click(screen.getByRole('button', { name: '저장' }));
+        await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+        expect(screen.getByText(/새 날의 노트/)).toBeTruthy();
+        // The new day may show the saved note too, so it loads once more.
+        await waitFor(() => expect(todayLoads).toHaveBeenCalledTimes(2));
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('allows no edit of the earlier text while the note loads again', async () => {
+    const { queryClient } = renderPractice();
+    const editButton = screen.getByRole('button', { name: '수정' });
+    await waitFor(() => expect(editButton).toHaveProperty('disabled', false));
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    act(() => refreshQuery(queryClient, ['practice']));
+    await waitFor(() => expect(editButton).toHaveProperty('disabled', true));
   });
 });

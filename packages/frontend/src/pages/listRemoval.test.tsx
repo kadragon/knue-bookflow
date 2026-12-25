@@ -100,12 +100,11 @@ describe.each(pages)(
     });
 
     async function removeFirstBook() {
-      render(
-        <QueryClientProvider
-          client={
-            new QueryClient({ defaultOptions: { queries: { retry: false } } })
-          }
-        >
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const { unmount } = render(
+        <QueryClientProvider client={client}>
           <ThemeProvider theme={theme}>
             <MemoryRouter>
               <Page />
@@ -123,7 +122,34 @@ describe.each(pages)(
         expect.objectContaining({ method: 'DELETE' }),
       );
       expect(listRequests()).toHaveLength(1);
+      return { client, unmount };
     }
+
+    it('drops a list load that began before the removal finished', async () => {
+      const { client, unmount } = await removeFirstBook();
+      unmount();
+      const queryKey = [endpoint.replace('/api/', '')];
+      let answerLoad: (data: unknown) => void = () => {};
+      const load = client
+        .fetchQuery({
+          queryKey,
+          queryFn: () =>
+            new Promise((resolve) => {
+              answerLoad = resolve;
+            }),
+        })
+        .catch(() => undefined);
+
+      respondToDelete(json({ success: true }));
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      answerLoad({ items: listed });
+      await load;
+
+      expect(client.getQueryData(queryKey)).toMatchObject({
+        items: [{ id: 2 }],
+      });
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    });
 
     it('drops the item at once, then confirms and refetches', async () => {
       await removeFirstBook();

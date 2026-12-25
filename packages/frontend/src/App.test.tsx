@@ -111,97 +111,105 @@ describe('App Component', () => {
     {
       surface: 'shelf',
       path: '/',
-      keys: [['notes', 1], ['book', 1], ['books'], ['books']],
+      listLoads: 2,
     },
     {
       surface: 'detail',
       path: '/books/1',
-      keys: [['book', 1], ['notes', 1], ['books']],
+      listLoads: 0,
     },
-  ])('preserves the $surface note editor workflow', async ({ path, keys }) => {
-    const book = createBook();
-    const note = {
-      id: 7,
-      pageNumber: null,
-      content: 'draft',
-      createdAt: '2025-01-01',
-    };
-    const writes: unknown[] = [];
-    let rejectSave = true;
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method && init.method !== 'GET') {
-        writes.push([
-          init.method,
-          url,
-          init.body && JSON.parse(String(init.body)),
-        ]);
-        if (rejectSave)
-          return Response.json({ error: 'Save failed' }, { status: 500 });
-        return Response.json({ note, success: true });
-      }
-      if (url === '/api/me') return Response.json({ isAdmin: false });
-      if (url === '/api/books/1/notes' || url === '/api/books/1') {
-        return Response.json({ book, notes: [note] });
-      }
-      return Response.json({ items: [book] });
-    });
+  ])(
+    'preserves the $surface note editor workflow',
+    async ({ path, listLoads }) => {
+      const keys = [['notes', 1], ['book', 1], ['books'], ['practice']];
+      const book = createBook();
+      const note = {
+        id: 7,
+        pageNumber: null,
+        content: 'draft',
+        createdAt: '2025-01-01',
+      };
+      const writes: unknown[] = [];
+      let rejectSave = true;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method && init.method !== 'GET') {
+          writes.push([
+            init.method,
+            url,
+            init.body && JSON.parse(String(init.body)),
+          ]);
+          if (rejectSave)
+            return Response.json({ error: 'Save failed' }, { status: 500 });
+          return Response.json({ note, success: true });
+        }
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (url === '/api/books/1/notes' || url === '/api/books/1') {
+          return Response.json({ book, notes: [note] });
+        }
+        return Response.json({ items: [book] });
+      });
 
-    window.history.replaceState(null, '', path);
-    const client = renderApp();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
-    if (path === '/') fireEvent.click(await screen.findByText('작성'));
-    const draft = await screen.findByText('draft');
-    // jsdom does not implement the modal's scrollTo.
-    const dialog = draft.closest('.MuiDialogContent-root');
-    if (dialog) dialog.scrollTo = vi.fn();
-    fireEvent.click(screen.getByText('+ 노트 추가'));
-    fireEvent.change(screen.getByLabelText(/내용/), {
-      target: { value: '  new note  ' },
-    });
-    fireEvent.click(screen.getByText('추가'));
-    await screen.findByText('Save failed');
-    expect(screen.getByLabelText(/내용/)).toHaveProperty(
-      'value',
-      '  new note  ',
-    );
-    expect(invalidate).not.toHaveBeenCalled();
+      window.history.replaceState(null, '', path);
+      const client = renderApp();
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      const draft = await screen.findByText('draft');
+      // jsdom does not implement the modal's scrollTo.
+      const dialog = draft.closest('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: '  new note  ' },
+      });
+      fireEvent.click(screen.getByText('추가'));
+      await screen.findByText('Save failed');
+      expect(screen.getByLabelText(/내용/)).toHaveProperty(
+        'value',
+        '  new note  ',
+      );
+      expect(invalidate).not.toHaveBeenCalled();
 
-    rejectSave = false;
-    fireEvent.click(screen.getByText('추가'));
-    await screen.findByText('+ 노트 추가');
-    const created = [
-      'POST',
-      '/api/books/1/notes',
-      { page_number: null, content: 'new note' },
-    ];
-    expect(writes).toEqual([created, created]);
-    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
-      keys,
-    );
-
-    fireEvent.click(screen.getByLabelText('노트 수정'));
-    expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'draft');
-    fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
-      target: { value: '12' },
-    });
-    fireEvent.click(screen.getByText('수정'));
-    await screen.findByText('+ 노트 추가');
-    expect(writes[2]).toEqual([
-      'PUT',
-      '/api/notes/7',
-      { page_number: 12, content: 'draft' },
-    ]);
-
-    fireEvent.click(screen.getByLabelText('노트 삭제'));
-    expect(writes).toHaveLength(3);
-    fireEvent.click(screen.getByText('삭제'));
-    await waitFor(() =>
+      rejectSave = false;
+      fireEvent.click(screen.getByText('추가'));
+      await screen.findByText('+ 노트 추가');
+      const created = [
+        'POST',
+        '/api/books/1/notes',
+        { page_number: null, content: 'new note' },
+      ];
+      expect(writes).toEqual([created, created]);
       expect(
         invalidate.mock.calls.map(([filters]) => filters?.queryKey),
-      ).toEqual([...keys, ...keys, ...keys]),
-    );
-    expect(writes[3]).toEqual(['DELETE', '/api/notes/7', undefined]);
-  });
+      ).toEqual(keys);
+      // The first load and one more for the note write.
+      expect(
+        fetchMock.mock.calls.filter(([url]: unknown[]) => url === '/api/books'),
+      ).toHaveLength(listLoads);
+
+      fireEvent.click(screen.getByLabelText('노트 수정'));
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'draft');
+      fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+        target: { value: '12' },
+      });
+      fireEvent.click(screen.getByText('수정'));
+      await screen.findByText('+ 노트 추가');
+      expect(writes[2]).toEqual([
+        'PUT',
+        '/api/notes/7',
+        { page_number: 12, content: 'draft' },
+      ]);
+
+      fireEvent.click(screen.getByLabelText('노트 삭제'));
+      expect(writes).toHaveLength(3);
+      fireEvent.click(screen.getByText('삭제'));
+      await waitFor(() =>
+        expect(
+          invalidate.mock.calls.map(([filters]) => filters?.queryKey),
+        ).toEqual([...keys, ...keys, ...keys]),
+      );
+      expect(writes[3]).toEqual(['DELETE', '/api/notes/7', undefined]);
+    },
+  );
 
   function mockNotes(
     notes: { id: number; pageNumber: number | null; content: string }[],
@@ -256,6 +264,145 @@ describe('App Component', () => {
     // The late answer must not replace the list either.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('new note')).toBeDefined();
+  });
+
+  it('shows a book registered while the first shelf load is running', async () => {
+    const books = [createBook()];
+    let answerFirstLoad: () => void = () => {};
+    let listGets = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/me') return Response.json({ isAdmin: false });
+      if (url.startsWith('/api/external-search')) {
+        return Response.json({
+          items: [{ isbn13: '9780000000002', title: '검색 결과', author: '' }],
+          meta: { totalResults: 1 },
+        });
+      }
+      if (init?.method === 'POST') {
+        const item = createBook({ id: 'manual-2', dbId: 2, title: '등록한책' });
+        books.push(item);
+        return Response.json({ item }, { status: 201 });
+      }
+      const answer = Response.json({ items: books });
+      listGets += 1;
+      if (listGets > 1) return answer;
+      return new Promise<Response>((resolve) => {
+        answerFirstLoad = () => resolve(answer);
+      });
+    });
+    renderApp();
+    fireEvent.click(screen.getAllByRole('button', { name: '직접 등록' })[0]);
+    fireEvent.change(screen.getByLabelText('도서 검색'), {
+      target: { value: '책' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    fireEvent.click(await screen.findByRole('button', { name: '등록' }));
+    await screen.findByText(/책장에 등록했습니다/);
+
+    answerFirstLoad();
+    expect(await screen.findByText('등록한책')).toBeDefined();
+    // The late answer must not replace the list either.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('등록한책')).toBeDefined();
+  });
+
+  describe.each([
+    { surface: 'shelf', path: '/' },
+    { surface: 'detail', path: '/books/1' },
+  ])('practice page after a note write on the $surface', ({ path }) => {
+    // Serves the first note as the practice note, then leaves the practice page.
+    const openNotesAfterPractice = async (contents: string[]) => {
+      let notes = contents.map((content, index) => ({
+        id: index + 1,
+        bookId: 1,
+        pageNumber: null,
+        content,
+      }));
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        const { content } = JSON.parse(String(init?.body ?? '{}'));
+        if (init?.method === 'POST') {
+          notes = [{ id: 9, bookId: 1, pageNumber: null, content }];
+        }
+        if (init?.method === 'PUT') notes = [{ ...notes[0], content }];
+        if (init?.method === 'DELETE') notes = notes.slice(1);
+        if (url === '/api/practice/today') {
+          return notes.length > 0
+            ? Response.json({ note: notes[0], book: createBook() })
+            : Response.json({ error: 'No notes available' }, { status: 404 });
+        }
+        return Response.json({
+          book: createBook(),
+          notes,
+          note: notes[0],
+          items: [createBook()],
+        });
+      });
+      window.history.replaceState(null, '', '/practice');
+      const client = renderApp();
+      await waitFor(() =>
+        expect(client.isFetching({ queryKey: ['practice'] })).toBe(0),
+      );
+      const nav = within(screen.getByRole('navigation'));
+      fireEvent.click(nav.getByText('내 책장'));
+      if (path === '/') {
+        fireEvent.click(await screen.findByText('작성'));
+      } else {
+        fireEvent.click(await screen.findByText('테스트책'));
+      }
+      await screen.findByText('+ 노트 추가');
+      const dialog = document.querySelector('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+      return client;
+    };
+
+    const returnToPractice = async () => {
+      const close = screen.queryByLabelText('노트 창 닫기');
+      if (close) fireEvent.click(close);
+      // The navigation is hidden until every dialog has closed.
+      const nav = within(await screen.findByRole('navigation'));
+      fireEvent.click(nav.getByText('연습장'));
+    };
+
+    const save = async (openForm: HTMLElement, content: string) => {
+      fireEvent.click(openForm);
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: content },
+      });
+      fireEvent.submit(
+        screen.getByLabelText(/내용/).closest('form') as HTMLFormElement,
+      );
+      await screen.findByText('+ 노트 추가');
+    };
+
+    it('shows the edited text', async () => {
+      await openNotesAfterPractice(['old text']);
+      await save(await screen.findByLabelText('노트 수정'), 'new text');
+      await returnToPractice();
+
+      expect(await screen.findByText(/new text/)).toBeDefined();
+      expect(screen.queryByText(/old text/)).toBeNull();
+    });
+
+    it('draws another note once its note is deleted', async () => {
+      const client = await openNotesAfterPractice(['deleted', 'remaining']);
+      const refresh = vi.spyOn(client, 'invalidateQueries');
+      fireEvent.click((await screen.findAllByLabelText('노트 삭제'))[0]);
+      fireEvent.click(screen.getByText('삭제'));
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      await returnToPractice();
+
+      expect(await screen.findByText(/remaining/)).toBeDefined();
+      expect(screen.queryByText(/deleted/)).toBeNull();
+    });
+
+    it('shows the first note once it is written', async () => {
+      await openNotesAfterPractice([]);
+      await save(screen.getByText('+ 노트 추가'), 'first note');
+      await returnToPractice();
+
+      expect(await screen.findByText(/first note/)).toBeDefined();
+    });
   });
 
   describe.each([
@@ -976,7 +1123,7 @@ describe('App Component', () => {
     it.each([{ ok: true }, { ok: false }])(
       'shows the note count whose refetch the change canceled (saved: $ok)',
       async ({ ok }) => {
-        const { changes, listGets } = await openShelf([2, 3]);
+        const { changes, listGets } = await openShelf([2]);
         await saveNote();
         const before = listGets();
         fireEvent.click(finishButton(0));
@@ -1009,7 +1156,7 @@ describe('App Component', () => {
     );
 
     it('ignores a list GET still running when the shelf was left', async () => {
-      const { changes, releaseListGets } = await openShelf([2, 3]);
+      const { changes, releaseListGets } = await openShelf([2]);
       fireEvent.click(finishButton(0));
       await waitFor(() => expect(changes).toHaveLength(1));
       await saveNote();

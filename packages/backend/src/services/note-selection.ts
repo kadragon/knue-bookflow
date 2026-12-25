@@ -212,7 +212,7 @@ function kstDayNumber(date: Date): number {
 /**
  * Draw today's practice note for a user (idempotent per KST day).
  *
- * - If a candidate was already recorded today (KST), return it without re-recording.
+ * - If candidates were already recorded today (KST), return the last one without re-recording.
  * - Otherwise, pick via selectNoteCandidate and call incrementSendCount.
  * - force=true always re-draws and records (for the "다시 뽑기" button).
  */
@@ -234,13 +234,18 @@ export async function drawPracticeNote(
   }
 
   const todayKST = kstDayNumber(now);
-  const alreadyDrawnNoteId = candidates.reduce<number | null>((found, c) => {
-    if (found !== null) return found;
-    if (!c.lastSentAt) return null;
-    const ts = new Date(c.lastSentAt).getTime();
-    if (!Number.isFinite(ts)) return null;
-    return kstDayNumber(new Date(ts)) === todayKST ? (c.note.id ?? null) : null;
-  }, null);
+  // A redraw leaves several notes drawn today; the last one is the current one.
+  let alreadyDrawnNoteId: number | null = null;
+  let lastDrawnAt = Number.NEGATIVE_INFINITY;
+  for (const { note, lastSentAt } of candidates) {
+    if (!lastSentAt) continue;
+    const drawnAt = new Date(lastSentAt).getTime();
+    if (!Number.isFinite(drawnAt)) continue;
+    if (kstDayNumber(new Date(drawnAt)) !== todayKST) continue;
+    if (drawnAt <= lastDrawnAt) continue;
+    lastDrawnAt = drawnAt;
+    alreadyDrawnNoteId = note.id ?? null;
+  }
 
   if (!force && alreadyDrawnNoteId !== null) {
     const alreadyDrawn = candidates.find(
