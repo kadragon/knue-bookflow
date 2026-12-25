@@ -217,4 +217,27 @@ describe('PracticePage note editing', () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ['book', 1] });
     expect(spy).toHaveBeenCalledWith({ queryKey: ['books'] });
   });
+
+  it('drops a note list load that began before the save', async () => {
+    const { queryClient } = renderPractice();
+    let answerLoad: (data: unknown) => void = () => {};
+    // The page that started this load is already closed.
+    const load = queryClient
+      .fetchQuery({
+        queryKey: ['notes', 1],
+        queryFn: () =>
+          new Promise((resolve) => {
+            answerLoad = resolve;
+          }),
+      })
+      .catch(() => undefined);
+
+    await openEditor();
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    answerLoad({ notes: [note] });
+    await load;
+
+    expect(queryClient.getQueryData(['notes', 1])).toBeUndefined();
+  });
 });

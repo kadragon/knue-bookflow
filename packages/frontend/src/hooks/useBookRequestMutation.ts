@@ -6,6 +6,7 @@ import {
   createBookRequest,
 } from '../api';
 import type { FeedbackState } from '../components/FeedbackSnackbar';
+import { refreshQuery } from '../refreshQuery';
 
 interface UseBookRequestMutationOptions {
   successMessage?: string;
@@ -29,7 +30,7 @@ export function useBookRequestMutation(
     onSuccess: () => {
       // Refresh the 신청 목록 so a request added from the search page is
       // visible when the user later opens the requests page.
-      queryClient.invalidateQueries({ queryKey: ['book-requests'] });
+      refreshQuery(queryClient, ['book-requests']);
       setFeedback({ open: true, message: successMessage, severity: 'success' });
     },
     onError: (error) => {

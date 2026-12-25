@@ -218,6 +218,46 @@ describe('App Component', () => {
     return writes;
   }
 
+  it('shows a note added while the first note list load is running', async () => {
+    const notes: { id: number; pageNumber: null; content: string }[] = [];
+    let answerFirstLoad: () => void = () => {};
+    let noteGets = 0;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        const note = { id: 7, pageNumber: null, content: 'new note' };
+        notes.push(note);
+        return Promise.resolve(Response.json({ note }));
+      }
+      if (url === '/api/books/1/notes') {
+        const answer = Response.json({ notes });
+        noteGets += 1;
+        if (noteGets > 1) return Promise.resolve(answer);
+        return new Promise<Response>((resolve) => {
+          answerFirstLoad = () => resolve(answer);
+        });
+      }
+      return Promise.resolve(
+        Response.json(
+          url === '/api/me' ? { isAdmin: false } : { items: [createBook()] },
+        ),
+      );
+    });
+    renderApp();
+    fireEvent.click(await screen.findByText('작성'));
+    fireEvent.click(await screen.findByText('+ 노트 추가'));
+    fireEvent.change(screen.getByLabelText(/내용/), {
+      target: { value: 'new note' },
+    });
+    fireEvent.click(screen.getByText('추가'));
+    await screen.findByText('+ 노트 추가');
+
+    answerFirstLoad();
+    expect(await screen.findByText('new note')).toBeDefined();
+    // The late answer must not replace the list either.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText('new note')).toBeDefined();
+  });
+
   describe.each([
     { surface: 'shelf', path: '/' },
     { surface: 'detail', path: '/books/1' },
@@ -300,6 +340,37 @@ describe('App Component', () => {
         expect(screen.getByText('paged')).toBeDefined();
       }
       expect(writes).toEqual([]);
+    });
+
+    it('drops loads of closed pages that began before a note was added', async () => {
+      mockNotes([{ id: 7, pageNumber: null, content: 'saved note' }]);
+      window.history.replaceState(null, '', path);
+      const client = renderApp();
+      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      await screen.findByText('saved note');
+      // The other surface reads its notes from this query.
+      const queryKey = path === '/' ? ['book', 1] : ['notes', 1];
+      let answerLoad: (data: unknown) => void = () => {};
+      const load = client
+        .fetchQuery({
+          queryKey,
+          queryFn: () =>
+            new Promise((resolve) => {
+              answerLoad = resolve;
+            }),
+        })
+        .catch(() => undefined);
+
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: 'new note' },
+      });
+      fireEvent.click(screen.getByText('추가'));
+      await screen.findByText('+ 노트 추가');
+      answerLoad({ notes: [] });
+      await load;
+
+      expect(client.getQueryData(queryKey)).toBeUndefined();
     });
 
     // Holds every write until the test answers it.

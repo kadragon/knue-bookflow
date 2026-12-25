@@ -57,6 +57,7 @@ import {
   formatBookNotesMarkdown,
   toMarkdownFilename,
 } from '../notesMarkdown';
+import { refreshQuery } from '../refreshQuery';
 
 function formatDate(dateStr: string): string {
   return dateStr.split(' ')[0];
@@ -385,9 +386,9 @@ function NotesPanel({
 
   // Shared query invalidation logic
   const invalidateQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['book', bookId] });
-    queryClient.invalidateQueries({ queryKey: ['notes', bookId] });
-    queryClient.invalidateQueries({ queryKey: ['books'] });
+    refreshQuery(queryClient, ['book', bookId]);
+    refreshQuery(queryClient, ['notes', bookId]);
+    refreshQuery(queryClient, ['books']);
     onNotesChanged();
   };
 
