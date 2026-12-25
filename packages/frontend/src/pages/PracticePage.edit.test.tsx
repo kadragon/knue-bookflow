@@ -295,16 +295,16 @@ describe('PracticePage note editing', () => {
       );
     });
 
-    it('keeps the redrawn note when the first load answers late', async () => {
+    it('waits for the first draw to finish before recording a redraw', async () => {
       renderPractice();
       fireEvent.click(redrawButton());
-      answers['/api/practice/today?force=1'](redrawn);
-      await screen.findByText(/다시 뽑은 문장이다/);
-
+      const redraw = '/api/practice/today?force=1';
+      expect(answers[redraw]).toBeUndefined();
       answers['/api/practice/today'](note);
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      await waitFor(() => expect(answers[redraw]).toBeDefined());
+      answers[redraw](redrawn);
+      await screen.findByText(/다시 뽑은 문장이다/);
       expect(screen.queryByText(/오탈자가 있는/)).toBeNull();
-      expect(screen.getByText(/다시 뽑은 문장이다/)).toBeTruthy();
     });
 
     it('loads again when a note was written before the redraw answered', async () => {

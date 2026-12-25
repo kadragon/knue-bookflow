@@ -22,10 +22,10 @@ const newDay = noteOf(6, '새 날의 문장');
 const redrawn = noteOf(7, '다시 뽑은 문장');
 
 /**
- * Each test opens the page before midnight KST and makes one action the first
- * one after it. Nothing renders the page in between.
+ * Each test opens the page before midnight KST. In rollover tests the first action
+ * after midnight happens without an intervening render.
  */
-describe('PracticePage: first action after midnight', () => {
+describe('PracticePage: daily sheet', () => {
   // Requests wait here until the test answers them, oldest first.
   let requests: {
     url: string;
@@ -87,6 +87,30 @@ describe('PracticePage: first action after midnight', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+  it('loads only the new day on focus after a failed load', async () => {
+    openPage();
+    await answer(TODAY, { error: '서버 오류' }, 500);
+    await button('다시 시도');
+    passMidnight();
+    fireEvent(window, new Event('visibilitychange'));
+    await screen.findByRole('progressbar', { hidden: true });
+    expect(sent()).toEqual([`GET ${TODAY}`]);
+
+    await answer(TODAY, sheet(newDay));
+    await waitFor(() => screen.getByText(/2026년 6월 2일/));
+    expect(sent()).toEqual([]);
+    await screen.findByText(/새 날의 문장/);
+  });
+
+  it('clears the previous sheet when a redraw finds no notes', async () => {
+    await openFirstDay();
+    fireEvent.click(await button('다시 뽑기'));
+    await answer(REDRAW, {}, 404);
+    await screen.findByText('연습할 노트가 없습니다');
+    expect(screen.queryByText(/첫날의 문장/)).toBeNull();
+    expect(await button('수정')).toHaveProperty('disabled', true);
+    expect(await button('인쇄')).toHaveProperty('disabled', true);
   });
 
   it('다시 뽑기 shows the redrawn note as the sheet of the new day', async () => {
