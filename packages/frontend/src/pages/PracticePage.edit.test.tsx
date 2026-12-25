@@ -388,6 +388,43 @@ describe('PracticePage note editing', () => {
     },
   );
 
+  it('shows the saved text when the save is the first action after midnight', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date'],
+      now: new Date('2026-06-01T23:59+09:00'),
+    });
+    try {
+      renderPractice();
+      await openEditor();
+      fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: '고친 문장' },
+      });
+
+      let stored = '새 날의 저장 전 문장';
+      let answerSave: () => void = () => {};
+      vi.stubGlobal('fetch', async (url: string) => {
+        if (url === '/api/practice/today') {
+          return Response.json({ note: { ...note, content: stored }, book });
+        }
+        await new Promise<void>((resolve) => {
+          answerSave = resolve;
+        });
+        stored = '고친 문장';
+        return Response.json({ note: { ...note, content: stored } });
+      });
+      vi.setSystemTime(new Date('2026-06-02T00:01+09:00'));
+      fireEvent.click(screen.getByRole('button', { name: '저장' }));
+      // The new day loads before the note is stored.
+      await screen.findByText(/새 날의 저장 전 문장/);
+
+      answerSave();
+      await screen.findByText(/고친 문장/, { selector: 'pre' });
+      expect(screen.queryByText(/새 날의 저장 전 문장/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('allows no edit of the earlier text while the note loads again', async () => {
     const { queryClient } = renderPractice();
     const editButton = screen.getByRole('button', { name: '수정' });

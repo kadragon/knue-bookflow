@@ -141,6 +141,15 @@ function GridSheet({
   );
 }
 
+function getKstToday(): string {
+  return new Date().toLocaleDateString('ko-KR', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'Asia/Seoul',
+  });
+}
+
 export default function PracticePage() {
   const [opacity, setOpacity] = useState(0.35);
   const [fontSize, setFontSize] = useState(24);
@@ -158,12 +167,7 @@ export default function PracticePage() {
   const [redrawError, setRedrawError] = useState<string | null>(null);
   const [redrawing, setRedrawing] = useState(false);
 
-  const kstToday = new Date().toLocaleDateString('ko-KR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    timeZone: 'Asia/Seoul',
-  });
+  const kstToday = getKstToday();
   const queryClient = useQueryClient();
 
   const { data, isLoading, isFetching, isError, refetch } = useQuery({
@@ -226,8 +230,9 @@ export default function PracticePage() {
     if (result) {
       const { bookId } = sheet.note;
       showSheet({ ...sheet, note: result.note }, day);
-      // The sheet of the new day may show the same note.
-      if (day !== kstToday) refreshQuery(queryClient, ['practice']);
+      // The sheet of the new day may show the same note. Read the day again:
+      // `kstToday` is the day of the render before the save.
+      if (day !== getKstToday()) refreshQuery(queryClient, ['practice']);
       refreshQuery(queryClient, ['notes', bookId]);
       refreshQuery(queryClient, ['book', bookId]);
       refreshQuery(queryClient, ['books']);
