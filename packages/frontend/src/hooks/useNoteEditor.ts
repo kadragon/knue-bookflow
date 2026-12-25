@@ -59,6 +59,7 @@ export function useNoteEditor(bookId: number) {
     refreshQuery(queryClient, ['notes', bookId]);
     refreshQuery(queryClient, ['book', bookId]);
     refreshQuery(queryClient, ['books']);
+    refreshQuery(queryClient, ['practice']);
   };
 
   const reportError = {

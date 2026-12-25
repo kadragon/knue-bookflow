@@ -248,6 +248,28 @@ describe('drawPracticeNote', () => {
     expect(repo.incrementSendCount).not.toHaveBeenCalled();
   });
 
+  it('returns the note drawn last today, so a redraw is kept', async () => {
+    const drawnAt = (id: number, time: string) =>
+      createCandidate({
+        note: { id },
+        sendCount: 1,
+        lastSentAt: new Date(`2026-06-09T${time}+09:00`).toISOString(),
+      });
+    const repo = makeFakeRepo([
+      drawnAt(5, '08:00:00'),
+      drawnAt(9, '10:00:00'),
+      drawnAt(3, '09:00:00'),
+    ]);
+
+    const result = await drawPracticeNote(baseEnv as never, USER_ID, {
+      repository: repo,
+      now: KST_TODAY_UTC,
+    });
+
+    expect(result?.note.id).toBe(9);
+    expect(repo.incrementSendCount).not.toHaveBeenCalled();
+  });
+
   it('force=true always draws a new note and records even when today note exists', async () => {
     const clearlyTodayKST = '2026-06-09T00:00:00+09:00';
     const alreadyDrawn = createCandidate({

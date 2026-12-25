@@ -1,6 +1,12 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshQuery } from '../refreshQuery';
 import theme from '../theme';
@@ -294,5 +300,38 @@ describe('PracticePage note editing', () => {
       const [query] = queryClient.getQueryCache().findAll();
       expect(query.state.isInvalidated).toBe(true);
     });
+  });
+
+  it('saves the draft to its own note when another one loads meanwhile', async () => {
+    const { queryClient } = renderPractice();
+    await openEditor();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: '고친 문장' },
+    });
+    act(() => {
+      queryClient.setQueriesData(
+        { queryKey: ['practice'] },
+        { note: { ...note, id: 8, content: '다른 노트' }, book },
+      );
+    });
+    await screen.findByText(/다른 노트/);
+
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(putBody).toEqual({ content: '고친 문장' }));
+    // The sheet shows the note that was saved.
+    expect(await screen.findByText(/오탈자가 없는 문장이다/)).toBeTruthy();
+  });
+
+  it('allows no edit of the earlier text while the note loads again', async () => {
+    const { queryClient } = renderPractice();
+    const editButton = screen.getByRole('button', { name: '수정' });
+    await waitFor(() => expect(editButton).toHaveProperty('disabled', false));
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    );
+    act(() => refreshQuery(queryClient, ['practice']));
+    await waitFor(() => expect(editButton).toHaveProperty('disabled', true));
   });
 });

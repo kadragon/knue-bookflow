@@ -145,7 +145,11 @@ export default function PracticePage() {
   const [opacity, setOpacity] = useState(0.35);
   const [fontSize, setFontSize] = useState(24);
   const [guide, setGuide] = useState<GuideMode>('lines');
-  const [editing, setEditing] = useState(false);
+  // The sheet the draft belongs to. The one on screen may load again meanwhile.
+  const [editedSheet, setEditedSheet] = useState<PracticeSheetResponse | null>(
+    null,
+  );
+  const editing = editedSheet !== null;
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -162,7 +166,7 @@ export default function PracticePage() {
 
   const queryKey = ['practice', 'today', kstToday];
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useQuery({
     queryKey,
     queryFn: () => getPracticeNote(false),
     staleTime: Infinity,
@@ -188,7 +192,6 @@ export default function PracticePage() {
         return;
       }
       showSheet(newData);
-      setEditing(false);
     } catch (err) {
       setRedrawError(
         err instanceof Error ? err.message : '다시 뽑기에 실패했습니다.',
@@ -203,27 +206,28 @@ export default function PracticePage() {
     setDraft(data.note.content);
     setSaveError(null);
     setRedrawError(null);
-    setEditing(true);
+    setEditedSheet(data);
   };
 
   const handleEditSave = async () => {
-    if (!data) return;
+    if (!editedSheet) return;
     setSaving(true);
     setSaveError(null);
     let result: Awaited<ReturnType<typeof updateNote>> | undefined;
     try {
-      result = await updateNote(data.note.id, { content: draft });
+      result = await updateNote(editedSheet.note.id, { content: draft });
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : '저장에 실패했습니다.');
     } finally {
       setSaving(false);
     }
     if (result) {
-      showSheet({ ...data, note: result.note });
-      refreshQuery(queryClient, ['notes', data.note.bookId]);
-      refreshQuery(queryClient, ['book', data.note.bookId]);
+      const { bookId } = editedSheet.note;
+      showSheet({ ...editedSheet, note: result.note });
+      refreshQuery(queryClient, ['notes', bookId]);
+      refreshQuery(queryClient, ['book', bookId]);
       refreshQuery(queryClient, ['books']);
-      setEditing(false);
+      setEditedSheet(null);
     }
   };
 
@@ -348,7 +352,7 @@ export default function PracticePage() {
             variant="outlined"
             size="small"
             onClick={handleEditStart}
-            disabled={!data || editing || saving || redrawing}
+            disabled={!data || isFetching || editing || saving || redrawing}
             sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
           >
             수정
@@ -381,7 +385,7 @@ export default function PracticePage() {
       </Box>
 
       {/* Note editor — hidden in print */}
-      {editing && data && (
+      {editing && (
         <Box
           sx={{
             displayPrint: 'none',
@@ -413,7 +417,7 @@ export default function PracticePage() {
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
             <Button
               size="small"
-              onClick={() => setEditing(false)}
+              onClick={() => setEditedSheet(null)}
               disabled={saving}
               sx={{ color: 'text.secondary' }}
             >

@@ -121,7 +121,7 @@ describe('App Component', () => {
   ])(
     'preserves the $surface note editor workflow',
     async ({ path, listLoads }) => {
-      const keys = [['notes', 1], ['book', 1], ['books']];
+      const keys = [['notes', 1], ['book', 1], ['books'], ['practice']];
       const book = createBook();
       const note = {
         id: 7,
@@ -304,6 +304,105 @@ describe('App Component', () => {
     // The late answer must not replace the list either.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('등록한책')).toBeDefined();
+  });
+
+  describe.each([
+    { surface: 'shelf', path: '/' },
+    { surface: 'detail', path: '/books/1' },
+  ])('practice page after a note write on the $surface', ({ path }) => {
+    // Serves the first note as the practice note, then leaves the practice page.
+    const openNotesAfterPractice = async (contents: string[]) => {
+      let notes = contents.map((content, index) => ({
+        id: index + 1,
+        bookId: 1,
+        pageNumber: null,
+        content,
+      }));
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        const { content } = JSON.parse(String(init?.body ?? '{}'));
+        if (init?.method === 'POST') {
+          notes = [{ id: 9, bookId: 1, pageNumber: null, content }];
+        }
+        if (init?.method === 'PUT') notes = [{ ...notes[0], content }];
+        if (init?.method === 'DELETE') notes = notes.slice(1);
+        if (url === '/api/practice/today') {
+          return notes.length > 0
+            ? Response.json({ note: notes[0], book: createBook() })
+            : Response.json({ error: 'No notes available' }, { status: 404 });
+        }
+        return Response.json({
+          book: createBook(),
+          notes,
+          note: notes[0],
+          items: [createBook()],
+        });
+      });
+      window.history.replaceState(null, '', '/practice');
+      const client = renderApp();
+      await waitFor(() =>
+        expect(client.isFetching({ queryKey: ['practice'] })).toBe(0),
+      );
+      const nav = within(screen.getByRole('navigation'));
+      fireEvent.click(nav.getByText('내 책장'));
+      if (path === '/') {
+        fireEvent.click(await screen.findByText('작성'));
+      } else {
+        fireEvent.click(await screen.findByText('테스트책'));
+      }
+      await screen.findByText('+ 노트 추가');
+      const dialog = document.querySelector('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+      return client;
+    };
+
+    const returnToPractice = async () => {
+      const close = screen.queryByLabelText('노트 창 닫기');
+      if (close) fireEvent.click(close);
+      // The navigation is hidden until every dialog has closed.
+      const nav = within(await screen.findByRole('navigation'));
+      fireEvent.click(nav.getByText('연습장'));
+    };
+
+    const save = async (openForm: HTMLElement, content: string) => {
+      fireEvent.click(openForm);
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: content },
+      });
+      fireEvent.submit(
+        screen.getByLabelText(/내용/).closest('form') as HTMLFormElement,
+      );
+      await screen.findByText('+ 노트 추가');
+    };
+
+    it('shows the edited text', async () => {
+      await openNotesAfterPractice(['old text']);
+      await save(await screen.findByLabelText('노트 수정'), 'new text');
+      await returnToPractice();
+
+      expect(await screen.findByText(/new text/)).toBeDefined();
+      expect(screen.queryByText(/old text/)).toBeNull();
+    });
+
+    it('draws another note once its note is deleted', async () => {
+      const client = await openNotesAfterPractice(['deleted', 'remaining']);
+      const refresh = vi.spyOn(client, 'invalidateQueries');
+      fireEvent.click((await screen.findAllByLabelText('노트 삭제'))[0]);
+      fireEvent.click(screen.getByText('삭제'));
+      await waitFor(() => expect(refresh).toHaveBeenCalled());
+      await returnToPractice();
+
+      expect(await screen.findByText(/remaining/)).toBeDefined();
+      expect(screen.queryByText(/deleted/)).toBeNull();
+    });
+
+    it('shows the first note once it is written', async () => {
+      await openNotesAfterPractice([]);
+      await save(screen.getByText('+ 노트 추가'), 'first note');
+      await returnToPractice();
+
+      expect(await screen.findByText(/first note/)).toBeDefined();
+    });
   });
 
   describe.each([
