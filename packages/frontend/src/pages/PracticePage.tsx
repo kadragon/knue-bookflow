@@ -25,6 +25,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
+import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
 
 type GuideMode = 'none' | 'lines' | 'grid';
@@ -210,9 +211,9 @@ export default function PracticePage() {
         ...data,
         note: result.note,
       });
-      queryClient.invalidateQueries({ queryKey: ['notes', data.note.bookId] });
-      queryClient.invalidateQueries({ queryKey: ['book', data.note.bookId] });
-      queryClient.invalidateQueries({ queryKey: ['books'] });
+      refreshQuery(queryClient, ['notes', data.note.bookId]);
+      refreshQuery(queryClient, ['book', data.note.bookId]);
+      refreshQuery(queryClient, ['books']);
       setEditing(false);
     }
   };

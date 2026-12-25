@@ -62,6 +62,7 @@ import NewBooksPage from './pages/NewBooksPage';
 import PlannedLoansPage from './pages/PlannedLoansPage';
 import PracticePage from './pages/PracticePage';
 import SearchBooksPage from './pages/SearchBooksPage';
+import { refreshQuery } from './refreshQuery';
 
 // Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-scheduler-001, task_id: TASK-019, TASK-023, TASK-029, TASK-070
 
@@ -373,9 +374,9 @@ function NoteModal({ book, onClose, onNotesChanged }: NoteModalProps) {
   const notes = notesData?.notes || [];
 
   const invalidateQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['notes', book.dbId] });
-    queryClient.invalidateQueries({ queryKey: ['book', book.dbId] });
-    queryClient.invalidateQueries({ queryKey: ['books'] });
+    refreshQuery(queryClient, ['notes', book.dbId]);
+    refreshQuery(queryClient, ['book', book.dbId]);
+    refreshQuery(queryClient, ['books']);
     onNotesChanged();
   };
 
