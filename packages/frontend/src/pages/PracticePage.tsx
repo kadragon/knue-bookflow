@@ -23,8 +23,8 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useReducer, useState } from 'react';
+import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Fragment, useEffect, useReducer, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
@@ -183,12 +183,21 @@ export default function PracticePage() {
     // make the server draw a second note, which may replace the redrawn one.
     enabled: !redrawing,
     staleTime: Infinity,
+    refetchOnWindowFocus: () => sheetDay === getKstToday(),
     retry: false,
   });
 
+  // Switch query keys before retrying a failed load across midnight.
+  useEffect(() => {
+    if (!isError) return;
+    return focusManager.subscribe((focused) => {
+      if (focused && sheetDay !== getKstToday()) renderCurrentDay();
+    });
+  }, [isError, sheetDay]);
+
   // A load that began earlier must not replace the sheet. If a note was written
   // on another page since the last load, the sheet may be out of date as well.
-  const showSheet = (sheet: PracticeSheetResponse, day: string) => {
+  const showSheet = (sheet: PracticeSheetResponse | null, day: string) => {
     const queryKey = ['practice', 'today', day];
     void queryClient.cancelQueries({ queryKey });
     const isOutdated = queryClient.getQueryState(queryKey)?.isInvalidated;
@@ -201,11 +210,15 @@ export default function PracticePage() {
     setRedrawError(null);
     setRedrawing(true);
     try {
-      const newData = await getPracticeNote(true);
-      if (!newData) {
-        setRedrawError('다시 뽑기할 노트가 없습니다.');
-        return;
+      // The server records a draw even if the client cancels the load.
+      const load = queryClient
+        .getQueryCache()
+        .find({ queryKey: ['practice', 'today', day] });
+      if (load?.state.fetchStatus === 'fetching') {
+        // A failed load still allows an explicit redraw.
+        await load.promise?.catch(() => undefined);
       }
+      const newData = await getPracticeNote(true);
       showSheet(newData, day);
     } catch (err) {
       setRedrawError(
