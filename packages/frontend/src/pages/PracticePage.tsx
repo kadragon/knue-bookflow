@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useState } from 'react';
+import { Fragment, useReducer, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
@@ -141,11 +141,15 @@ function GridSheet({
   );
 }
 
+/**
+ * The KST day now. An action must call this itself: the page does not render at
+ * midnight, so the day of the last render may be over.
+ */
 function getKstToday(): string {
   return new Date().toLocaleDateString('ko-KR', {
     year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
+    month: 'long',
+    day: 'numeric',
     timeZone: 'Asia/Seoul',
   });
 }
@@ -167,12 +171,17 @@ export default function PracticePage() {
   const [redrawError, setRedrawError] = useState<string | null>(null);
   const [redrawing, setRedrawing] = useState(false);
 
-  const kstToday = getKstToday();
+  // The day of the sheet on screen, not of an action: see `getKstToday`.
+  const sheetDay = getKstToday();
+  const [, renderCurrentDay] = useReducer((count: number) => count + 1, 0);
   const queryClient = useQueryClient();
 
-  const { data, isLoading, isFetching, isError, refetch } = useQuery({
-    queryKey: ['practice', 'today', kstToday],
+  const { data, isPending, isFetching, isError, refetch } = useQuery({
+    queryKey: ['practice', 'today', sheetDay],
     queryFn: () => getPracticeNote(false),
+    // The first redraw of a day also renders that day. A load beside it would
+    // make the server draw a second note, which may replace the redrawn one.
+    enabled: !redrawing,
     staleTime: Infinity,
     retry: false,
   });
@@ -188,6 +197,7 @@ export default function PracticePage() {
   };
 
   const handleRedraw = async () => {
+    const day = getKstToday();
     setRedrawError(null);
     setRedrawing(true);
     try {
@@ -196,7 +206,7 @@ export default function PracticePage() {
         setRedrawError('다시 뽑기할 노트가 없습니다.');
         return;
       }
-      showSheet(newData, kstToday);
+      showSheet(newData, day);
     } catch (err) {
       setRedrawError(
         err instanceof Error ? err.message : '다시 뽑기에 실패했습니다.',
@@ -211,7 +221,7 @@ export default function PracticePage() {
     setDraft(data.note.content);
     setSaveError(null);
     setRedrawError(null);
-    setEdited({ sheet: data, day: kstToday });
+    setEdited({ sheet: data, day: sheetDay });
   };
 
   const handleEditSave = async () => {
@@ -230,8 +240,7 @@ export default function PracticePage() {
     if (result) {
       const { bookId } = sheet.note;
       showSheet({ ...sheet, note: result.note }, day);
-      // The sheet of the new day may show the same note. Read the day again:
-      // `kstToday` is the day of the render before the save.
+      // The sheet of the new day may show the same note.
       if (day !== getKstToday()) refreshQuery(queryClient, ['practice']);
       refreshQuery(queryClient, ['notes', bookId]);
       refreshQuery(queryClient, ['book', bookId]);
@@ -240,16 +249,16 @@ export default function PracticePage() {
     }
   };
 
+  const handleRetry = () => {
+    // Rendering the new day loads it. `refetch` would load the day before too.
+    if (getKstToday() === sheetDay) void refetch();
+    else renderCurrentDay();
+  };
+
   const handlePrint = async () => {
     await document.fonts.ready;
     window.print();
   };
-
-  const today = new Date().toLocaleDateString('ko-KR', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
 
   return (
     <Box
@@ -381,7 +390,7 @@ export default function PracticePage() {
             variant="contained"
             size="small"
             onClick={handlePrint}
-            disabled={isLoading || !data}
+            disabled={!data}
             sx={{
               backgroundColor: '#4a5568',
               '&:hover': { backgroundColor: '#2d3748' },
@@ -459,7 +468,7 @@ export default function PracticePage() {
       )}
 
       {/* Sheet area */}
-      {isLoading && (
+      {isPending && (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
           <CircularProgress size={32} sx={{ color: '#8a7a6a' }} />
         </Box>
@@ -471,7 +480,7 @@ export default function PracticePage() {
             노트를 불러오지 못했습니다.
           </Typography>
           <Button
-            onClick={() => refetch()}
+            onClick={handleRetry}
             variant="outlined"
             size="small"
             sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
@@ -481,7 +490,7 @@ export default function PracticePage() {
         </Box>
       )}
 
-      {!isLoading && !isError && !data && (
+      {!isPending && !isError && !data && (
         <Box
           sx={{
             displayPrint: 'none',
@@ -561,7 +570,7 @@ export default function PracticePage() {
                 '@media print': { color: '#666' },
               }}
             >
-              {today} · {data.book.title} · {data.book.author}
+              {sheetDay} · {data.book.title} · {data.book.author}
               {data.note.pageNumber ? ` · p.${data.note.pageNumber}` : ''}
             </Typography>
           </Box>
