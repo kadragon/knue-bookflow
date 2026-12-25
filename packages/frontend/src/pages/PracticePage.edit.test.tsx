@@ -161,6 +161,32 @@ describe('PracticePage note editing', () => {
     ).toBe(false);
   });
 
+  it('takes no text while a save is pending, and takes it again when the save fails', async () => {
+    renderPractice();
+    await openEditor();
+    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: '고친 문장' } });
+
+    let answerSave: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            answerSave = resolve;
+          }),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    // The editor closes on success, so text typed now would be lost.
+    expect(field.disabled).toBe(true);
+
+    answerSave(Response.json({ error: '서버 오류' }, { status: 500 }));
+    await screen.findByText('서버 오류');
+    expect(field.disabled).toBe(false);
+    expect(field.value).toBe('고친 문장');
+  });
+
   it('저장 button is disabled when draft is blank', async () => {
     renderPractice();
     await openEditor();

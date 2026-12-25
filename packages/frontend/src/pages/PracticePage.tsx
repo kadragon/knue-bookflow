@@ -405,6 +405,7 @@ export default function PracticePage() {
           <TextField
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            disabled={saving}
             multiline
             minRows={4}
             fullWidth
