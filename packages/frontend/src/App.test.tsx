@@ -111,97 +111,105 @@ describe('App Component', () => {
     {
       surface: 'shelf',
       path: '/',
-      keys: [['notes', 1], ['book', 1], ['books'], ['books']],
+      listLoads: 2,
     },
     {
       surface: 'detail',
       path: '/books/1',
-      keys: [['book', 1], ['notes', 1], ['books']],
+      listLoads: 0,
     },
-  ])('preserves the $surface note editor workflow', async ({ path, keys }) => {
-    const book = createBook();
-    const note = {
-      id: 7,
-      pageNumber: null,
-      content: 'draft',
-      createdAt: '2025-01-01',
-    };
-    const writes: unknown[] = [];
-    let rejectSave = true;
-    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method && init.method !== 'GET') {
-        writes.push([
-          init.method,
-          url,
-          init.body && JSON.parse(String(init.body)),
-        ]);
-        if (rejectSave)
-          return Response.json({ error: 'Save failed' }, { status: 500 });
-        return Response.json({ note, success: true });
-      }
-      if (url === '/api/me') return Response.json({ isAdmin: false });
-      if (url === '/api/books/1/notes' || url === '/api/books/1') {
-        return Response.json({ book, notes: [note] });
-      }
-      return Response.json({ items: [book] });
-    });
+  ])(
+    'preserves the $surface note editor workflow',
+    async ({ path, listLoads }) => {
+      const keys = [['notes', 1], ['book', 1], ['books']];
+      const book = createBook();
+      const note = {
+        id: 7,
+        pageNumber: null,
+        content: 'draft',
+        createdAt: '2025-01-01',
+      };
+      const writes: unknown[] = [];
+      let rejectSave = true;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method && init.method !== 'GET') {
+          writes.push([
+            init.method,
+            url,
+            init.body && JSON.parse(String(init.body)),
+          ]);
+          if (rejectSave)
+            return Response.json({ error: 'Save failed' }, { status: 500 });
+          return Response.json({ note, success: true });
+        }
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (url === '/api/books/1/notes' || url === '/api/books/1') {
+          return Response.json({ book, notes: [note] });
+        }
+        return Response.json({ items: [book] });
+      });
 
-    window.history.replaceState(null, '', path);
-    const client = renderApp();
-    const invalidate = vi.spyOn(client, 'invalidateQueries');
-    if (path === '/') fireEvent.click(await screen.findByText('작성'));
-    const draft = await screen.findByText('draft');
-    // jsdom does not implement the modal's scrollTo.
-    const dialog = draft.closest('.MuiDialogContent-root');
-    if (dialog) dialog.scrollTo = vi.fn();
-    fireEvent.click(screen.getByText('+ 노트 추가'));
-    fireEvent.change(screen.getByLabelText(/내용/), {
-      target: { value: '  new note  ' },
-    });
-    fireEvent.click(screen.getByText('추가'));
-    await screen.findByText('Save failed');
-    expect(screen.getByLabelText(/내용/)).toHaveProperty(
-      'value',
-      '  new note  ',
-    );
-    expect(invalidate).not.toHaveBeenCalled();
+      window.history.replaceState(null, '', path);
+      const client = renderApp();
+      const invalidate = vi.spyOn(client, 'invalidateQueries');
+      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      const draft = await screen.findByText('draft');
+      // jsdom does not implement the modal's scrollTo.
+      const dialog = draft.closest('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.change(screen.getByLabelText(/내용/), {
+        target: { value: '  new note  ' },
+      });
+      fireEvent.click(screen.getByText('추가'));
+      await screen.findByText('Save failed');
+      expect(screen.getByLabelText(/내용/)).toHaveProperty(
+        'value',
+        '  new note  ',
+      );
+      expect(invalidate).not.toHaveBeenCalled();
 
-    rejectSave = false;
-    fireEvent.click(screen.getByText('추가'));
-    await screen.findByText('+ 노트 추가');
-    const created = [
-      'POST',
-      '/api/books/1/notes',
-      { page_number: null, content: 'new note' },
-    ];
-    expect(writes).toEqual([created, created]);
-    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
-      keys,
-    );
-
-    fireEvent.click(screen.getByLabelText('노트 수정'));
-    expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'draft');
-    fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
-      target: { value: '12' },
-    });
-    fireEvent.click(screen.getByText('수정'));
-    await screen.findByText('+ 노트 추가');
-    expect(writes[2]).toEqual([
-      'PUT',
-      '/api/notes/7',
-      { page_number: 12, content: 'draft' },
-    ]);
-
-    fireEvent.click(screen.getByLabelText('노트 삭제'));
-    expect(writes).toHaveLength(3);
-    fireEvent.click(screen.getByText('삭제'));
-    await waitFor(() =>
+      rejectSave = false;
+      fireEvent.click(screen.getByText('추가'));
+      await screen.findByText('+ 노트 추가');
+      const created = [
+        'POST',
+        '/api/books/1/notes',
+        { page_number: null, content: 'new note' },
+      ];
+      expect(writes).toEqual([created, created]);
       expect(
         invalidate.mock.calls.map(([filters]) => filters?.queryKey),
-      ).toEqual([...keys, ...keys, ...keys]),
-    );
-    expect(writes[3]).toEqual(['DELETE', '/api/notes/7', undefined]);
-  });
+      ).toEqual(keys);
+      // The first load and one more for the note write.
+      expect(
+        fetchMock.mock.calls.filter(([url]: unknown[]) => url === '/api/books'),
+      ).toHaveLength(listLoads);
+
+      fireEvent.click(screen.getByLabelText('노트 수정'));
+      expect(screen.getByLabelText(/내용/)).toHaveProperty('value', 'draft');
+      fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+        target: { value: '12' },
+      });
+      fireEvent.click(screen.getByText('수정'));
+      await screen.findByText('+ 노트 추가');
+      expect(writes[2]).toEqual([
+        'PUT',
+        '/api/notes/7',
+        { page_number: 12, content: 'draft' },
+      ]);
+
+      fireEvent.click(screen.getByLabelText('노트 삭제'));
+      expect(writes).toHaveLength(3);
+      fireEvent.click(screen.getByText('삭제'));
+      await waitFor(() =>
+        expect(
+          invalidate.mock.calls.map(([filters]) => filters?.queryKey),
+        ).toEqual([...keys, ...keys, ...keys]),
+      );
+      expect(writes[3]).toEqual(['DELETE', '/api/notes/7', undefined]);
+    },
+  );
 
   function mockNotes(
     notes: { id: number; pageNumber: number | null; content: string }[],
@@ -1016,7 +1024,7 @@ describe('App Component', () => {
     it.each([{ ok: true }, { ok: false }])(
       'shows the note count whose refetch the change canceled (saved: $ok)',
       async ({ ok }) => {
-        const { changes, listGets } = await openShelf([2, 3]);
+        const { changes, listGets } = await openShelf([2]);
         await saveNote();
         const before = listGets();
         fireEvent.click(finishButton(0));
@@ -1049,7 +1057,7 @@ describe('App Component', () => {
     );
 
     it('ignores a list GET still running when the shelf was left', async () => {
-      const { changes, releaseListGets } = await openShelf([2, 3]);
+      const { changes, releaseListGets } = await openShelf([2]);
       fireEvent.click(finishButton(0));
       await waitFor(() => expect(changes).toHaveLength(1));
       await saveNote();

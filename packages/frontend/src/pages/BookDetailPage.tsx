@@ -375,24 +375,12 @@ function NotesPanel({
   book,
   bookId,
   notes,
-  onNotesChanged,
 }: {
   book: BookItem;
   bookId: number;
   notes: NoteItem[];
-  onNotesChanged: () => void;
 }) {
-  const queryClient = useQueryClient();
-
-  // Shared query invalidation logic
-  const invalidateQueries = () => {
-    refreshQuery(queryClient, ['book', bookId]);
-    refreshQuery(queryClient, ['notes', bookId]);
-    refreshQuery(queryClient, ['books']);
-    onNotesChanged();
-  };
-
-  const editor = useNoteEditor({ bookId, onInvalidate: invalidateQueries });
+  const editor = useNoteEditor(bookId);
   const { error } = editor;
 
   const handleExportMarkdown = () => {
@@ -474,10 +462,6 @@ export default function BookDetailPage() {
     readStatusMutation.mutate({ bookId, readStatus });
   };
 
-  const handleNotesChanged = () => {
-    // Notes are automatically refreshed via query invalidation
-  };
-
   // Clear notification after 5 seconds
   useEffect(() => {
     if (notification) {
@@ -538,12 +522,7 @@ export default function BookDetailPage() {
               onReadStatusChange={handleReadStatusChange}
               isUpdating={readStatusMutation.isPending}
             />
-            <NotesPanel
-              book={data.book}
-              bookId={bookId}
-              notes={data.notes}
-              onNotesChanged={handleNotesChanged}
-            />
+            <NotesPanel book={data.book} bookId={bookId} notes={data.notes} />
           </Box>
         )}
       </Container>
