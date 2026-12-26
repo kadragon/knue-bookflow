@@ -1,0 +1,169 @@
+# Personal library accounts and Sejong integration
+
+Status: active
+
+## Problem Statement
+
+BookFlow already separates readers by Cloudflare Access identity. At `8ff282a`, library jobs still use one KNUE login. Sync writes to the owner, due reminders go to one chat, and the calendar reads the owner's loans. Giving everyone access to the existing trigger would still run the owner's workflow.
+
+The National Library of Korea, Sejong (국립세종도서관) has its own catalog and lending records. A catalog ID such as `KMO202618999` cannot pass the current numeric planned-loan validator. Even numeric IDs can collide across libraries.
+
+## Solution
+
+Each reader manages two independent connections. A connection supplies credentials and a private session to one library client. Scheduled and manual jobs use the same account selection rules. The shelf identifies the lending library. Search and new arrivals show one selected catalog at a time.
+
+Telegram and calendar subscriptions belong to the reader across both libraries. The owner can move the KNUE login and calendar independently without interrupting either service.
+
+## User Stories
+
+- As a reader, I want to verify, edit and disconnect either library account and see when it last synced.
+- As a reader, I want to understand how BookFlow stores my password before I enter it.
+- As a borrower, I want my current loans and past returns from Sejong, including books I returned before connecting.
+- As a KNUE borrower, I want daily renewal and a refresh button that acts only on my accounts.
+- As a reader, I want to switch catalogs and save a search result or new arrival for a later loan.
+- As a borrower, I want to start the bot myself and receive only my due reminders.
+- As a reader, I want to replace or revoke my calendar URL without affecting anyone else's subscription.
+- As the owner, I want to verify each replacement before retiring the corresponding legacy secret.
+
+## Implementation Decisions
+
+### Accounts and credentials
+
+- Settings MUST show a `도서관 계정` page with separate KNUE and Sejong cards.
+- Each card MUST show connection state, last sync time and result, and controls to connect, edit and disconnect.
+- Before submission, the form MUST explain that BookFlow stores the password in decryptable form for automatic login.
+- Account handlers MUST derive the user from verified Access identity and validate library and input with Zod.
+- The Worker MUST verify each save or edit through a real login to the selected library before replacing the account.
+- An unsuccessful edit MUST NOT overwrite the stored credential or report success.
+- The credential implementation MUST add this explicit exception to Golden Principle 3 in `AGENTS.md` before storing credentials.
+  > Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
+- The Worker MUST encrypt the login ID and password together using AES-GCM and a fresh random 96-bit IV per write.
+- The Worker MUST authenticate an unambiguous encoding of the user ID and library as additional authenticated data.
+- D1 MUST store one encrypted credential per user and library, including the authentication tag, IV and key version.
+- The Worker MUST select the corresponding secret by version and fail closed on missing keys or authentication failure.
+- Rotation MUST retain old keys until all affected records have been re-encrypted and verified with the new version.
+- Logs and API responses MUST NOT include passwords, encrypted credentials, session cookies, raw login responses or upstream personal details.
+- Disconnect MUST immediately delete the credential and invalidate that connection's pending work without deleting reading history or notes.
+- A definitive login rejection MUST suspend further use of that account until the reader successfully re-enters the password.
+- Scheduled jobs, manual refresh and client retries MUST respect suspension, including between renewal and sync in the same run.
+- Network failures and unrecognized pages MUST report a distinct failure without claiming invalid credentials or a successful empty sync.
+- Concurrent jobs MUST NOT retry a rejected login or restore stale credentials or status after an edit or disconnect.
+
+### Owner migration
+
+- Only the owner's KNUE jobs MAY use `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` before the owner's first verified registration.
+- The owner card MUST distinguish legacy access from a saved connection.
+- Successful registration MUST permanently disable fallback, even after disconnect, rejection or decryption failure.
+- The operator MUST confirm successful owner sync through the saved connection before removing both bindings and the fallback code.
+- Removing the KNUE fallback MUST NOT disable the legacy calendar URL.
+
+### Personal jobs and library records
+
+- The daily job MUST process every registered user at 12:00 KST, subject to connection suspension.
+- For each user, the job MUST run KNUE renewal, then sync connected libraries, then evaluate due reminders.
+- KNUE renewal MUST preserve the current KST window and renewal count rules in `handleScheduledRenewal` and `renewal-service.ts`.
+- Each run MUST isolate sessions, writes, outcomes and failures by user and library.
+- The scheduler MUST bound concurrency and continue processing other accounts after a failure.
+- Every signed-in user MUST see `갱신` and run renewal and sync only for their own connections through `POST /trigger`.
+- Manual refresh MUST NOT send scheduled reminders or accept a target user from the caller.
+- The existing admin-only `POST /api/books/sync` MUST use the admin's own connections.
+- Cron diagnostics MUST remain admin-only and exclude personal details, including from sync failure notifications.
+- Repositories MUST scope library loan identity, reconciliation and renewal updates by user, library and loan identity within that library.
+- Migrations MUST preserve existing KNUE loans, book row IDs, notes, reading state and the distinct manual-book source.
+- Library book cards MUST show the library name, even when both libraries share an ISBN or an upstream ID.
+- Shelf grouping and UI keys MUST preserve distinct loans across libraries.
+- Sejong sync MUST import current loans and return history, including previously unseen returns.
+- Repeated imports MUST preserve distinct borrowing periods and avoid duplicate records.
+- Sync MUST NOT infer a return from a missing row, an incomplete page or a failed login.
+- Sejong sync and renewal MUST wait for sanitized signed-in evidence from the home session before defining their respective contracts.
+- A separate Sejong renewal issue MUST verify availability, eligibility, action and outcome before enabling any renewal.
+- Sejong sync MUST NOT attempt renewal or inherit KNUE renewal rules.
+
+### Catalogs and planned loans
+
+- Search and new arrivals MUST each provide a KNUE/Sejong selector at the top of the page.
+- Each page MUST display only the selected library's list and reset pagination when switching libraries.
+- Queries and caches MUST distinguish libraries so late results cannot replace the selected list.
+- Sejong search and new arrivals MUST support paging and adding results to planned loans.
+- The search implementation MUST verify actual result and empty pages before defining its parser.
+- Planned loans and dismissals MUST use a unique tuple of user ID, library and opaque string catalog ID.
+- The migration MUST backfill existing rows as KNUE and preserve numeric IDs as decimal strings.
+- Shared payloads and Zod schemas MUST distinguish the library from the catalog ID currently called `libraryId`.
+- Deduplication, dismissals, request-book import and cleanup after borrowing MUST match the same tuple.
+- BookFlow MUST NOT send Sejong IDs to KNUE availability, detail or request-book services.
+- A Sejong item without verified availability MUST show availability as unknown.
+
+### Telegram
+
+- Settings MUST offer `텔레그램 연결` through a [Telegram deep link](https://core.telegram.org/bots/features#deep-linking) with a short-lived, single-use random start token.
+- The Worker MUST bind the token digest to the signed-in user and consume it atomically on private-chat Start.
+- The webhook MUST reject expired or replayed tokens and prevent a chat from receiving another user's loans.
+- Users MUST NOT enter chat IDs by hand.
+- Cloudflare Access MUST bypass only the exact webhook path for this integration, leaving settings behind Access.
+- The Worker MUST verify [Telegram's secret header](https://core.telegram.org/bots/api#setwebhook) `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` before processing POST updates.
+- The handler MUST validate the update with Zod before changing any link.
+- Due alerts MUST use only the recipient's linked chat and their own outstanding loans from both libraries.
+- The sender MUST skip unlinked users, including the owner, without falling back to `TELEGRAM_CHAT_ID`.
+- Messages MUST identify the library and avoid suggesting KNUE renewal eligibility for Sejong loans.
+
+### Calendar
+
+- Settings MUST let each reader issue, reissue and revoke a private feed URL.
+- The Worker MUST store only a digest of each new random bearer token and resolve it to one user.
+- Reissue and revocation MUST invalidate the previous personal URL immediately.
+- The existing `/api/calendar.ics` endpoint MUST return only that user's due events and prevent shared caching.
+- The feed MUST preserve KNUE's return-due filter and include outstanding Sejong due dates without assuming KNUE renewability.
+- The Worker MUST honor the existing `CALENDAR_FEED_TOKEN` URL for the owner until the owner confirms switching subscriptions.
+- Issuing a new URL alone MUST NOT retire the legacy URL.
+- After confirmation, the operator MUST retire the legacy token without affecting personal feeds.
+- Logs MUST NOT contain calendar URLs, bearer tokens or Telegram start tokens.
+
+## Alternatives rejected
+
+- A separate decryption Worker adds a service boundary and another secret-bearing deployment.
+- Session tokens alone cannot guarantee unattended login after session expiry.
+- User-held keys require user participation during scheduled login.
+- A shared account or chat exposes one reader's activity to another.
+- A merged catalog obscures the lending library and makes paging ambiguous.
+- Numeric coercion loses Sejong IDs. A catalog ID alone cannot distinguish libraries.
+- Immediate removal of owner secrets interrupts existing jobs and subscriptions before the owner can switch.
+- Manual chat ID entry lacks the bot Start handshake and invites misdelivery.
+
+## Testing Decisions
+
+- Migration tests MUST upgrade populated D1 fixtures through append-only migrations and check row counts, links, uniqueness and manual books.
+- Worker tests MUST exercise two users and both libraries through `user-scoping.test.ts` and `manual-trigger.test.ts`, including spoofed targets and overlapping runs.
+- Credential tests MUST verify fresh IVs, tamper rejection, cross-user and cross-library swaps, rotation, failed edits and immediate deletion.
+- Mocked login tests MUST count attempts after rejection, transient failure, password replacement and disconnect.
+- Tests MUST inspect logs and API errors for sensitive data using synthetic inputs.
+- Client and sync tests MUST use sanitized structures for current, returned, repeated, paginated, partial and signed-out responses.
+- Sync tests MUST verify failure isolation, per-user KNUE renewal order and no Sejong renewal during import.
+- Planned-loan tests MUST cover identical IDs across users and libraries, alphanumeric IDs, dismissal and scoped cleanup.
+- React tests MUST cover account disclosure and states, non-admin refresh, library labels, catalog switching and stale responses.
+- Webhook tests MUST cover invalid headers, missing Start, group chats, replay, expiry, conflicting links and recipient isolation.
+- Calendar tests MUST cover both libraries, user isolation, replacement, revocation and independent owner cutovers.
+- Implementers MUST run `bun run lint`, `bun run typecheck`, `bun run build` and `bun run test`.
+- UI verification MUST include narrow and wide screens using synthetic data.
+- The owner MUST verify the live connections, Telegram delivery and calendar subscription privately before confirming cutovers.
+
+## Out of Scope
+
+- This design does not change KNUE purchase requests, Kakao enrichment or manual reading workflows.
+- The design phase MUST NOT sign in to either library or collect credentials, personal records or session material.
+- Files, issues and pull requests MUST NOT contain credentials or personal data.
+
+## Further Notes
+
+### Evidence and limits on 2026-12-26
+
+- The public [Sejong login form](https://sejong.nl.go.kr/html/c7/c701.jsp) posts to `/lgn/actionLogin2.do` with `site=sejong` and `popup=N`. The page pads each input with spaces based on JavaScript string length, adding a full block when aligned. The intake identified AES-128-ECB and hex encoding for the form. This describes wire compatibility only. Verify non-ASCII handling and obtain sanitized success and rejection signals before enabling saves.
+- Signed-out requests to [current loans](https://sejong.nl.go.kr/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810) and [return history](https://sejong.nl.go.kr/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810) led to a login prompt. Signed-in structure, identifiers, pagination and renewal support remain unverified. The home session supplies field descriptions without account data. If renewal is unavailable, report the limitation and leave it disabled.
+- The public [new arrivals page](https://sejong.nl.go.kr/search/newBookListAll.do?menuId=O241&upperMenuId=O200) renders HTML with `dt_gap`, `pageIndex`, `pageUnit=10` and string IDs in `fn_searchStorageDetail`. The search form posts to `/search/searchStorage.do` with `kwd`, `topF1`, `subCategory`, `menuId=O201` and `upperMenuId=O200`. No search or login was submitted.
+- See [Web Crypto AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) and [Cloudflare Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/). Encryption protects stored data. A Worker with access to the key can still decrypt it.
+
+### Delivery order
+
+1. Start with protected KNUE account settings and owner compatibility. Extend personal refresh and scheduled processing together with user isolation checks.
+2. Separate loan and catalog identities. Public catalog browsing can progress independently of authenticated Sejong evidence.
+3. Add verified Sejong connections and imports as evidence arrives. Evaluate renewal separately after import.
+4. Link chats before enabling personal reminders. Deliver personal feeds independently. Retire each legacy path only after its own confirmation.
