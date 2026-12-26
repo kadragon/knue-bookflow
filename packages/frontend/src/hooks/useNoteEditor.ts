@@ -17,10 +17,13 @@ import { refreshQuery } from '../refreshQuery';
 export function proofreadInterval({
   state,
 }: {
-  state: { data?: NotesResponse; status: string };
+  state: { data?: NotesResponse; status: string; dataUpdatedAt: number };
 }) {
-  return state.status === 'success' &&
-    state.data?.notes.some((note) => note.proofread?.status === 'pending')
+  // A failed refetch retains pending data. Bound retries by the last success.
+  if (state.status === 'error' && Date.now() - state.dataUpdatedAt >= 30_000) {
+    return false;
+  }
+  return state.data?.notes.some((note) => note.proofread?.status === 'pending')
     ? 1500
     : false;
 }

@@ -1,6 +1,7 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -415,6 +416,68 @@ describe('App Component', () => {
       renderApp();
       if (path === '/') fireEvent.click(await screen.findByText('작성'));
     };
+
+    it.each(['transient', 'persistent'])(
+      'bounds proofreading polling on %s errors without losing a draft',
+      async (failure) => {
+        let reads = 0;
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/api/me') return Response.json({ isAdmin: false });
+          if (url !== '/api/books/1' && url !== '/api/books/1/notes') {
+            return Response.json({ items: [createBook()] });
+          }
+          reads++;
+          if (reads === 2 || (reads > 2 && failure === 'persistent')) {
+            return Response.json({ error: 'Unavailable' }, { status: 500 });
+          }
+          const proofread =
+            reads === 1
+              ? { status: 'pending' }
+              : {
+                  status: 'ready',
+                  version: 'v1',
+                  suggested: '안 돼요',
+                  changes: [],
+                };
+          return Response.json({
+            book: createBook(),
+            notes: [{ id: 7, content: '안되요', proofread }],
+          });
+        });
+
+        // Leave React Query's notification timeouts on the real clock.
+        vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+        try {
+          await openNotes();
+          await screen.findByText('안되요');
+          fireEvent.click(screen.getByText('+ 노트 추가'));
+          typeContent('다른 노트');
+          const advance = async (ms: number) => {
+            await act(async () => {
+              await vi.advanceTimersByTimeAsync(ms);
+            });
+          };
+          await advance(1500);
+          expect(reads).toBe(2);
+          expect(contentField()).toHaveProperty('value', '다른 노트');
+          await advance(1500);
+          expect(reads).toBe(3);
+          if (failure === 'transient') {
+            expect(await screen.findByLabelText('수정안')).toHaveProperty(
+              'value',
+              '안 돼요',
+            );
+          }
+          await advance(30000);
+          const stoppedAt = reads;
+          await advance(60000);
+          expect(reads).toBe(stoppedAt);
+          expect(contentField()).toHaveProperty('value', '다른 노트');
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it('polls for changes and saves an edited proposal without replacing a draft', async () => {
       const original = '그렇게 하면 안되요. 잘할수 있어요.';
