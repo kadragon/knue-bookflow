@@ -27,6 +27,8 @@ import {
   PlannedLoanRepository,
   UserRepository,
 } from '../services';
+import { DAILY_CRON } from '../services/note-broadcast';
+import { createTelegramLinkRepository } from '../services/telegram-link-repository';
 import type { Env } from '../types';
 import {
   certsFetch,
@@ -147,6 +149,93 @@ function scalar(sql: string): unknown {
   const row = db.prepare(sql).get() as Record<string, unknown> | undefined;
   return row ? Object.values(row)[0] : undefined;
 }
+
+describe('personal due reminders', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-24T15:00:00Z')); // Nov 25 KST
+    db.exec(`
+      UPDATE library_accounts SET job_id = 'busy', job_expires_at = unixepoch() + 60;
+      INSERT INTO users (id, email, access_sub) VALUES (3, 'third@example.com', 'sub-3');
+      INSERT INTO telegram_links (user_id, chat_id) VALUES (2, 202);
+      INSERT INTO books (user_id, library, charge_id, title, charge_date, due_date, discharge_date)
+      VALUES
+        (2, 'sejong', 'c-1', 'Sejong loan', '2026-11-10', '2026-11-25', NULL),
+        (2, 'sejong', 'c-2', 'Returned', '2026-11-10', '2026-11-26', '2026-11-24'),
+        (2, 'knue', 'c-3', 'Later', '2026-11-10', '2026-12-01', NULL),
+        (3, 'knue', 'c-1', 'Unlinked', '2026-11-10', '2026-11-26', NULL);
+    `);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function daily(failFirst = false) {
+    const sent: { chat_id: string | number; text: string }[] = [];
+    const waitUntil = vi.mocked(ctx.waitUntil).mockClear();
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      if (failFirst && sent.length === 1) throw new Error('private failure');
+      return Response.json({ result: { message_id: 10 } });
+    });
+    await worker.scheduled(
+      { cron: DAILY_CRON, scheduledTime: Date.now() } as ScheduledEvent,
+      env,
+      ctx,
+    );
+    await Promise.all(waitUntil.mock.calls.map(([work]) => work));
+    expect(sent).toHaveLength(2);
+    return Object.fromEntries(sent.map(({ chat_id, text }) => [chat_id, text]));
+  }
+
+  it('keeps one owner destination through Start and isolates both libraries', async () => {
+    const links = createTelegramLinkRepository(env.DB);
+    await links.issue(OWNER_ID, 'pending');
+    const pending = await daily();
+    expect(pending).toEqual({
+      chat: expect.stringContaining('Owner Book'),
+      '202': expect.stringContaining('Member Book'),
+    });
+    expect(pending.chat).not.toMatch(/Member Book|Sejong loan|Unlinked/);
+    expect(pending['202']).not.toMatch(/Owner Book|Returned|Later|Unlinked/);
+    expect(pending['202']).toContain('한국교원대학교 도서관');
+    expect(pending['202']).toContain('국립세종도서관');
+    expect(pending['202']).toContain('Sejong loan');
+    expect(pending['202'].match(/연장 가능/g)).toHaveLength(1);
+
+    await links.consume('pending', 101);
+    const linked = { '101': pending.chat, '202': pending['202'] };
+    expect(await daily()).toEqual(linked);
+    env.TELEGRAM_CHAT_ID = '';
+    expect(await daily()).toEqual(linked);
+  });
+
+  it('continues after a failed send without retrying on the legacy chat', async () => {
+    db.exec('INSERT INTO telegram_links (user_id, chat_id) VALUES (1, 101)');
+    expect(await daily(true)).toEqual({
+      '101': expect.stringContaining('Owner Book'),
+      '202': expect.stringContaining('Member Book'),
+    });
+    expect(
+      scalar("SELECT detail FROM cron_runs WHERE phase = 'due_soon_broadcast'"),
+    ).toBe('Telegram delivery failed');
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
+      'private failure',
+    );
+  });
+
+  it('does not send a second reminder on manual refresh by a linked reader', async () => {
+    const waitUntil = vi.mocked(ctx.waitUntil).mockClear();
+    expect(
+      (await call('/trigger', { as: MEMBER, method: 'POST' })).status,
+    ).toBe(200);
+    await waitUntil.mock.calls[0][0];
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url))).toEqual([
+      `${TEAM_ORIGIN}/cdn-cgi/access/certs`,
+    ]);
+  });
+});
 
 describe('personal calendar subscriptions', () => {
   const settings = '/api/calendar-feed';

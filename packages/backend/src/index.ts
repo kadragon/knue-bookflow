@@ -406,8 +406,8 @@ async function handleRenewalThenNotify(
   const ownerSyncFailed = await runDailyReaders(env, repo, (userId) =>
     runLibraryPhases(env, userId, cronExpr),
   );
-  // The legacy chat is owner-only. After all readers finish, use the last
-  // stored snapshot even when an overlapping job held the owner's lease.
+  // Send reminders from each reader's latest snapshot after all syncs,
+  // even when an overlapping job held a reader's lease.
   if (ownerSyncFailed) await sendScheduledSyncAlert(env);
   await recordPhases(
     repo,
