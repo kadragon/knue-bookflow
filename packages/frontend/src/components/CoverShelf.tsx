@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { BookItem } from '../api';
 import { loanPresentation } from '../loanStatusPresentation';
 import { BookCover, coverColor } from './BookCover';
+import { DateLabel } from './DateLabel';
 
 const grid = {
   display: 'grid',
@@ -69,13 +70,17 @@ function CoverLink({
             color="text.secondary"
             sx={{ display: loan ? { xs: 'none', md: 'block' } : 'block' }}
           >
-            {loan
-              ? [loan.date, loan.action].filter(Boolean).join(' · ')
-              : manual
-                ? `등록 ${book.chargeDate.slice(0, 10)}`
-                : book.readStatus === 'abandoned'
-                  ? '중단'
-                  : '미완료'}
+            {loan ? (
+              [loan.date, loan.action].filter(Boolean).join(' · ')
+            ) : manual ? (
+              <>
+                등록 <DateLabel>{book.chargeDate.slice(0, 10)}</DateLabel>
+              </>
+            ) : book.readStatus === 'abandoned' ? (
+              '중단'
+            ) : (
+              '미완료'
+            )}
           </Typography>
         </>
       )}

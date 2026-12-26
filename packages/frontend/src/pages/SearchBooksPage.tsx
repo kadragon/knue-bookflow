@@ -17,6 +17,7 @@ import { buildFromExternalItem } from '../bookRequestPayload';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { CatalogBookActions } from '../components/CatalogCover';
 import { CatalogSelector } from '../components/CatalogSelector';
+import { DateLabel } from '../components/DateLabel';
 import { ExternalBookCard } from '../components/ExternalBookCard';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
@@ -97,11 +98,15 @@ function SearchBookCard({
                   : 'warning.main',
             }}
           >
-            {availability.status === 'available'
-              ? `대출 가능 (${availability.availableItems}/${availability.totalItems}권)`
-              : due
-                ? `대출 중 · 반납예정 ${due}`
-                : '대출 중'}
+            {availability.status === 'available' ? (
+              `대출 가능 (${availability.availableItems}/${availability.totalItems}권)`
+            ) : due ? (
+              <>
+                대출 중 · 반납예정 <DateLabel>{due}</DateLabel>
+              </>
+            ) : (
+              '대출 중'
+            )}
           </Typography>
         ) : (
           <Typography variant="body2">대출 가능 여부 확인 불가</Typography>

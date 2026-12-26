@@ -2,6 +2,7 @@ import { Box, Button, Card, CardContent, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { ExternalSearchResultItem } from '../api';
 import { BookCover } from './BookCover';
+import { DateLabel } from './DateLabel';
 
 /**
  * One keyword-search result with a single action button: 신청 on the
@@ -63,7 +64,12 @@ export function ExternalBookCard({
         {item.publisher && (
           <Typography variant="caption" color="text.secondary">
             {item.publisher}
-            {item.pubDate && ` · ${item.pubDate}`}
+            {item.pubDate && (
+              <>
+                {' '}
+                · <DateLabel>{item.pubDate}</DateLabel>
+              </>
+            )}
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary">

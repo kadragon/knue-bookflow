@@ -19,6 +19,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import {
   Link as RouterLink,
+  useLocation,
   useMatch,
   useSearchParams,
 } from 'react-router-dom';
@@ -73,9 +74,13 @@ export default function NewBooksPage() {
   const [params, setParams] = useSearchParams();
   const library = params.get('library') === 'sejong' ? 'sejong' : 'knue';
   const filterArrivals = !!useMatch('/new-books');
-  const [period, setDays] = useState(30);
+  const { state } = useLocation();
+  const draft: { days: number; search: string } | null = filterArrivals
+    ? state
+    : null;
+  const [period, setDays] = useState(draft?.days ?? 30);
   const days = library === 'sejong' && period === 180 ? 30 : period;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(draft?.search ?? '');
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
   const {
     data,
@@ -182,6 +187,7 @@ export default function NewBooksPage() {
             ) : (
               <Link
                 component={RouterLink}
+                state={{ days, search }}
                 to={
                   library === 'sejong'
                     ? '/new-books?library=sejong'

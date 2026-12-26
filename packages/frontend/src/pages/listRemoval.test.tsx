@@ -132,7 +132,9 @@ describe.each(pages)(
     it('leaves a missing addition date blank', async () => {
       listed[0].createdAt = '';
       await renderList();
-      expect(screen.getByText('추가일:')).toBeTruthy();
+      expect(screen.getAllByText(/^추가일:/)[0].textContent?.trim()).toBe(
+        '추가일:',
+      );
     });
 
     async function removeFirstBook() {
