@@ -7,6 +7,7 @@ describe('filterBooks', () => {
   const items = [
     {
       id: 'A1',
+      isbn13: '9780000000002',
       title: 'Clean Code',
       author: 'Robert Martin',
       loanState: 'on_loan' as const,
@@ -14,6 +15,7 @@ describe('filterBooks', () => {
     },
     {
       id: 'B2',
+      isbn13: null,
       title: 'Refactoring',
       author: 'Martin Fowler',
       loanState: 'returned' as const,
@@ -29,6 +31,16 @@ describe('filterBooks', () => {
     };
     const result = filterBooks(items, filters);
     expect(result).toHaveLength(2);
+  });
+
+  it('finds a book by ISBN-13 independently of its charge ID', () => {
+    const filters = { ...defaultFilters, stat: 'none' as const };
+    expect(filterBooks(items, { ...filters, search: '9780000000002' })).toEqual(
+      [items[0]],
+    );
+    expect(filterBooks(items, { ...filters, search: 'b2' })).toEqual([
+      items[1],
+    ]);
   });
 
   it('applies loan state filter when specified', () => {
@@ -62,6 +74,7 @@ describe('filterBooks', () => {
       ...items,
       {
         id: 'C3',
+        isbn13: null,
         title: 'Retry',
         author: 'Jean Author',
         loanState: 'returned' as const,
@@ -122,6 +135,7 @@ describe('filterBooks', () => {
       ...items,
       {
         id: 'C3',
+        isbn13: null,
         title: 'Clean Architecture',
         author: 'Robert Martin',
         loanState: 'on_loan' as const,
