@@ -600,6 +600,42 @@ describe('book routes are scoped per user', () => {
     expect(findByBookId).not.toHaveBeenCalled();
   });
 
+  it.each(['{', 'null', '{}', '{"readStatus":"unknown"}'])(
+    'rejects invalid read status body %s before writing',
+    async (body) => {
+      const updateReadStatus = vi.fn(async () => true);
+      const request = new Request('http://localhost/api/books/42/read-status', {
+        method: 'PATCH',
+        body,
+      });
+
+      const response = await handleUpdateReadStatus(env, USER_ID, 42, request, {
+        findAll: async () => [],
+        updateReadStatus,
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.text()).toBe('Invalid request body');
+      expect(updateReadStatus).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps read status write failures separate from input errors', async () => {
+    const request = new Request('http://localhost/api/books/42/read-status', {
+      method: 'PATCH',
+      body: JSON.stringify({ readStatus: 'finished' }),
+    });
+
+    const response = await handleUpdateReadStatus(env, USER_ID, 42, request, {
+      findAll: async () => [],
+      updateReadStatus: async () => {
+        throw new Error('Write failed');
+      },
+    });
+
+    expect(response.status).toBe(500);
+  });
+
   it('returns 404 when updating the read status of a book the caller does not own', async () => {
     const updateReadStatus = vi.fn(async () => false);
     const request = new Request('http://localhost/api/books/42/read-status', {
