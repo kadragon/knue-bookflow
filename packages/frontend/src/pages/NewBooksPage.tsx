@@ -217,11 +217,15 @@ function NewBookCard({
   );
 }
 
-function EmptyState() {
+function EmptyState({ filtered }: { filtered: boolean }) {
   return (
     <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
       <AutoStoriesIcon sx={{ fontSize: 48, mb: 2, opacity: 0.5 }} />
-      <Typography>해당 기간에 신착 도서가 없습니다.</Typography>
+      <Typography>
+        {filtered
+          ? '불러온 도서 중 일치하는 책이 없습니다.'
+          : '해당 기간에 신착 도서가 없습니다.'}
+      </Typography>
     </Box>
   );
 }
@@ -363,7 +367,9 @@ export default function NewBooksPage() {
         )}
 
         {/* Empty state */}
-        {isSuccess && filteredBooks.length === 0 && <EmptyState />}
+        {isSuccess && filteredBooks.length === 0 && (
+          <EmptyState filtered={allBooks.length > 0} />
+        )}
 
         {/* Book grid */}
         {!isLoading && filteredBooks.length > 0 && (
