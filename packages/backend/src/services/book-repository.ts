@@ -292,7 +292,7 @@ export class BookRepository {
       .prepare(
         `UPDATE books
          SET discharge_date = ?, due_date = ?,
-             renew_count = COALESCE(renew_count, ?), updated_at = ?
+             renew_count = MAX(COALESCE(renew_count, 0), ?), updated_at = ?
          WHERE user_id = ? AND charge_id = ?
            AND source = 'library' AND discharge_date IS NULL`,
       )
