@@ -110,7 +110,7 @@ Before merging, keep both legacy login bindings in place and complete these step
 2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Add → Secret**. Enter `LIBRARY_CREDENTIAL_KEY_V1` and the generated value. Deploy the secret to the current Worker. Reopen the settings and verify the binding name and Secret type without exposing the value.
 3. Apply `0027_library_accounts.sql` manually to production D1 before merging. Check the pending list first and apply only the approved migration. Verify the migration record and the single initial owner KNUE row in `legacy` state. The migration adds a table and leaves the deployed Worker's tables intact. Merging automatically deploys the Worker.
 
-After deployment, the owner privately registers through **설정 → 도서관 계정**. A verified save permanently retires fallback for that account, including after disconnect, rejection or a key error. Confirm a new successful sync in the connected card after **갱신** before retiring both legacy bindings and fallback code in a separate change. Leave `CALENDAR_FEED_TOKEN` intact. After registration, fix forward instead of rolling back to a Worker that ignores cutover or suspension. Preserve the table, including disconnected rows, and all keys.
+After deployment, the owner privately registers through **설정 → 도서관 계정**. A verified save permanently retires fallback for that account, including after disconnect, rejection or a key error. Confirm a new successful sync in the connected card after **갱신** before retiring both legacy bindings and fallback code in a separate change. After registration, fix forward instead of rolling back to a Worker that ignores cutover or suspension. Preserve the table, including disconnected rows, and all keys.
 
 For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using the same private process. Never overwrite V1. Deploy support for writing the new version while retaining reads by stored version. Re-encrypt each remaining credential inside the Worker with a fresh IV, guarding against concurrent edits and disconnects. Verify each new record by decrypting it with the new key and comparing in memory. Retain all old keys until verification succeeds and no stored credential uses an old version. This release writes V1 and does not run a rotation automatically.
 
@@ -124,7 +124,6 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 | `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
 | `TELEGRAM_BOT_TOKEN`        | Telegram due-soon broadcast    |
 | `TELEGRAM_CHAT_ID`          | Default broadcast target       |
-| `CALENDAR_FEED_TOKEN`       | Legacy owner calendar only     |
 | `ACCESS_TEAM_DOMAIN`        | Cloudflare Access JWT issuer   |
 | `ACCESS_AUD`                | Cloudflare Access JWT audience |
 | `ADMIN_EMAIL`               | Owner (admin) identity         |
@@ -143,7 +142,7 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
 - Readers can manage their KNUE connection and request renewal and sync with an empty `POST /trigger`. A 200 response acknowledges the request. Check the account card for the last sync result. Manual requests never send reminders or failure alerts.
 - The daily job processes up to two readers at a time. Each reader shares one KNUE login between renewal and sync. A suspended account requires verified credentials before another login. Overlapping jobs cannot claim the same account.
-- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table and Telegram destination remain owner-only. The legacy calendar URL uses the owner's data. Personal calendar URLs select their own reader.
+- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table and Telegram destination remain owner-only. Personal calendar URLs select their own reader.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes every `/api/*` request fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration
@@ -184,20 +183,20 @@ Merging to `main` deploys immediately, so finish these steps first:
 3. Complete the Zero Trust configuration and set the three secrets.
 4. Apply the migrations with `bun run db:migrate`. The new `user_id` columns default to 1, so the Worker that is still deployed keeps working.
 5. Re-run the count query and compare it with step 2. `SELECT COUNT(*) FROM books WHERE user_id <> 1` must return 0.
-6. Merge the PR. Then sign in as the admin and confirm that the shelf, notes and planned loans are unchanged. Sign in as another allowed user and confirm the shelf is empty. Check that the calendar subscription URL still returns 200.
+6. Merge the PR. Then sign in as the admin and confirm that the shelf, notes and planned loans are unchanged. Sign in as another allowed user and confirm the shelf is empty. Check that an active personal calendar URL returns 200.
 
 Rollback: `wrangler rollback` restores the previous Worker without touching the schema. The old code ignores `user_id` and shows every user's rows to everyone signed in. Restore the D1 backup only if the migrations themselves are the problem.
 
 ## Loan Due Date Calendar
 
-Before merging, apply the additive `calendar_feeds` migration to D1. The deployed Worker ignores the new table. No new Worker secret is needed. Keep the current `CALENDAR_FEED_TOKEN` and the existing [Access bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint) for the exact path `/api/calendar.ics`. Keep `/api/calendar-feed` behind Access and preserve `redact_query_string = true` in Worker observability. Never paste a subscription URL in logs, tickets or screenshots.
+Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint) for the exact path `/api/calendar.ics`. Keep `/api/calendar-feed` behind Access and preserve `redact_query_string = true` in Worker observability. Never paste a subscription URL in logs, tickets or screenshots.
 
 1. In **설정 → 도서관 계정 → 반납 일정 구독**, choose **구독 주소 발급**. Copy the URL before closing the dialog. Anyone with the URL can read the titles and due dates. D1 stores only a SHA-256 digest, so the app cannot show it again.
 2. Subscribe privately in your calendar app. In [Google Calendar](https://support.google.com/calendar/answer/37100?hl=en#zippy=%2Cuse-a-link-to-add-a-public-calendar), select **Other calendars → + → From URL**. Clients refresh on their own schedule and may take hours to reflect changes.
 3. Compare the subscription with your shelf after a sync. Expect one all-day event per KST due date with the count and titles of outstanding Sejong loans and KNUE loans that cannot renew or have reached the renewal limit. Returned and manual books are excluded. An empty calendar is valid.
 4. If the URL is lost or exposed, choose **구독 주소 재발급** and subscribe again, or **주소 폐기** to stop access. Both invalidate the previous personal URL immediately. The feed returns 404 for a missing, invalid or duplicate token. Remove any old copies from the calendar client.
 
-**Owner cutover.** The legacy URL remains owner-only across personal URL changes and library account changes. Verify the new subscription privately and confirm the switch before the operator removes `CALENDAR_FEED_TOKEN` separately. Confirm the old URL stops working and the personal subscription still updates. A rollback to the previous Worker disables personal feeds. Keep the new table intact.
+**One-time cleanup after #324.** The owner confirmed the personal subscription and due dates on 2026-12-26. Once the retirement build is live, open **Workers & Pages → knue-bookflow → Settings → Variables and Secrets**, remove only `CALENDAR_FEED_TOKEN` and deploy. Privately verify that the old URL returns 404 and the personal URL returns 200 with the expected due dates.
 
 ## Common Failures
 

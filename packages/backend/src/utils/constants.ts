@@ -6,7 +6,7 @@
 /**
  * The owner (admin) user. Rows that predate per-user separation were
  * backfilled to it (migration 0016), and the single library account's sync,
- * renewal, Telegram alerts and calendar feed act on its data only.
+ * renewal and Telegram alerts act on its data only.
  */
 export const OWNER_USER_ID = 1;
 

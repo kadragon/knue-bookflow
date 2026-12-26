@@ -3,10 +3,10 @@ import { createBookRepository } from '../services/book-repository';
 import { createCalendarFeedRepository } from '../services/calendar-feed-repository';
 import { createDueDateCalendar } from '../services/due-date-calendar';
 import type { Env } from '../types';
-import { MAX_RENEWALS_PER_LOAN, OWNER_USER_ID } from '../utils/constants';
+import { MAX_RENEWALS_PER_LOAN } from '../utils/constants';
 import { jsonResponse } from '../utils/response';
 
-const tokenParams = z.tuple([z.string().min(1)]);
+const tokenParams = z.tuple([z.string().regex(/^bf_[a-f0-9]{64}$/)]);
 const issueRequest = z.strictObject({ replace: z.boolean() });
 const cacheHeaders = { 'Cache-Control': 'private, no-store' };
 
@@ -23,15 +23,8 @@ function encodeDigest(hash: ArrayBuffer) {
 }
 
 async function resolveReader(token: string, env: Env) {
-  const digest = await hash(token);
-  if (
-    env.CALENDAR_FEED_TOKEN &&
-    crypto.subtle.timingSafeEqual(digest, await hash(env.CALENDAR_FEED_TOKEN))
-  ) {
-    return OWNER_USER_ID;
-  }
-  if (!/^bf_[a-f0-9]{64}$/.test(token)) return undefined;
-  return createCalendarFeedRepository(env.DB).findUserId(encodeDigest(digest));
+  const digest = encodeDigest(await hash(token));
+  return createCalendarFeedRepository(env.DB).findUserId(digest);
 }
 
 export async function handleCalendarSettings(

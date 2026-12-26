@@ -5,7 +5,7 @@
  * Worker router, handlers and repositories over the migrated schema.
  */
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   afterEach,
@@ -152,7 +152,6 @@ function scalar(sql: string): unknown {
 describe('personal calendar subscriptions', () => {
   const settings = '/api/calendar-feed';
   const feed = '/api/calendar.ics';
-  const legacy = 'synthetic-legacy';
   const read = (token: string) => call(`${feed}?token=${token}`);
   const issue = async (as: string, replace = false) => {
     const response = await call(settings, {
@@ -168,21 +167,6 @@ describe('personal calendar subscriptions', () => {
     );
     return new URL(url).searchParams.get('token') as string;
   };
-
-  beforeEach(() => {
-    env.CALENDAR_FEED_TOKEN = legacy;
-    vi.stubGlobal('crypto', {
-      getRandomValues: crypto.getRandomValues.bind(crypto),
-      subtle: {
-        digest: crypto.subtle.digest.bind(crypto.subtle),
-        sign: crypto.subtle.sign.bind(crypto.subtle),
-        verify: crypto.subtle.verify.bind(crypto.subtle),
-        importKey: crypto.subtle.importKey.bind(crypto.subtle),
-        timingSafeEqual: (a: ArrayBuffer, b: ArrayBuffer) =>
-          timingSafeEqual(new Uint8Array(a), new Uint8Array(b)),
-      },
-    });
-  });
 
   it('uses verified identity for writes and never returns a stored URL', async () => {
     for (const method of ['GET', 'PUT', 'DELETE']) {
@@ -235,7 +219,7 @@ describe('personal calendar subscriptions', () => {
              (2, 'knue', 'c-2', 'Renewable', '2026-11-01', '2026-11-30', NULL, 0, 1)`);
     const owner = await issue(ADMIN);
     const member = await issue(MEMBER);
-    for (const token of [legacy, owner, member]) {
+    for (const token of [owner, member]) {
       const reader = token === member ? 'Member' : 'Owner';
       const response = await read(token);
       expect(response.headers.get('Cache-Control')).toBe('private, no-store');
@@ -261,10 +245,8 @@ describe('personal calendar subscriptions', () => {
     expect((await read(owner)).status).toBe(200);
     await call(settings, { as: ADMIN, method: 'DELETE' });
     expect((await read(owner)).status).toBe(404);
-    expect((await read(legacy)).status).toBe(200);
     const newOwner = await issue(ADMIN);
-    delete env.CALENDAR_FEED_TOKEN;
-    expect((await read(legacy)).status).toBe(404);
+    expect((await read('synthetic-legacy')).status).toBe(404);
     expect((await read(newOwner)).status).toBe(200);
   });
 
