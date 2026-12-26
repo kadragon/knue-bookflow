@@ -445,6 +445,43 @@ describe('broadcastDueSoonBooks', () => {
       expect(fetchFn).not.toHaveBeenCalled();
     });
 
+    it('aborts a stalled send and gives the next reader a fresh timeout', async () => {
+      const timeout = vi.spyOn(AbortSignal, 'timeout');
+      const first = new AbortController();
+      timeout.mockReturnValueOnce(first.signal);
+      const fetchFn = vi.fn(
+        async (
+          _url: unknown,
+          init?: { signal?: { aborted: boolean } | null },
+        ) => {
+          if (init?.signal !== first.signal) return accepted();
+          return new Promise<Response>((_resolve, reject) => {
+            first.signal.addEventListener('abort', () =>
+              reject(new Error('timed out')),
+            );
+            first.abort();
+          });
+        },
+      );
+
+      try {
+        await expect(
+          broadcastDueSoonBooks(
+            { ...baseEnv, DB: linksDb([{ userId: 2, chatId: 20 }]) },
+            { fetchFn, bookRepository: { findDueSoonBooks } },
+          ),
+        ).rejects.toThrow('timed out');
+        expect(timeout).toHaveBeenCalledWith(5000);
+        expect(deliveries(fetchFn)).toEqual([
+          ['chat', 'loan1'],
+          [20, 'loan2'],
+        ]);
+        expect(fetchFn.mock.calls[1][1]?.signal?.aborted).toBe(false);
+      } finally {
+        timeout.mockRestore();
+      }
+    });
+
     it('tries every reader and throws the first failure', async () => {
       const fetchFn = vi
         .fn(accepted)

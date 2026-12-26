@@ -56,6 +56,7 @@ async function sendTelegramMessage(
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
   const response = await fetchFn(url, {
+    signal: AbortSignal.timeout(5000),
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
