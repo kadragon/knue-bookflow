@@ -1309,6 +1309,22 @@ describe('App Component', () => {
     },
   );
 
+  it('distinguishes a filtered shelf from an empty one', async () => {
+    const book = createBook({
+      loanState: 'returned',
+      dischargeDate: '2025-02-03',
+    });
+    mockBooks([book]);
+    renderApp();
+
+    await screen.findByText('현재 조건에 맞는 책이 없어요.');
+    expect(screen.queryByText(/책장이 비어 있어요/)).toBeNull();
+
+    fireEvent.click(screen.getByText('총'));
+    expect(await screen.findByText(book.title)).toBeDefined();
+    expect(screen.queryByText('현재 조건에 맞는 책이 없어요.')).toBeNull();
+  });
+
   describe.each([
     ['/', '책장이 비어 있어요. 새로 대출된 책이 여기에 나타납니다.'],
     ['/new-books', '해당 기간에 신착 도서가 없습니다.'],

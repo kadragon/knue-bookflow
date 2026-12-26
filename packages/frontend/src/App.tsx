@@ -337,11 +337,13 @@ function BookCard({
   );
 }
 
-function EmptyState() {
+function EmptyState({ hasBooks }: { hasBooks: boolean }) {
   return (
     <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
       <Typography>
-        책장이 비어 있어요. 새로 대출된 책이 여기에 나타납니다.
+        {hasBooks
+          ? '현재 조건에 맞는 책이 없어요.'
+          : '책장이 비어 있어요. 새로 대출된 책이 여기에 나타납니다.'}
       </Typography>
     </Box>
   );
@@ -673,7 +675,7 @@ function BookshelfPage() {
         )}
 
         {isSuccess && filtered.length === 0 ? (
-          <EmptyState />
+          <EmptyState hasBooks={data.items.length > 0} />
         ) : (
           <Box
             sx={{
