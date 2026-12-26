@@ -70,6 +70,7 @@ it('shows both libraries in settings and explains storage before submitting KNUE
     screen.getByRole('button', { name: '설정' }).getAttribute('aria-current'),
   ).toBe('page');
   expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
+  expect(screen.getByText(/매일 낮 12시.*연장.*갱신/)).toBeTruthy();
   expect(screen.getByText('국립세종도서관')).toBeTruthy();
   expect(screen.getAllByText('미연결')).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[0]);

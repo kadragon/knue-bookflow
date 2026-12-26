@@ -54,7 +54,7 @@ export class CronRunRepository implements ICronRunRepository {
                 duration_ms, detail, cron_expr
            FROM (
              SELECT *, ROW_NUMBER() OVER (PARTITION BY phase ORDER BY started_at DESC, id DESC) AS rn
-               FROM cron_runs
+               FROM cron_runs WHERE cron_expr <> 'manual'
            )
           WHERE rn = 1
           ORDER BY phase`,

@@ -1,5 +1,5 @@
 import type { Library, ReadingDates } from '@knue-bookflow/shared';
-import { jobGuard } from './library-account-repository';
+import { jobGuard, type LibraryJobLease } from './library-account-repository';
 /**
  * Book Repository
  * Data access layer for D1 database operations. Every books query is scoped
@@ -58,9 +58,9 @@ export class BookRepository {
   private readonly guard: ReturnType<typeof jobGuard>;
   constructor(
     private db: D1Database,
-    jobId?: string,
+    job?: LibraryJobLease,
   ) {
-    this.guard = jobGuard(jobId);
+    this.guard = jobGuard(job);
   }
 
   /**
@@ -526,7 +526,7 @@ export function createBookRecord(
  */
 export function createBookRepository(
   db: D1Database,
-  jobId?: string,
+  job?: LibraryJobLease,
 ): BookRepository {
-  return new BookRepository(db, jobId);
+  return new BookRepository(db, job);
 }

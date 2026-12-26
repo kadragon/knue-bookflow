@@ -245,25 +245,16 @@ describe('scheduled handler', () => {
         'a rejected message',
         () =>
           Response.json(
-            { ok: false, description: 'Bad Request: chat not found' },
+            { ok: false, description: 'private-chat-details' },
             { status: 400 },
           ),
-        /400.*chat not found/,
       ],
-      [
-        'a response without a message id',
-        () => Response.json({ ok: true }),
-        /missing result\.message_id/,
-      ],
-      [
-        'a response that is not JSON',
-        () => new Response('<html>'),
-        /missing result\.message_id/,
-      ],
-    ])('records %s as a failure', async (_name, telegram, detail) => {
+      ['a response without a message id', () => Response.json({ ok: true })],
+      ['a response that is not JSON', () => new Response('<html>')],
+    ])('records %s as a failure', async (_name, telegram) => {
       expect(await runDueSoon([dueBook], telegram)).toEqual([
         'failure',
-        expect.stringMatching(detail),
+        'Telegram delivery failed',
       ]);
     });
 
