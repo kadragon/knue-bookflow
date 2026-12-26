@@ -457,6 +457,8 @@ describe('App Component', () => {
               await vi.advanceTimersByTimeAsync(ms);
             });
           };
+          // A background tab may resume long after the last successful read.
+          vi.setSystemTime(Date.now() + 40_000);
           await advance(1500);
           expect(reads).toBe(2);
           expect(contentField()).toHaveProperty('value', '다른 노트');
