@@ -326,10 +326,16 @@ describe('processCharge', () => {
         expect(
           await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
         ).toEqual([
-          { title: sejong.title, dueDate: sejong.due_date },
+          { library: 'sejong', title: sejong.title, dueDate: sejong.due_date },
           ...(returned
             ? []
-            : [{ title: mockKakaoResponse.title, dueDate: latest.dueDate }]),
+            : [
+                {
+                  library: 'knue',
+                  title: mockKakaoResponse.title,
+                  dueDate: latest.dueDate,
+                },
+              ]),
         ]);
       } finally {
         db.close();
@@ -364,7 +370,11 @@ describe('processCharge', () => {
         cover_url: mockKakaoResponse.coverUrl,
       });
       expect(await repository.findLoansDueForReturn(OWNER_USER_ID, 1)).toEqual([
-        { title: charge.biblio.titleStatement, dueDate: renewed.dueDate },
+        {
+          library: 'knue',
+          title: charge.biblio.titleStatement,
+          dueDate: renewed.dueDate,
+        },
       ]);
 
       // A later sync that has seen the renewal can still apply a correction.
@@ -1242,15 +1252,24 @@ describe('syncBooksCore return reconciliation', () => {
         library: 'sejong',
         title: 'Sejong Book',
       });
-      const sejongEvent = { title: 'Sejong Book', dueDate: sameId.due_date };
+      const sejongEvent = {
+        library: 'sejong',
+        title: 'Sejong Book',
+        dueDate: sameId.due_date,
+      };
       const activeEvent = {
+        library: 'knue',
         title: active.biblio.titleStatement,
         dueDate: active.dueDate,
       };
       expect(await repository.findLoansDueForReturn(OWNER_USER_ID, 1)).toEqual([
         sejongEvent,
         activeEvent,
-        { title: returned.biblio.titleStatement, dueDate: returned.dueDate },
+        {
+          library: 'knue',
+          title: returned.biblio.titleStatement,
+          dueDate: returned.dueDate,
+        },
       ]);
       vi.mocked(createBookRepository).mockReturnValueOnce(repository);
       mockLibraryClient.login.mockResolvedValue(undefined);
