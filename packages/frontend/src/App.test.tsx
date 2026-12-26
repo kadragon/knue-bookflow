@@ -1525,7 +1525,12 @@ describe('App Component', () => {
     vi.mocked(window.matchMedia).mockRestore();
     mockBooks([
       createBook(),
-      createBook({ title: '먼저', dbId: 2, daysLeft: 1 }),
+      createBook({
+        title: '먼저',
+        dbId: 2,
+        daysLeft: -2,
+        dueStatus: 'overdue',
+      }),
       createBook({
         title: '다 읽은 책 제목',
         dbId: 3,
@@ -1535,6 +1540,11 @@ describe('App Component', () => {
     ]);
     renderApp();
     await screen.findByTitle('먼저');
+    expect(
+      screen.getByRole('link', {
+        name: /먼저.*2일 연체.*반납 기한 2월 10일.*직접 반납/,
+      }),
+    ).toBeDefined();
     expect(
       screen
         .getAllByRole('link', { name: /상세 보기/ })
@@ -1717,6 +1727,16 @@ describe('App Component', () => {
       '/books/1',
     ]);
     expect(screen.getByText('직접 반납')).toBeDefined();
+    expect(
+      screen
+        .getByRole('link', { name: /5일 남음.*2월 10일까지.*직접 반납/ })
+        .getAttribute('href'),
+    ).toBe('/books/2');
+    expect(
+      screen
+        .getByRole('link', { name: /5일 남음.*2월 10일까지$/ })
+        .getAttribute('href'),
+    ).toBe('/books/1');
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
     errors.mockRestore();
   });

@@ -290,7 +290,11 @@ function LoanSummary({ book }: { book: BookItem }) {
       )}
       {book.library && (
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {LIBRARY_NAMES[book.library]} · 연장 {book.renewCount}회
+          {LIBRARY_NAMES[book.library]}
+          {/* Sejong imports leave the renewal count at its database default. */}
+          {book.library === 'knue' || book.renewCount > 0
+            ? ` · 연장 ${book.renewCount}회`
+            : null}
           {book.loanOrdinal && book.loanOrdinal > 1
             ? ` · ${book.loanOrdinal}번째 대여`
             : null}

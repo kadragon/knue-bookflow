@@ -123,6 +123,16 @@ describe('BookDetailPage optimistic read-status', () => {
     },
   );
 
+  it('does not present the Sejong default as a known renewal count', async () => {
+    const book = makeBook({ library: 'sejong', renewCount: 0, loanOrdinal: 2 });
+    fetchMock.mockResolvedValue(Response.json({ book, notes: [] }));
+    renderDetail();
+    await screen.findByText(/국립세종도서관/);
+    expect(screen.queryByText(/연장 0회/)).toBeNull();
+    expect(screen.getByText(/2번째 대여/)).toBeDefined();
+    expect(screen.getByText(/직접 반납/)).toBeDefined();
+  });
+
   it('shows the loan action and repeat-loan context alongside the reading controls', async () => {
     const book = makeBook({
       renewCount: 1,

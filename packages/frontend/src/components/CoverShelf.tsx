@@ -30,7 +30,15 @@ function CoverLink({
       component={Link}
       to={`/books/${book.dbId}`}
       title={book.title}
-      aria-label={`${book.title} 상세 보기, ${book.author}`}
+      aria-label={[
+        `${book.title} 상세 보기`,
+        book.author,
+        loan?.countdown,
+        loan?.date,
+        loan?.action,
+      ]
+        .filter(Boolean)
+        .join(', ')}
       sx={{
         display: 'flex',
         flexDirection: 'column',
