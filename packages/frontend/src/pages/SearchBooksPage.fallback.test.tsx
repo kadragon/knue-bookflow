@@ -177,16 +177,13 @@ describe('SearchBooksPage external search fallback', () => {
     expect(externalCalled).toBe(0);
   });
 
-  it('only disables the card being requested while the 신청 is in flight', async () => {
+  it('disables each requested card until its own 신청 settles', async () => {
     const secondItem = {
       ...externalItem,
       isbn13: '9788966262489',
       title: '리팩터링(외부)',
     };
-    let releasePost: (() => void) | undefined;
-    const postGate = new Promise<void>((resolve) => {
-      releasePost = resolve;
-    });
+    const releasePost: Record<string, () => void> = {};
 
     fetchMock.mockImplementation(
       async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -209,10 +206,13 @@ describe('SearchBooksPage external search fallback', () => {
           );
         }
         if (url.includes('/api/book-requests') && method === 'POST') {
-          await postGate;
+          const payload = JSON.parse(String(init?.body));
+          await new Promise<void>((resolve) => {
+            releasePost[payload.isbn13] = resolve;
+          });
           return new Response(
             JSON.stringify({
-              item: { id: 1, ...externalItem, createdAt: '2026-06-05' },
+              item: { id: 1, ...payload, createdAt: '2026-06-05' },
             }),
             { status: 201, headers: { 'Content-Type': 'application/json' } },
           );
@@ -237,7 +237,19 @@ describe('SearchBooksPage external search fallback', () => {
     );
     expect((buttons[1] as HTMLButtonElement).disabled).toBe(false);
 
-    releasePost?.();
+    fireEvent.click(buttons[1]);
+    await waitFor(() =>
+      expect((buttons[1] as HTMLButtonElement).disabled).toBe(true),
+    );
+    expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+
+    releasePost[secondItem.isbn13]();
+    await waitFor(() =>
+      expect((buttons[1] as HTMLButtonElement).disabled).toBe(false),
+    );
+    expect((buttons[0] as HTMLButtonElement).disabled).toBe(true);
+
+    releasePost[externalItem.isbn13]();
     await waitFor(() =>
       expect((buttons[0] as HTMLButtonElement).disabled).toBe(false),
     );
