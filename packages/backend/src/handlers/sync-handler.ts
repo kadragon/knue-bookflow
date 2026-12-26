@@ -19,12 +19,13 @@ import {
 import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
-import { createLibraryJob } from '../services/library-job';
+import { createLibraryJob, InactiveLibraryJob } from '../services/library-job';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   DuplicatePlannedLoanError,
   type PlannedLoanRepository,
 } from '../services/planned-loan-repository';
+import { syncSejong } from '../services/sejong-sync';
 import type {
   AcqRequest,
   BookInfo,
@@ -99,6 +100,30 @@ export async function syncBooksCore(
   env: Env,
   job: ReturnType<typeof createLibraryJob>,
 ): Promise<SyncSummary> {
+  // A failed KNUE phase must not prevent a separate Sejong session.
+  let knue: SyncSummary | undefined;
+  let failure: unknown;
+  try {
+    knue = await syncKnue(env, job);
+  } catch (error) {
+    failure = error;
+  }
+  const sejong = await syncSejong(env, job.userId);
+  if (!knue) {
+    if (sejong && failure instanceof InactiveLibraryJob) return sejong;
+    throw failure;
+  }
+  if (!sejong) return knue;
+  return {
+    total_charges: knue.total_charges + sejong.total_charges,
+    added: knue.added + sejong.added,
+    updated: knue.updated + sejong.updated,
+    unchanged: knue.unchanged + sejong.unchanged,
+    returned: knue.returned + sejong.returned,
+  };
+}
+
+async function syncKnue(env: Env, job: ReturnType<typeof createLibraryJob>) {
   const client = await job.client();
   let success = false;
   try {

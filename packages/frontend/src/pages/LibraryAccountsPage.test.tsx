@@ -14,6 +14,7 @@ import type { LibraryAccount } from '../api';
 function accounts(
   state: LibraryAccount['state'],
   sejong: LibraryAccount['state'] = 'disconnected',
+  reason?: string,
 ) {
   const synced = state === 'suspended' || state === 'connected';
   return Response.json({
@@ -31,8 +32,9 @@ function accounts(
       {
         library: 'sejong',
         state: sejong,
-        lastSyncAt: null,
-        lastSyncResult: null,
+        lastSyncAt: reason ? '2026-10-15T04:05:00Z' : null,
+        lastSyncResult: reason ? 'failure' : null,
+        lastSyncReason: reason,
       },
     ],
   });
@@ -41,8 +43,11 @@ function accounts(
 async function openSettings(
   state: LibraryAccount['state'],
   sejong?: LibraryAccount['state'],
+  reason?: string,
 ) {
-  const request = vi.fn().mockResolvedValueOnce(accounts(state, sejong));
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(accounts(state, sejong, reason));
   vi.stubGlobal('fetch', (path: string, ...args: unknown[]) =>
     path === '/api/telegram/link'
       ? Promise.resolve(Response.json({ linked: false }))
@@ -181,7 +186,7 @@ it('connects and disconnects Sejong without claiming that loans have synced', as
   submitCredentials();
   expect(await screen.findByText('연결됨')).toBeTruthy();
   expect(
-    screen.getByText(/대출 기록 동기화는 아직 지원하지 않아요/),
+    screen.getByText(/대출 중인 책과 반납 내역.*자동 연장은 지원하지 않아요/),
   ).toBeTruthy();
   expect(screen.queryByText(/성공/)).toBeNull();
   expect(request).toHaveBeenLastCalledWith(
@@ -244,4 +249,10 @@ it('refreshes the suspended Sejong connection after a rejected edit and allows r
   submitCredentials();
   expect(await screen.findByText('연결됨')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(4);
+});
+
+it('shows the Sejong failure code alongside the last sync time', async () => {
+  await openSettings('connected', 'connected', 'HISTORY_PAGINATION');
+  expect(screen.getByText(/13:05.*실패/)).toBeTruthy();
+  expect(screen.getByText(/동기화 실패 코드.*HISTORY_PAGINATION/)).toBeTruthy();
 });
