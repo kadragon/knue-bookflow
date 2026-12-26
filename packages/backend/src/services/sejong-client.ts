@@ -7,7 +7,10 @@ import { sejongUserAgent } from './sejong-http';
 const origin = 'https://sejong.nl.go.kr';
 const loginURL = `${origin}/lgn/actionLogin2.do`;
 const loginPage = '/html/c7/c701.jsp';
-const loans = '/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810';
+const paths = {
+  CURRENT: '/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810',
+  HISTORY: '/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810',
+};
 
 // Public wire format from c701.jsp and /js/aes-sejong.js. This constant
 // belongs to the public form, never to credential storage.
@@ -123,14 +126,6 @@ function inspectPage(body: string) {
 }
 
 function authenticated({ elements }: ReturnType<typeof inspectPage>) {
-  if (
-    elements.some(
-      (el) =>
-        el.tagName === 'meta' &&
-        attr(el, 'http-equiv')?.toLowerCase() === 'refresh',
-    )
-  )
-    return false;
   const form = elements.find(
     (el) =>
       el.tagName === 'form' &&
@@ -157,7 +152,7 @@ function authenticated({ elements }: ReturnType<typeof inspectPage>) {
   return false;
 }
 
-export async function verifySejongLogin(input: LoginRequest) {
+export async function openSejongSession(input: LoginRequest) {
   let responseKind: ReturnType<typeof classify> | 'blocked' | 'network' =
     'network';
   function failure(
@@ -197,36 +192,72 @@ export async function verifySejongLogin(input: LoginRequest) {
     )
       return failure('SESSION_EXPIRED');
 
-    // A fresh jar handles session rotation, expiration and path restrictions.
-    // Only the fixed loans URL may receive cookies. Never follow redirects.
+    // A fresh jar per login. Only these two fixed URLs receive cookies.
     const jar = new CookieJar();
-    for (const value of response.headers.getSetCookie())
-      jar.setCookieSync(value, loginURL, { ignoreError: true });
-    const cookie = jar.getCookieStringSync(origin + loans);
-    if (!cookie) return failure();
-    const probe = await fetch(origin + loans, {
-      redirect: 'manual',
-      // This Worker's compatibility date predates RequestInit.cache.
-      headers: {
-        'User-Agent': sejongUserAgent,
-        Cookie: cookie,
-        'Cache-Control': 'no-cache, no-store',
-      },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (isBlocked(probe)) {
-      responseKind = 'blocked';
-      return failure();
+    function rotate(reply: Response, url: string) {
+      for (const value of reply.headers.getSetCookie())
+        jar.setCookieSync(value, url, { ignoreError: true });
     }
-    if (probe.status === 401 || (probe.status >= 300 && probe.status < 400))
-      return failure('SESSION_EXPIRED');
-    if (probe.status !== 200) return failure();
-    const page = await probe.text();
-    if (classify(probe, page) === 'json') return failure();
-    const html = inspectPage(page);
-    if (html.signedOut) return failure('SESSION_EXPIRED');
-    return authenticated(html) ? ({ ok: true } as const) : failure();
+    rotate(response, loginURL);
+    if (!jar.getCookieStringSync(origin + paths.CURRENT)) return failure();
+    async function read(page: keyof typeof paths) {
+      const url = origin + paths[page];
+      const cookie = jar.getCookieStringSync(url);
+      if (!cookie) return { ok: false, error: 'SESSION' } as const;
+      try {
+        const reply = await fetch(url, {
+          redirect: 'manual',
+          // This Worker's compatibility date predates RequestInit.cache.
+          headers: {
+            'User-Agent': sejongUserAgent,
+            Cookie: cookie,
+            'Cache-Control': 'no-cache, no-store',
+          },
+          signal: AbortSignal.timeout(10000),
+        });
+        if (isBlocked(reply)) return { ok: false, error: 'BLOCKED' } as const;
+        if (reply.status === 401 || (reply.status >= 300 && reply.status < 400))
+          return { ok: false, error: 'SESSION' } as const;
+        if (reply.status !== 200)
+          return { ok: false, error: 'NETWORK' } as const;
+        rotate(reply, url);
+        const body = await reply.text();
+        if (classify(reply, body) === 'json')
+          return { ok: false, error: 'SHAPE' } as const;
+        const html = inspectPage(body);
+        if (
+          html.signedOut ||
+          html.rejected ||
+          html.elements.some(
+            (el) =>
+              el.tagName === 'meta' &&
+              attr(el, 'http-equiv')?.toLowerCase() === 'refresh',
+          )
+        )
+          return { ok: false, error: 'SESSION' } as const;
+        return { ok: true, html } as const;
+      } catch {
+        return { ok: false, error: 'NETWORK' } as const;
+      }
+    }
+    return { ok: true, read, responseKind } as const;
   } catch {
     return failure();
   }
+}
+
+export async function verifySejongLogin(input: LoginRequest) {
+  const session = await openSejongSession(input);
+  if (!session.ok) return session;
+  const page = await session.read('CURRENT');
+  if (page.ok && authenticated(page.html)) return { ok: true } as const;
+  return {
+    ok: false,
+    error:
+      !page.ok && page.error === 'SESSION'
+        ? 'SESSION_EXPIRED'
+        : 'LOGIN_UNCONFIRMED',
+    responseKind:
+      !page.ok && page.error === 'BLOCKED' ? 'blocked' : session.responseKind,
+  } as const;
 }

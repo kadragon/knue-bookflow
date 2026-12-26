@@ -637,7 +637,7 @@ describe('personal KNUE jobs', () => {
       db
         .prepare("SELECT status,detail FROM cron_runs WHERE phase='sync'")
         .all(),
-    ).toEqual([{ status: 'failure', detail: 'success=2 failure=1 skipped=0' }]);
+    ).toEqual([{ status: 'failure', detail: 'success=1 failure=2 skipped=0' }]);
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toContain('owner');
     expect(notifications[0]).not.toContain('member');
@@ -655,10 +655,13 @@ describe('personal KNUE jobs', () => {
     expect(
       db
         .prepare(
-          "SELECT last_sync_result FROM library_accounts WHERE library='sejong'",
+          "SELECT last_sync_result,last_sync_reason FROM library_accounts WHERE library='sejong'",
         )
-        .get()?.last_sync_result,
-    ).toBeNull();
+        .get(),
+    ).toEqual({
+      last_sync_result: 'failure',
+      last_sync_reason: 'CREDENTIAL_UNAVAILABLE',
+    });
     expect(
       db
         .prepare('SELECT user_id,title,renew_count FROM books ORDER BY user_id')
