@@ -10,6 +10,15 @@ export function createTelegramLinkRepository(db: D1Database) {
       return row !== null;
     },
 
+    async listLinked() {
+      const { results } = await db
+        .prepare(
+          'SELECT user_id AS userId, chat_id AS chatId FROM telegram_links WHERE chat_id IS NOT NULL ORDER BY user_id',
+        )
+        .all<{ userId: number; chatId: number }>();
+      return results;
+    },
+
     async issue(userId: number, digest: string): Promise<boolean> {
       const result = await db
         .prepare(

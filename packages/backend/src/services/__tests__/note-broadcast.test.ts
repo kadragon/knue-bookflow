@@ -203,13 +203,48 @@ describe('formatDueSoonMessage', () => {
     const secondIdx = msg.indexOf('Second');
     expect(firstIdx).toBeLessThan(secondIdx);
   });
+
+  it('names each library and shows renewals only for KNUE', () => {
+    const book: BookRecord = {
+      charge_id: 'c1',
+      isbn: '9780000000001',
+      title: 'KNUE loan',
+      author: '저자',
+      publisher: null,
+      cover_url: null,
+      description: null,
+      charge_date: '2025-01-01',
+      due_date: '2025-01-16',
+      renew_count: 0,
+      isbn13: null,
+      pub_date: null,
+      library: 'knue',
+    };
+
+    const lines = formatDueSoonMessage([
+      book,
+      { ...book, title: 'Sejong loan', library: 'sejong' },
+    ]).split('\n');
+
+    expect(lines.slice(2)).toEqual([
+      '• KNUE loan — 한국교원대학교 도서관 — 2025\\-01\\-16 \\(1일 남음\\) / 연장 가능 1회',
+      '• Sejong loan — 국립세종도서관 — 2025\\-01\\-16 \\(1일 남음\\)',
+    ]);
+  });
 });
 
 describe('broadcastDueSoonBooks', () => {
+  const linksDb = (results: { userId: number; chatId: number }[]) => {
+    const prepare = vi.fn(() => ({
+      all: async () => ({ results: [...results] }),
+    }));
+    return { prepare } as unknown as D1Database;
+  };
+
   const baseEnv = {
     TELEGRAM_BOT_TOKEN: 'token',
     TELEGRAM_CHAT_ID: 'chat',
-    DB: {} as D1Database,
+    DB: linksDb([]),
     ASSETS: {} as Fetcher,
     KAKAO_REST_API_KEY: '',
     ENVIRONMENT: 'test',
@@ -353,5 +388,110 @@ describe('broadcastDueSoonBooks', () => {
     await expect(
       broadcastDueSoonBooks(baseEnv, { bookRepository }),
     ).rejects.toThrow('DB error');
+  });
+
+  describe('recipients', () => {
+    const accepted = async () => Response.json({ result: { message_id: 1 } });
+
+    // Each reader has one loan titled after their user id.
+    const findDueSoonBooks = async (userId: number): Promise<BookRecord[]> => [
+      {
+        charge_id: `c${userId}`,
+        isbn: '9780000000001',
+        title: `loan${userId}`,
+        author: '저자',
+        publisher: null,
+        cover_url: null,
+        description: null,
+        charge_date: '2025-01-01',
+        due_date: '2025-01-18',
+        renew_count: 0,
+        isbn13: null,
+        pub_date: null,
+      },
+    ];
+
+    // Returns [chat_id, loan title] for every attempted message.
+    const deliveries = (fetchFn: ReturnType<typeof vi.fn>) =>
+      fetchFn.mock.calls.map(([, init]) => {
+        const body = JSON.parse(init.body as string);
+        return [body.chat_id, body.text.match(/loan\d+/)[0]];
+      });
+
+    it.each(['', '20'])(
+      'keeps a member chat private when the legacy value is "%s"',
+      async (legacy) => {
+        const DB = linksDb([{ userId: 2, chatId: 20 }]);
+        const fetchFn = vi.fn(accepted);
+        const outcome = await broadcastDueSoonBooks(
+          { ...baseEnv, DB, TELEGRAM_CHAT_ID: legacy },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        );
+        expect(outcome).toBe('sent');
+        expect(deliveries(fetchFn)).toEqual([[20, 'loan2']]);
+        expect(DB.prepare).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('skips when nobody is linked and the legacy chat is unset', async () => {
+      const fetchFn = vi.fn(accepted);
+
+      const outcome = await broadcastDueSoonBooks(
+        { ...baseEnv, TELEGRAM_CHAT_ID: '' },
+        { fetchFn, bookRepository: { findDueSoonBooks } },
+      );
+
+      expect(outcome).toBe('missing_credentials');
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('tries every reader and throws the first failure', async () => {
+      const fetchFn = vi
+        .fn(accepted)
+        .mockResolvedValueOnce(new Response(null, { status: 403 }));
+      const bookRepository = {
+        findDueSoonBooks: async (userId: number) => {
+          if (userId === OWNER_USER_ID) throw new Error('lookup failed');
+          return findDueSoonBooks(userId);
+        },
+      };
+
+      await expect(
+        broadcastDueSoonBooks(
+          {
+            ...baseEnv,
+            DB: linksDb([
+              { userId: OWNER_USER_ID, chatId: 11 },
+              { userId: 2, chatId: 20 },
+              { userId: 3, chatId: 30 },
+            ]),
+          },
+          { fetchFn, bookRepository },
+        ),
+      ).rejects.toThrow('lookup failed');
+      expect(deliveries(fetchFn)).toEqual([
+        [20, 'loan2'],
+        [30, 'loan3'],
+      ]);
+    });
+
+    it('does not fall back to the legacy chat when the link lookup fails', async () => {
+      const fetchFn = vi.fn(accepted);
+      const DB = {
+        prepare: () => ({
+          all: async () => {
+            throw new Error('links failed');
+          },
+        }),
+      } as unknown as D1Database;
+
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow('links failed');
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
   });
 });
