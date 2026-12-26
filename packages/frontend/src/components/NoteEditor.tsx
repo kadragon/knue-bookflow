@@ -80,7 +80,7 @@ function NoteReview({
       spacing={1.5}
       sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}
     >
-      <Typography variant="subtitle2" color="primary.dark">
+      <Typography variant="subtitle2" color="text.primary">
         AI 맞춤법 제안
       </Typography>
       <Box
@@ -279,7 +279,7 @@ export function NoteEditor({
                     <Chip
                       label={`p. ${note.pageNumber}`}
                       size="small"
-                      color="primary"
+                      color="secondary"
                     />
                   )}
                   <Box sx={{ ml: 'auto' }}>
@@ -311,7 +311,7 @@ export function NoteEditor({
                     whiteSpace: 'pre-wrap',
                     pl: 1,
                     borderLeft: 3,
-                    borderColor: 'primary.main',
+                    borderColor: 'secondary.main',
                   }}
                 >
                   {note.content}

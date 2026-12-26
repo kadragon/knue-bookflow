@@ -1,4 +1,4 @@
-import type { BookSource, DueStatus, LoanState } from './api';
+import type { BookItem, BookSource, DueStatus, LoanState } from './api';
 
 type ActiveLoanChipColor = 'error' | 'warning' | 'success';
 export type LoanStatusChipColor = 'default' | 'info' | ActiveLoanChipColor;
@@ -42,6 +42,14 @@ export function shouldShowDdayChip(
   source: BookSource = 'library',
 ): boolean {
   return loanState === 'on_loan' && source === 'library';
+}
+
+// Only highlight known manual returns. The shelf response omits renewal eligibility.
+export function getDdayChipColor({
+  library,
+  renewCount,
+}: Pick<BookItem, 'library' | 'renewCount'>) {
+  return library === 'sejong' || renewCount > 0 ? 'primary' : 'default';
 }
 
 export function formatDdayLabel(daysLeft: number): string {

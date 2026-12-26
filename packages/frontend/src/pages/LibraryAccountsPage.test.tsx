@@ -74,7 +74,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('shows both libraries in settings and explains storage before submitting KNUE credentials', async () => {
   const { request, client } = await openSettings('disconnected');
   expect(
-    screen.getByRole('button', { name: '설정' }).getAttribute('aria-current'),
+    screen.getByRole('link', { name: '설정' }).getAttribute('aria-current'),
   ).toBe('page');
   expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
   expect(screen.getByText(/매일 낮 12시.*연장.*갱신/)).toBeTruthy();

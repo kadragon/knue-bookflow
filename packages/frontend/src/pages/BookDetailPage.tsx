@@ -41,6 +41,7 @@ import {
   type ReadStatus,
   updateReadingDates,
 } from '../api';
+import { BookCover } from '../components/BookCover';
 import { Header } from '../components/Header';
 import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
@@ -49,6 +50,7 @@ import { proofreadInterval, useNoteEditor } from '../hooks/useNoteEditor';
 import { useReadStatusMutation } from '../hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
+  getDdayChipColor,
   getLoanStatusChip,
   shouldShowDdayChip,
 } from '../loanStatusPresentation';
@@ -219,35 +221,7 @@ function BookInfoPanel({
       <Stack spacing={3}>
         {/* Cover Image */}
         <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-          {book.coverUrl ? (
-            <Box
-              component="img"
-              src={book.coverUrl}
-              alt={book.title}
-              sx={{
-                width: '100%',
-                maxWidth: 200,
-                borderRadius: 1,
-                boxShadow: 2,
-              }}
-            />
-          ) : (
-            <Box
-              sx={{
-                width: 200,
-                height: 280,
-                borderRadius: 1,
-                bgcolor: 'action.hover',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Typography variant="caption" color="text.secondary">
-                No Cover
-              </Typography>
-            </Box>
-          )}
+          <BookCover book={book} width={200} fit="contain" />
         </Box>
 
         {/* Title and Author */}
@@ -295,7 +269,7 @@ function BookInfoPanel({
               {book.renewCount > 0 && (
                 <Chip
                   label={`연장 ${book.renewCount}회`}
-                  color="primary"
+                  color="secondary"
                   size="small"
                   variant="outlined"
                 />
@@ -303,6 +277,7 @@ function BookInfoPanel({
               {shouldShowDdayChip(book.loanState, book.source) && (
                 <Chip
                   label={formatDdayLabel(book.daysLeft)}
+                  color={getDdayChipColor(book)}
                   size="small"
                   variant="outlined"
                 />
@@ -483,16 +458,19 @@ export default function BookDetailPage() {
 
   if (!bookId) {
     return (
-      <Container maxWidth="lg" sx={{ py: 4 }}>
-        <Alert severity="error">잘못된 책 ID입니다.</Alert>
-      </Container>
+      <>
+        <Header title="책 상세" />
+        <Container maxWidth="lg" sx={{ py: 4 }}>
+          <Alert severity="error">잘못된 책 ID입니다.</Alert>
+        </Container>
+      </>
     );
   }
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <Header
-        title="Book Detail"
+        title="책 상세"
         leading={
           <IconButton
             onClick={() => navigate('/')}

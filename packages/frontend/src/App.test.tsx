@@ -345,8 +345,7 @@ describe('App Component', () => {
       await waitFor(() =>
         expect(client.isFetching({ queryKey: ['practice'] })).toBe(0),
       );
-      const nav = within(screen.getByRole('navigation'));
-      fireEvent.click(nav.getByText('내 책장'));
+      fireEvent.click(within(screen.getByRole('navigation')).getByText('책장'));
       if (path === '/') {
         fireEvent.click(await screen.findByText('작성'));
       } else {
@@ -1084,7 +1083,7 @@ describe('App Component', () => {
       // Keep the detail GET pending so the page renders the cached entry.
       fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
       fireEvent.click(screen.getByText('테스트책'));
-      await screen.findByText('Book Detail');
+      await screen.findByRole('heading', { name: '책 상세' });
       expect(
         screen
           .getByRole('button', { name: '완독' })
@@ -1155,7 +1154,7 @@ describe('App Component', () => {
       fireEvent.click(await screen.findByRole('button', { name: '완독' }));
       await waitFor(() => expect(answers).toHaveLength(1));
       fireEvent.click(screen.getByText('테스트책'));
-      await screen.findByText('Book Detail');
+      await screen.findByRole('heading', { name: '책 상세' });
       const cached = () => [
         client.getQueryData<{ book: BookItem }>(['book', 1])?.book.readStatus,
         client.getQueryData<{ items: BookItem[] }>(['books'])?.items[0]
@@ -1361,14 +1360,14 @@ describe('App Component', () => {
       await waitFor(() => expect(changes).toHaveLength(1));
       await saveNote();
       const nav = within(screen.getByRole('navigation'));
-      fireEvent.click(nav.getByText('검색'));
+      fireEvent.click(nav.getByText('찾기'));
       await waitFor(() => expect(screen.queryByText('테스트책')).toBeNull());
 
       changes[0](true);
       await new Promise((resolve) => setTimeout(resolve, 50));
       for (const release of releaseListGets) release();
       await new Promise((resolve) => setTimeout(resolve, 50));
-      fireEvent.click(nav.getByText('내 책장'));
+      fireEvent.click(within(screen.getByRole('navigation')).getByText('책장'));
 
       expect(await screen.findByText('노트 1개')).toBeDefined();
       expect(isFinished(0)).toBe(true);
@@ -1381,7 +1380,7 @@ describe('App Component', () => {
         fireEvent.click(finishButton(0));
         await waitFor(() => expect(changes).toHaveLength(1));
         fireEvent.click(screen.getByText('다른책'));
-        await screen.findByText('Book Detail');
+        await screen.findByRole('heading', { name: '책 상세' });
         fireEvent.click(await screen.findByRole('button', { name: '완독' }));
         await waitFor(() => expect(changes).toHaveLength(2));
         fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
@@ -1453,7 +1452,10 @@ describe('App Component', () => {
         );
 
         const nav = within(screen.getByRole('navigation'));
-        fireEvent.click(nav.getByText(from));
+        fireEvent.click(nav.getByText('찾기'));
+        if (from === '신작') {
+          fireEvent.click(screen.getByRole('link', { name: '신작' }));
+        }
         if (from === '검색') {
           fireEvent.change(screen.getByRole('textbox'), {
             target: { value: 'book' },
@@ -1469,7 +1471,9 @@ describe('App Component', () => {
         fireEvent.click(addButton);
         await screen.findByText('대출 예정에 추가했어요.');
 
-        fireEvent.click(nav.getByText('대출 예정'));
+        fireEvent.click(
+          within(screen.getByRole('navigation')).getByText('대출 예정'),
+        );
         expect(await screen.findByText('추가한 책')).toBeDefined();
       } finally {
         vi.unstubAllGlobals();
@@ -1553,8 +1557,8 @@ describe('App Component', () => {
   it('renders without crashing', () => {
     renderApp();
 
-    // Check for the "Bookshelf" title which is in the App component
-    expect(screen.getByText('Bookshelf')).toBeDefined();
+    expect(screen.getByRole('heading', { name: '책장' })).toBeDefined();
+    expect(document.title).toBe('책장 · BookFlow');
   });
 
   it.each([true, false])(

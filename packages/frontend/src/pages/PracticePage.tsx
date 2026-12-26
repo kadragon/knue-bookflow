@@ -26,6 +26,8 @@ import {
 import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useReducer, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
+import { Header } from '../components/Header';
+import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
 
@@ -277,46 +279,28 @@ export default function PracticePage() {
     <Box
       sx={{
         minHeight: '100vh',
-        backgroundColor: '#f2ede5',
-        pb: 8,
+        backgroundColor: 'background.default',
+        pb: PAGE_CONTAINER_PADDING_BOTTOM,
         // Print: no extra padding/height so nothing spills onto a second page
         '@media print': { minHeight: 0, pb: 0, backgroundColor: '#fff' },
       }}
     >
+      <Header title="연습장" />
       {/* Controls — hidden in print */}
       <Box
         sx={{
           displayPrint: 'none',
           px: 3,
           py: 1.5,
-          backgroundColor: '#faf7f2',
-          borderBottom: '1px solid rgba(0,0,0,0.08)',
+          backgroundColor: 'background.paper',
+          borderBottom: 1,
+          borderColor: 'divider',
           display: 'flex',
           flexWrap: 'wrap',
           gap: 2,
           alignItems: 'center',
         }}
       >
-        {/* Title */}
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mr: 1 }}>
-          <CreateIcon
-            sx={{ fontSize: 18, color: 'text.secondary', opacity: 0.7 }}
-          />
-          <Typography
-            sx={{
-              fontFamily: '"Fraunces", serif',
-              fontWeight: 700,
-              fontSize: '1.05rem',
-              letterSpacing: '-0.01em',
-              color: 'text.primary',
-            }}
-          >
-            글씨 연습장
-          </Typography>
-        </Box>
-
-        <Divider orientation="vertical" flexItem sx={{ opacity: 0.4 }} />
-
         {/* Opacity */}
         <Box sx={{ width: 130 }}>
           <Typography
@@ -327,13 +311,14 @@ export default function PracticePage() {
             글자 농도
           </Typography>
           <Slider
+            aria-label="글자 농도"
             value={opacity}
             min={0.1}
             max={0.6}
             step={0.05}
             onChange={(_e, v) => setOpacity(v as number)}
             size="small"
-            sx={{ color: 'text.secondary' }}
+            sx={{ color: 'text.secondary', py: '21px' }}
           />
         </Box>
 
@@ -368,7 +353,6 @@ export default function PracticePage() {
               fontSize: '0.75rem',
               px: 1.5,
               py: 0.5,
-              borderColor: 'rgba(0,0,0,0.15)',
             },
           }}
         >
@@ -384,7 +368,7 @@ export default function PracticePage() {
             size="small"
             onClick={handleEditStart}
             disabled={!data || isFetching || editing || saving || redrawing}
-            sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
+            sx={{ color: 'text.secondary' }}
           >
             수정
           </Button>
@@ -394,7 +378,7 @@ export default function PracticePage() {
             size="small"
             onClick={handleRedraw}
             disabled={editing || saving || redrawing}
-            sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
+            sx={{ color: 'text.secondary' }}
           >
             다시 뽑기
           </Button>
@@ -404,11 +388,6 @@ export default function PracticePage() {
             size="small"
             onClick={handlePrint}
             disabled={!data}
-            sx={{
-              backgroundColor: '#4a5568',
-              '&:hover': { backgroundColor: '#2d3748' },
-              boxShadow: 'none',
-            }}
           >
             인쇄
           </Button>
@@ -422,8 +401,9 @@ export default function PracticePage() {
             displayPrint: 'none',
             px: 3,
             py: 2,
-            backgroundColor: '#faf7f2',
-            borderBottom: '1px solid rgba(0,0,0,0.08)',
+            backgroundColor: 'background.paper',
+            borderBottom: 1,
+            borderColor: 'divider',
             display: 'flex',
             flexDirection: 'column',
             gap: 1,
@@ -439,7 +419,6 @@ export default function PracticePage() {
             size="small"
             label="노트 내용 수정"
             autoFocus
-            sx={{ backgroundColor: '#fff' }}
           />
           {saveError && (
             <Typography variant="caption" color="error">
@@ -460,11 +439,6 @@ export default function PracticePage() {
               variant="contained"
               onClick={handleEditSave}
               disabled={saving || !draft.trim()}
-              sx={{
-                backgroundColor: '#4a5568',
-                '&:hover': { backgroundColor: '#2d3748' },
-                boxShadow: 'none',
-              }}
             >
               저장
             </Button>
@@ -483,7 +457,7 @@ export default function PracticePage() {
       {/* Sheet area */}
       {isPending && (
         <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
-          <CircularProgress size={32} sx={{ color: '#8a7a6a' }} />
+          <CircularProgress size={32} />
         </Box>
       )}
 
@@ -497,7 +471,7 @@ export default function PracticePage() {
             disabled={redrawing}
             variant="outlined"
             size="small"
-            sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
+            sx={{ color: 'text.secondary' }}
           >
             다시 시도
           </Button>
@@ -515,11 +489,10 @@ export default function PracticePage() {
             gap: 1.5,
           }}
         >
-          <CreateIcon sx={{ fontSize: 40, color: 'rgba(0,0,0,0.18)' }} />
+          <CreateIcon sx={{ fontSize: 40, color: 'text.secondary' }} />
           <Typography
             sx={{
               color: 'text.secondary',
-              fontFamily: '"Fraunces", serif',
               fontSize: '1rem',
               letterSpacing: '0.01em',
             }}
@@ -533,94 +506,98 @@ export default function PracticePage() {
       )}
 
       {data && (
-        <Box
-          className="practice-sheet"
-          sx={{
-            // Screen: centered paper, exactly one A4 landscape page
-            width: '297mm',
-            height: '210mm',
-            overflow: 'hidden',
-            display: 'flex',
-            flexDirection: 'column',
-            mx: 'auto',
-            mt: 3,
-            backgroundColor: '#fffef9',
-            boxShadow:
-              '0 4px 24px rgba(0,0,0,0.10), 0 1px 4px rgba(0,0,0,0.06)',
-            p: '12mm',
-            boxSizing: 'border-box',
-            // Print: fill the single page; overflow stays clipped
-            '@media print': {
-              width: '100%',
-              height: '185mm',
-              mx: 0,
-              mt: 0,
-              boxShadow: 'none',
-              p: 0,
-              backgroundColor: '#fff',
-              pageBreakInside: 'avoid',
-              breakInside: 'avoid',
-            },
-          }}
-        >
-          {/* Header */}
+        <Box sx={{ '@media screen': { overflowX: 'auto' } }}>
           <Box
+            className="practice-sheet"
             sx={{
-              mb: `${(fontSize + 8) * 0.5}px`,
-              pb: `${(fontSize + 8) * 0.5}px`,
-              borderBottom: '1px solid rgba(0,0,0,0.12)',
-              '@media print': { borderBottom: '1px solid #ccc' },
+              // Screen: centered paper, exactly one A4 landscape page
+              width: '297mm',
+              height: '210mm',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              mx: 'auto',
+              mt: 3,
+              backgroundColor: '#fff',
+              colorScheme: 'light',
+              overflowWrap: 'normal',
+              boxShadow:
+                '0 4px 24px rgba(0,0,0,0.10), 0 1px 4px rgba(0,0,0,0.06)',
+              p: '12mm',
+              boxSizing: 'border-box',
+              // Print: fill the single page; overflow stays clipped
+              '@media print': {
+                width: '100%',
+                height: '185mm',
+                mx: 0,
+                mt: 0,
+                boxShadow: 'none',
+                p: 0,
+                backgroundColor: '#fff',
+                pageBreakInside: 'avoid',
+                breakInside: 'avoid',
+              },
             }}
           >
-            <Typography
-              variant="caption"
+            {/* Header */}
+            <Box
               sx={{
-                display: 'block',
-                color: 'text.secondary',
-                fontFamily: PRACTICE_FONT,
-                lineHeight: 1.5,
-                fontSize: '0.72rem',
-                letterSpacing: '0.02em',
-                '@media print': { color: '#666' },
+                mb: `${(fontSize + 8) * 0.5}px`,
+                pb: `${(fontSize + 8) * 0.5}px`,
+                borderBottom: '1px solid rgba(0,0,0,0.12)',
+                '@media print': { borderBottom: '1px solid #ccc' },
               }}
             >
-              {sheetDay} · {data.book.title} · {data.book.author}
-              {data.note.pageNumber ? ` · p.${data.note.pageNumber}` : ''}
-            </Typography>
-          </Box>
-
-          {/* Traceable content — fills the remaining sheet height, clipped by overflow */}
-          <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-            {guide === 'grid' ? (
-              <GridSheet
-                content={fillPracticeContent(data.note.content)}
-                cell={fontSize + 8}
-                fontSize={fontSize}
-                opacity={opacity}
-              />
-            ) : (
               <Typography
-                component="pre"
+                variant="caption"
                 sx={{
+                  display: 'block',
+                  color: '#605750',
                   fontFamily: PRACTICE_FONT,
-                  fontSize: `${fontSize}px`,
-                  lineHeight: `${fontSize + 8}px`,
-                  color: `rgba(0,0,0,${opacity})`,
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-word',
-                  m: 0,
-                  p: 0,
-                  height: '100%',
-                  backgroundImage: guideBackground(guide, fontSize + 8),
-                  backgroundSize: `100% ${fontSize + 8}px`,
-                  backgroundPosition: '0 0',
-                  WebkitPrintColorAdjust: 'exact',
-                  printColorAdjust: 'exact',
+                  lineHeight: 1.5,
+                  fontSize: '0.72rem',
+                  letterSpacing: '0.02em',
+                  '@media print': { color: '#666' },
                 }}
               >
-                {fillPracticeContent(data.note.content)}
+                {sheetDay} · {data.book.title} · {data.book.author}
+                {data.note.pageNumber ? ` · p.${data.note.pageNumber}` : ''}
               </Typography>
-            )}
+            </Box>
+
+            {/* Traceable content — fills the remaining sheet height, clipped by overflow */}
+            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+              {guide === 'grid' ? (
+                <GridSheet
+                  content={fillPracticeContent(data.note.content)}
+                  cell={fontSize + 8}
+                  fontSize={fontSize}
+                  opacity={opacity}
+                />
+              ) : (
+                <Typography
+                  component="pre"
+                  sx={{
+                    fontFamily: PRACTICE_FONT,
+                    fontSize: `${fontSize}px`,
+                    lineHeight: `${fontSize + 8}px`,
+                    color: `rgba(0,0,0,${opacity})`,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    m: 0,
+                    p: 0,
+                    height: '100%',
+                    backgroundImage: guideBackground(guide, fontSize + 8),
+                    backgroundSize: `100% ${fontSize + 8}px`,
+                    backgroundPosition: '0 0',
+                    WebkitPrintColorAdjust: 'exact',
+                    printColorAdjust: 'exact',
+                  }}
+                >
+                  {fillPracticeContent(data.note.content)}
+                </Typography>
+              )}
+            </Box>
           </Box>
         </Box>
       )}

@@ -159,7 +159,7 @@ function NewBookCard({
               label={book.materialType}
               size="small"
               variant="outlined"
-              color="primary"
+              color="secondary"
             />
           )}
           {book.year && (
@@ -276,7 +276,7 @@ export default function NewBooksPage() {
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <Header
-        title="New Books"
+        title="신작"
         actions={
           <IconButton
             onClick={() => refetch()}

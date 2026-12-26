@@ -13,7 +13,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const book = { title: 'Book', isbn: '9780000000001', coverUrl: null };
+const book = {
+  title: 'Book',
+  author: 'Author',
+  isbn: '9780000000001',
+  coverUrl: null,
+};
 const hit = () => Response.json({ book: { coverUrl: '/kakao.jpg' } });
 
 function setup() {
@@ -63,10 +68,12 @@ it('keeps library images, skips missing ISBNs and replaces broken images', () =>
     </>,
   );
   near(true);
-  const img = screen.getByRole('img');
+  const img = screen.getByRole('img', { name: 'Book' });
   expect(img.getAttribute('src')).toBe('/library.jpg');
   fireEvent.error(img);
-  expect(screen.getByText('No Cover')).toBeTruthy();
+  expect(
+    screen.getAllByRole('img', { name: 'Book 표지, Author' }),
+  ).toHaveLength(2);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -81,11 +88,11 @@ it('shares only nearby ISBN lookups across both lists and falls back on image er
   );
   expect(fetch).not.toHaveBeenCalled();
   near(true);
-  const imgs = await screen.findAllByRole('img');
+  const imgs = await screen.findAllByRole('img', { name: 'Book' });
   expect(imgs).toHaveLength(2);
   expect(imgs[0].getAttribute('src')).toBe('/kakao.jpg');
   fireEvent.error(imgs[0]);
-  expect(screen.getByTestId('AutoStoriesIcon')).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Book 표지, Author' })).toBeTruthy();
   near(false);
   near(true);
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -110,7 +117,9 @@ it('limits concurrent requests and skips queued cards scrolled out of view', asy
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(5));
   expect(fetch.mock.calls[4][0]).toBe('/api/isbn/9780000000005');
   for (const done of release.slice(1)) done();
-  await waitFor(() => expect(screen.getAllByRole('img')).toHaveLength(5));
+  await waitFor(() =>
+    expect(screen.getAllByRole('img', { name: 'Book' })).toHaveLength(5),
+  );
 });
 
 it('retries transient errors on re-entry without storing a miss', async () => {
@@ -125,9 +134,9 @@ it('retries transient errors on re-entry without storing a miss', async () => {
       'error',
     ),
   );
-  expect(screen.getByText('No Cover')).toBeTruthy();
+  expect(screen.getByRole('img', { name: 'Book 표지, Author' })).toBeTruthy();
   near(false);
   near(true);
-  await screen.findByRole('img');
+  await screen.findByRole('img', { name: 'Book' });
   expect(fetch).toHaveBeenCalledTimes(2);
 });

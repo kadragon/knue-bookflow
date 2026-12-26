@@ -10,7 +10,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  CardMedia,
   Chip,
   CircularProgress,
   Container,
@@ -36,7 +35,7 @@ import {
   type ReadStatus,
   triggerWorkflow,
 } from './api';
-import { BottomNavigation } from './components/BottomNavigation';
+import { BookCover } from './components/BookCover';
 import { Header } from './components/Header';
 import { ManualBookRegisterButton } from './components/ManualBookRegisterButton';
 import { ManualBookRegisterDialog } from './components/ManualBookRegisterDialog';
@@ -53,6 +52,7 @@ import { proofreadInterval, useNoteEditor } from './hooks/useNoteEditor';
 import { useReadStatusMutation } from './hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
+  getDdayChipColor,
   getLoanStatusChip,
   shouldShowDdayChip,
 } from './loanStatusPresentation';
@@ -172,35 +172,7 @@ function BookCard({
         aria-label={`${book.title} 상세 보기`}
         tabIndex={-1}
       >
-        {book.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={book.coverUrl}
-            alt={book.title}
-            sx={{
-              width: 110,
-              height: 150,
-              borderRadius: 1,
-              objectFit: 'cover',
-            }}
-          />
-        ) : (
-          <Box
-            sx={{
-              width: 110,
-              height: 150,
-              borderRadius: 1,
-              bgcolor: 'action.hover',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary">
-              No Cover
-            </Typography>
-          </Box>
-        )}
+        <BookCover book={book} width={110} height={150} />
       </ButtonBase>
       <CardContent
         sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 1 }}
@@ -261,7 +233,7 @@ function BookCard({
           {book.renewCount > 0 && (
             <Chip
               label={`연장 ${book.renewCount}회`}
-              color="primary"
+              color="secondary"
               size="small"
               variant="outlined"
             />
@@ -269,7 +241,7 @@ function BookCard({
           {book.loanOrdinal && book.loanOrdinal > 1 && (
             <Chip
               label={`${book.loanOrdinal}번째 대여`}
-              color="primary"
+              color="secondary"
               size="small"
               variant="outlined"
             />
@@ -277,6 +249,7 @@ function BookCard({
           {shouldShowDdayChip(book.loanState, book.source) && (
             <Chip
               label={formatDdayLabel(book.daysLeft)}
+              color={getDdayChipColor(book)}
               size="small"
               variant="outlined"
             />
@@ -460,7 +433,7 @@ function ShelfStats({
         key: 'on_loan' as StatFilter,
         label: '대여중',
         value: stats.onLoan,
-        color: 'primary.main',
+        color: 'info.main',
       },
       {
         key: 'incomplete' as StatFilter,
@@ -636,7 +609,7 @@ function BookshelfPage() {
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       {/* Trace: spec_id: SPEC-scheduler-001, task_id: TASK-070 */}
       <Header
-        title="Bookshelf"
+        title="책장"
         actions={
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <ManualBookRegisterButton onClick={() => setIsRegisterOpen(true)} />
@@ -750,21 +723,18 @@ function BookshelfPage() {
 // Trace: spec_id: SPEC-book-detail-001, SPEC-new-books-001, SPEC-search-001, SPEC-loan-plan-001, task_id: TASK-030, TASK-new-books, TASK-search, TASK-043
 export default function App() {
   return (
-    <>
-      <Routes>
-        <Route path="/" element={<BookshelfPage />} />
-        <Route path="/books/:id" element={<BookDetailPage />} />
-        <Route path="/planned" element={<PlannedLoansPage />} />
-        <Route path="/new-books" element={<NewBooksPage />} />
-        <Route path="/search" element={<SearchBooksPage />} />
-        <Route path="/requests" element={<BookRequestsPage />} />
-        <Route
-          path="/settings/library-accounts"
-          element={<LibraryAccountsPage />}
-        />
-        <Route path="/practice" element={<PracticePage />} />
-      </Routes>
-      <BottomNavigation />
-    </>
+    <Routes>
+      <Route path="/" element={<BookshelfPage />} />
+      <Route path="/books/:id" element={<BookDetailPage />} />
+      <Route path="/planned" element={<PlannedLoansPage />} />
+      <Route path="/new-books" element={<NewBooksPage />} />
+      <Route path="/search" element={<SearchBooksPage />} />
+      <Route path="/requests" element={<BookRequestsPage />} />
+      <Route
+        path="/settings/library-accounts"
+        element={<LibraryAccountsPage />}
+      />
+      <Route path="/practice" element={<PracticePage />} />
+    </Routes>
   );
 }

@@ -176,7 +176,7 @@ function SearchBookCard({
             <Chip
               label={branchInfo}
               size="small"
-              color="primary"
+              color="secondary"
               variant="outlined"
             />
           )}
@@ -484,7 +484,7 @@ export default function SearchBooksPage() {
                       count={totalPages}
                       page={pageParam}
                       onChange={handlePageChange}
-                      color="primary"
+                      color="secondary"
                       size="large"
                       showFirstButton
                       showLastButton
