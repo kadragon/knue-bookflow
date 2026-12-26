@@ -105,6 +105,21 @@ describe('KakaoClient', () => {
       );
     });
 
+    it('keeps exact matches alongside malformed rows and prefers a cover', async () => {
+      mockDocsOnce([{}, { ...sampleDoc, thumbnail: '' }, sampleDoc]);
+      expect((await client.lookupByIsbn('9780132350884'))?.coverUrl).toBe(
+        sampleDoc.thumbnail,
+      );
+    });
+
+    it('keeps metadata when a book has no thumbnail field', async () => {
+      mockDocsOnce([{ ...sampleDoc, thumbnail: undefined }]);
+      expect(await client.lookupByIsbn('9780132350884')).toMatchObject({
+        title: sampleDoc.title,
+        coverUrl: '',
+      });
+    });
+
     it('maps a Kakao document to BookInfo', async () => {
       mockDocsOnce([sampleDoc]);
 

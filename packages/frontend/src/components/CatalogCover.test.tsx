@@ -22,7 +22,9 @@ function setup() {
     'IntersectionObserver',
     class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
-        callbacks.push((near) => callback([{ isIntersecting: near }]));
+        callbacks.push((near) =>
+          callback([{ isIntersecting: !near }, { isIntersecting: near }]),
+        );
       }
       observe() {}
       disconnect() {}
@@ -119,7 +121,7 @@ it('retries transient errors on re-entry without storing a miss', async () => {
   show(<CatalogCover book={book} layout="search" />);
   near(true);
   await waitFor(() =>
-    expect(client.getQueryState(['book-detail', book.isbn])?.status).toBe(
+    expect(client.getQueryState(['catalog-cover', book.isbn])?.status).toBe(
       'error',
     ),
   );

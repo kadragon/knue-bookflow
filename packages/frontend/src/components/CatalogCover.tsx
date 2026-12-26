@@ -44,7 +44,7 @@ export function CatalogCover({ book, layout }: Props) {
     )
       return;
     const observer = new IntersectionObserver(
-      ([entry]) => setNear(entry.isIntersecting),
+      (entries) => setNear(entries[entries.length - 1].isIntersecting),
       { rootMargin: '240px' },
     );
     observer.observe(ref.current);
@@ -54,7 +54,7 @@ export function CatalogCover({ book, layout }: Props) {
   // Detach from the query on scroll-out so React Query cancels obsolete work.
   const target = near && needsLookup ? isbn : null;
   const { data } = useQuery({
-    queryKey: ['book-detail', target],
+    queryKey: ['catalog-cover', target],
     queryFn: ({ signal }) => (target ? lookup(target, signal) : null),
     enabled: !!target,
     staleTime: 1000 * 60 * 30,
