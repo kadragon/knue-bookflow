@@ -1,5 +1,6 @@
 // Trace: spec_id: SPEC-frontend-001, task_id: TASK-026, TASK-029, TASK-065
 import type { ReadStatus } from '@knue-bookflow/shared';
+import { type Loan, loanPresentation } from './loanStatusPresentation';
 
 export type LoanState = 'on_loan' | 'returned';
 export type StatFilter = 'none' | 'on_loan' | 'incomplete' | 'completed';
@@ -64,4 +65,14 @@ export function filterBooks<T extends BookListItem>(
 
     return true;
   });
+}
+
+export function borrowedShelf<T extends Loan>(items: T[]) {
+  const loans = items
+    .filter((book) => book.source === 'library' && book.loanState === 'on_loan')
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+  // Overdue loans always require manual return and sort before upcoming loans.
+  const featured =
+    loans.find((book) => loanPresentation(book)?.manualReturn) ?? loans[0];
+  return { loans, featured };
 }

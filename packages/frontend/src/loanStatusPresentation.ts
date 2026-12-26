@@ -1,57 +1,36 @@
-import type { BookItem, BookSource, DueStatus, LoanState } from './api';
+import type { BookItem } from './api';
 
-type ActiveLoanChipColor = 'error' | 'warning' | 'success';
-export type LoanStatusChipColor = 'default' | 'info' | ActiveLoanChipColor;
+export type Loan = Pick<
+  BookItem,
+  | 'source'
+  | 'loanState'
+  | 'library'
+  | 'renewCount'
+  | 'isRenewable'
+  | 'daysLeft'
+  | 'dueDate'
+>;
 
-const ACTIVE_LOAN_STATUS_LABEL: Record<DueStatus, string> = {
-  overdue: '연체',
-  due_soon: '반납 임박',
-  ok: '대출 중',
-};
-
-const ACTIVE_LOAN_STATUS_COLOR: Record<DueStatus, ActiveLoanChipColor> = {
-  overdue: 'error',
-  due_soon: 'warning',
-  ok: 'success',
-};
-
-export function getLoanStatusChip(
-  loanState: LoanState,
-  dueStatus: DueStatus,
-  source: BookSource = 'library',
-): { label: string; color: LoanStatusChipColor } {
-  if (source === 'manual') {
-    return {
-      label: '직접 등록',
-      color: loanState === 'on_loan' ? 'info' : 'default',
-    };
-  }
-
-  if (loanState === 'returned') {
-    return { label: '반납 완료', color: 'default' };
-  }
-
+export function loanPresentation(book: Loan) {
+  if (book.source !== 'library' || book.loanState !== 'on_loan') return null;
+  const { daysLeft, dueDate, library, renewCount, isRenewable } = book;
+  const overdue = daysLeft < 0;
+  const manualReturn =
+    overdue || library === 'sejong' || renewCount > 0 || isRenewable === false;
+  const [, month, day] = dueDate.slice(0, 10).split('-');
+  const date = `${Number(month)}월 ${Number(day)}일`;
   return {
-    label: ACTIVE_LOAN_STATUS_LABEL[dueStatus],
-    color: ACTIVE_LOAN_STATUS_COLOR[dueStatus],
+    countdown: overdue
+      ? `${-daysLeft}일 연체`
+      : daysLeft === 0
+        ? '오늘까지'
+        : `${daysLeft}일 남음`,
+    date: overdue ? `반납 기한 ${date}` : `${date}까지`,
+    action: manualReturn
+      ? '직접 반납'
+      : library === 'knue' && isRenewable
+        ? '연장 가능'
+        : '',
+    manualReturn,
   };
-}
-
-export function shouldShowDdayChip(
-  loanState: LoanState,
-  source: BookSource = 'library',
-): boolean {
-  return loanState === 'on_loan' && source === 'library';
-}
-
-// Only highlight known manual returns. The shelf response omits renewal eligibility.
-export function getDdayChipColor({
-  library,
-  renewCount,
-}: Pick<BookItem, 'library' | 'renewCount'>) {
-  return library === 'sejong' || renewCount > 0 ? 'primary' : 'default';
-}
-
-export function formatDdayLabel(daysLeft: number): string {
-  return `D${daysLeft >= 0 ? '-' : '+'}${Math.abs(daysLeft)}`;
 }

@@ -1,6 +1,7 @@
 import type { BookRecord, BookViewModel, DueStatus, NoteState } from '../types';
 import { DUE_SOON_DAYS, KST_OFFSET_MINUTES, normalizeKstDate } from '../utils';
 import { toReadStatus } from '../utils/read-status';
+import type { LoanIdentity } from './book-repository';
 import type { createNoteRepository } from './note-repository';
 
 type NoteRepo = Pick<
@@ -34,7 +35,7 @@ function normalizeText(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-function bookGroupingKey(record: BookRecord): string {
+function bookGroupingKey(record: LoanIdentity): string {
   if (record.source === 'manual') {
     return `manual:${record.charge_id}`;
   }
@@ -54,7 +55,7 @@ function bookGroupingKey(record: BookRecord): string {
   return `${library}:fallback:${normalizeText(record.title)}|${normalizeText(record.author)}`;
 }
 
-function compareBookRecency(a: BookRecord, b: BookRecord): number {
+function compareBookRecency(a: LoanIdentity, b: LoanIdentity): number {
   const dateDiff = a.charge_date.localeCompare(b.charge_date);
   if (dateDiff !== 0) {
     return dateDiff;
@@ -65,6 +66,20 @@ function compareBookRecency(a: BookRecord, b: BookRecord): number {
     return idA - idB;
   }
   return a.charge_id.localeCompare(b.charge_id);
+}
+
+export function getLoanOrdinal(
+  record: BookRecord,
+  history: LoanIdentity[],
+): number {
+  const key = bookGroupingKey(record);
+  let ordinal = 1;
+  for (const loan of history) {
+    if (compareBookRecency(loan, record) < 0 && bookGroupingKey(loan) === key) {
+      ordinal++;
+    }
+  }
+  return ordinal;
 }
 
 interface GroupedBook {
@@ -154,6 +169,7 @@ export function deriveBookViewModel(
     ...(showReturnDate && { showReturnDate }),
     dischargeDate: record.discharge_date ?? null,
     renewCount: record.renew_count,
+    isRenewable: record.is_renewable == null ? null : record.is_renewable === 1,
     daysLeft,
     dueStatus,
     loanState: isReturned ? 'returned' : 'on_loan',

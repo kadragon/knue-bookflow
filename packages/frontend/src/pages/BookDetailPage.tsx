@@ -14,16 +14,13 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Container,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   IconButton,
-  Paper,
   Snackbar,
   Stack,
   TextField,
@@ -41,19 +38,14 @@ import {
   type ReadStatus,
   updateReadingDates,
 } from '../api';
-import { BookCover } from '../components/BookCover';
+import { BookCover, coverColor } from '../components/BookCover';
 import { Header } from '../components/Header';
 import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
 import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { proofreadInterval, useNoteEditor } from '../hooks/useNoteEditor';
 import { useReadStatusMutation } from '../hooks/useReadStatusMutation';
-import {
-  formatDdayLabel,
-  getDdayChipColor,
-  getLoanStatusChip,
-  shouldShowDdayChip,
-} from '../loanStatusPresentation';
+import { loanPresentation } from '../loanStatusPresentation';
 import {
   downloadMarkdown,
   formatBookNotesMarkdown,
@@ -198,155 +190,120 @@ function ReadingDatesEditor({
   );
 }
 
-// Book Info Panel (Left Side)
-function BookInfoPanel({
+function BookMetadata({
   book,
-  onReadStatusChange,
-  isUpdating,
+  disabled,
 }: {
   book: BookDetailResponse['book'];
-  onReadStatusChange: (readStatus: ReadStatus) => void;
-  isUpdating: boolean;
+  disabled: boolean;
 }) {
-  const statusChip = getLoanStatusChip(
-    book.loanState,
-    book.dueStatus,
-    book.source,
-  );
   const isManual = book.source === 'manual';
   const returnDate = book.showReturnDate && book.dischargeDate;
-
   return (
-    <Paper variant="outlined" sx={{ p: 3, height: '100%' }}>
-      <Stack spacing={3}>
-        {/* Cover Image */}
-        <Box sx={{ display: 'flex', justifyContent: 'center' }}>
-          <BookCover book={book} width={200} fit="contain" />
-        </Box>
-
-        {/* Title and Author */}
-        <Box>
-          <Typography variant="h5" sx={{ fontWeight: 'bold' }} gutterBottom>
-            {book.title}
-          </Typography>
-          <Typography variant="subtitle1" color="text.secondary">
-            {book.author}
-          </Typography>
-        </Box>
-
-        <Divider />
-
-        {/* Book Details */}
-        <Stack spacing={2}>
-          {book.publisher && (
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                출판사
-              </Typography>
-              <Typography variant="body2">{book.publisher}</Typography>
-            </Box>
-          )}
-
-          {book.pubDate && (
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                출판일
-              </Typography>
-              <Typography variant="body2">{book.pubDate}</Typography>
-            </Box>
-          )}
-
-          <Box>
-            <Typography variant="caption" color="text.secondary">
-              대출 상태{book.library && ` · ${LIBRARY_NAMES[book.library]}`}
-            </Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-              <Chip
-                label={statusChip.label}
-                color={statusChip.color}
-                size="small"
-              />
-              {book.renewCount > 0 && (
-                <Chip
-                  label={`연장 ${book.renewCount}회`}
-                  color="secondary"
-                  size="small"
-                  variant="outlined"
-                />
-              )}
-              {shouldShowDdayChip(book.loanState, book.source) && (
-                <Chip
-                  label={formatDdayLabel(book.daysLeft)}
-                  color={getDdayChipColor(book)}
-                  size="small"
-                  variant="outlined"
-                />
-              )}
-            </Stack>
-          </Box>
-
-          <Box>
-            <Typography variant="caption" color="text.secondary">
-              {isManual ? '등록일' : '대출일'}
-            </Typography>
-            <Typography variant="body2">
-              {formatDate(book.chargeDate)}
-            </Typography>
-          </Box>
-
-          {isManual ? (
-            <ReadingDatesEditor
-              key={book.dbId}
-              book={book}
-              disabled={isUpdating}
-            />
-          ) : (
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {returnDate ? '반납일' : '반납 예정일'}
-              </Typography>
-              <Typography variant="body2">
-                {formatDate(returnDate || book.dueDate)}
-              </Typography>
-            </Box>
-          )}
-        </Stack>
-
-        <Divider />
-
-        {/* Description */}
-        {book.description && (
-          <Box>
-            <Typography variant="caption" color="text.secondary">
-              책 소개
-            </Typography>
-            <Typography
-              variant="body2"
-              sx={{
-                mt: 0.5,
-                maxHeight: 200,
-                overflow: 'auto',
-                lineHeight: 1.6,
-              }}
-            >
-              {book.description}
-            </Typography>
-          </Box>
+    <Stack spacing={2} sx={{ borderTop: 1, borderColor: 'divider', pt: 2 }}>
+      <Typography variant="h6" component="h2">
+        책 정보
+      </Typography>
+      <Box
+        component="dl"
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'auto minmax(0, 1fr)',
+          gap: 1,
+          columnGap: 2,
+          '& dt': { color: 'text.secondary' },
+          '& dd': { m: 0 },
+        }}
+      >
+        {book.publisher && (
+          <>
+            <dt>출판사</dt>
+            <dd>{book.publisher}</dd>
+          </>
         )}
-
-        {/* Completion Toggle */}
-        <ReadStatusButtonGroup
-          readStatus={book.readStatus}
-          onReadStatusChange={onReadStatusChange}
-          size="large"
-          disabled={isUpdating}
-        />
-      </Stack>
-    </Paper>
+        {book.pubDate && (
+          <>
+            <dt>출판일</dt>
+            <dd>{book.pubDate}</dd>
+          </>
+        )}
+        <dt>{isManual ? '등록일' : '대출일'}</dt>
+        <dd>{formatDate(book.chargeDate)}</dd>
+        {!isManual && (
+          <>
+            <dt>{returnDate ? '반납일' : '반납 예정일'}</dt>
+            <dd>{formatDate(returnDate || book.dueDate)}</dd>
+          </>
+        )}
+      </Box>
+      {isManual && (
+        <ReadingDatesEditor key={book.dbId} book={book} disabled={disabled} />
+      )}
+      {book.description && (
+        <Box>
+          <Typography color="text.secondary" gutterBottom>
+            책 소개
+          </Typography>
+          <Typography sx={{ whiteSpace: 'pre-line' }}>
+            {book.description}
+          </Typography>
+        </Box>
+      )}
+    </Stack>
   );
 }
 
-// Notes Panel (Right Side)
+function LoanSummary({ book }: { book: BookItem }) {
+  const loan = loanPresentation(book);
+  return (
+    <Box>
+      {loan ? (
+        <Stack
+          direction="row"
+          useFlexGap
+          sx={{
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
+          <Typography
+            variant="h5"
+            component="p"
+            sx={{
+              fontSize: 24,
+              fontWeight: 800,
+              color: loan.manualReturn ? 'primary.main' : 'text.primary',
+            }}
+          >
+            {loan.countdown}
+          </Typography>
+          <Typography variant="body2">
+            {loan.date} {loan.action}
+          </Typography>
+        </Stack>
+      ) : (
+        <Typography variant="h6" component="p">
+          {book.source === 'manual' ? '직접 등록' : '반납 완료'}
+        </Typography>
+      )}
+      {book.library && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {LIBRARY_NAMES[book.library]}
+          {/* Sejong imports leave the renewal count at its database default. */}
+          {book.library === 'knue' || book.renewCount > 0
+            ? ` · 연장 ${book.renewCount}회`
+            : null}
+          {book.loanOrdinal && book.loanOrdinal > 1
+            ? ` · ${book.loanOrdinal}번째 대여`
+            : null}
+        </Typography>
+      )}
+    </Box>
+  );
+}
+
 function NotesPanel({
   book,
   bookId,
@@ -369,48 +326,47 @@ function NotesPanel({
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 3, height: '100%' }}>
-      <Stack spacing={3}>
-        <Box
-          sx={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
-            독서 노트
-            {(showEmptyState || notes.length > 0) && ` (${notes.length})`}
-          </Typography>
-          {notes.length > 0 && (
-            <Tooltip
-              describeChild
-              title="개인 메모가 담긴 파일입니다. 공개 저장소에 올리지 마세요."
+    <Stack spacing={1}>
+      <Box
+        sx={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+        }}
+      >
+        <Typography variant="h6" component="h2">
+          메모
+          {(showEmptyState || notes.length > 0) && ` ${notes.length}개`}
+        </Typography>
+        {notes.length > 0 && (
+          <Tooltip
+            describeChild
+            title="개인 메모가 담긴 파일입니다. 공개 저장소에 올리지 마세요."
+          >
+            <Button
+              size="small"
+              startIcon={<DownloadIcon />}
+              onClick={handleExportMarkdown}
             >
-              <Button
-                size="small"
-                startIcon={<DownloadIcon />}
-                onClick={handleExportMarkdown}
-              >
-                Markdown 다운로드
-              </Button>
-            </Tooltip>
-          )}
-        </Box>
-
-        {error && (
-          <Alert severity="error">
-            {error instanceof Error ? error.message : '오류가 발생했습니다.'}
-          </Alert>
+              Markdown 다운로드
+            </Button>
+          </Tooltip>
         )}
+      </Box>
 
-        <NoteEditor
-          editor={editor}
-          notes={notes}
-          showEmptyState={showEmptyState}
-        />
-      </Stack>
-    </Paper>
+      {error && (
+        <Alert severity="error">
+          {error instanceof Error ? error.message : '오류가 발생했습니다.'}
+        </Alert>
+      )}
+
+      <NoteEditor
+        editor={editor}
+        notes={notes}
+        showEmptyState={showEmptyState}
+      />
+    </Stack>
   );
 }
 
@@ -456,6 +412,9 @@ export default function BookDetailPage() {
     }
   }, [notification]);
 
+  const book = data?.book;
+  const field = book && coverColor(book.title, book.author);
+
   if (!bookId) {
     return (
       <>
@@ -469,20 +428,32 @@ export default function BookDetailPage() {
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <Header
-        title="책 상세"
-        leading={
-          <IconButton
-            onClick={() => navigate('/')}
-            color="inherit"
-            aria-label="내 책장으로 돌아가기"
-          >
-            <ArrowBackIcon />
-          </IconButton>
-        }
-      />
+      <Box
+        sx={(theme) => ({
+          [theme.breakpoints.down('md')]: {
+            ...field,
+            '& .MuiIconButton-root': { color: 'inherit' },
+          },
+        })}
+      >
+        <Header
+          title="책 상세"
+          leading={
+            <IconButton
+              onClick={() => navigate('/')}
+              color="inherit"
+              aria-label="내 책장으로 돌아가기"
+            >
+              <ArrowBackIcon />
+            </IconButton>
+          }
+        />
+      </Box>
 
-      <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
+      <Container
+        maxWidth="lg"
+        sx={{ px: { xs: 2.5, md: 3 }, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
+      >
         {isLoading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
@@ -495,27 +466,72 @@ export default function BookDetailPage() {
           </Alert>
         )}
 
-        {data && (
+        {book && (
           <Box
             sx={{
               display: 'grid',
-              gridTemplateColumns: { xs: '1fr', md: '1fr 2fr' },
-              gap: 3,
-              mt: 3,
+              gridTemplateColumns: {
+                xs: 'minmax(0, 1fr)',
+                md: 'minmax(0, 2fr) minmax(0, 3fr)',
+              },
+              gridTemplateRows: { md: 'auto 1fr' },
+              gap: { xs: 2.5, md: 4 },
+              mt: { md: 3 },
             }}
           >
-            <BookInfoPanel
-              book={data.book}
-              onReadStatusChange={handleReadStatusChange}
-              isUpdating={readStatusMutation.isPending}
-            />
-            <NotesPanel
-              key={bookId}
-              book={data.book}
-              bookId={bookId}
-              notes={data.notes}
-              showEmptyState={isSuccess}
-            />
+            <Stack
+              spacing={2}
+              sx={{
+                ...field,
+                mx: { xs: -2.5, md: 0 },
+                p: 3,
+                pt: { xs: 0, md: 4 },
+                borderRadius: { md: 2 },
+                textAlign: 'center',
+                wordBreak: 'keep-all',
+              }}
+            >
+              <Box
+                sx={{
+                  width: { xs: 128, md: 188 },
+                  maxWidth: '100%',
+                  alignSelf: 'center',
+                  display: 'flex',
+                }}
+              >
+                <BookCover book={book} fit="contain" />
+              </Box>
+              <Box>
+                <Typography
+                  variant="h4"
+                  component="h2"
+                  sx={{ fontSize: { xs: 25, md: 28 }, mb: 0.5 }}
+                >
+                  {book.title}
+                </Typography>
+                <Typography>{book.author}</Typography>
+              </Box>
+            </Stack>
+            <Stack
+              spacing={2}
+              sx={{ gridRow: { md: '1 / 3' }, gridColumn: { md: 2 } }}
+            >
+              <LoanSummary book={book} />
+              <ReadStatusButtonGroup
+                readStatus={book.readStatus}
+                onReadStatusChange={handleReadStatusChange}
+                size="large"
+                disabled={readStatusMutation.isPending}
+              />
+              <NotesPanel
+                key={bookId}
+                book={book}
+                bookId={bookId}
+                notes={data.notes}
+                showEmptyState={isSuccess}
+              />
+            </Stack>
+            <BookMetadata book={book} disabled={readStatusMutation.isPending} />
           </Box>
         )}
       </Container>

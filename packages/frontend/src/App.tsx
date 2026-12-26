@@ -1,23 +1,23 @@
 import {
+  Add,
   Close as CloseIcon,
-  Note as NoteIcon,
-  PlayArrow as PlayArrowIcon,
+  ExpandMore,
+  Search,
+  Sync,
 } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
   ButtonBase,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
   Container,
   Dialog,
   DialogContent,
   DialogTitle,
   IconButton,
-  Paper,
+  Menu,
+  MenuItem,
   Snackbar,
   Stack,
   TextField,
@@ -25,37 +25,32 @@ import {
 } from '@mui/material';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
 import {
   type ApiResponse,
   type BookItem,
   getBooks,
   getMe,
   getNotes,
-  type ReadStatus,
   triggerWorkflow,
 } from './api';
-import { BookCover } from './components/BookCover';
+import {
+  BorrowedCovers,
+  CoverGrid,
+  FinishedShelf,
+} from './components/CoverShelf';
 import { Header } from './components/Header';
-import { ManualBookRegisterButton } from './components/ManualBookRegisterButton';
 import { ManualBookRegisterDialog } from './components/ManualBookRegisterDialog';
 import { NoteEditor } from './components/NoteEditor';
-import { ReadStatusButtonGroup } from './components/ReadStatusButtonGroup';
-import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
+import { PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
 import {
+  borrowedShelf,
   defaultFilters,
   type Filters as FilterState,
   filterBooks,
   type StatFilter,
 } from './filterBooks';
 import { proofreadInterval, useNoteEditor } from './hooks/useNoteEditor';
-import { useReadStatusMutation } from './hooks/useReadStatusMutation';
-import {
-  formatDdayLabel,
-  getDdayChipColor,
-  getLoanStatusChip,
-  shouldShowDdayChip,
-} from './loanStatusPresentation';
 import BookDetailPage from './pages/BookDetailPage';
 import BookRequestsPage from './pages/BookRequestsPage';
 import LibraryAccountsPage from './pages/LibraryAccountsPage';
@@ -65,33 +60,6 @@ import PracticePage from './pages/PracticePage';
 import SearchBooksPage from './pages/SearchBooksPage';
 
 // Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-scheduler-001, task_id: TASK-019, TASK-023, TASK-029, TASK-070
-
-// Format date string to YYYY-MM-DD
-function formatDate(dateStr: string): string {
-  return dateStr.split(' ')[0];
-}
-
-// Truncate title to max 15 characters
-function truncateTitle(title: string, maxLength: number = 15): string {
-  if (title.length <= maxLength) {
-    return title;
-  }
-  return `${title.slice(0, maxLength)}…`;
-}
-
-// Format author display: show max 3 authors, rest as '외 N명'
-function formatAuthors(authorStr: string): string {
-  const authors = authorStr
-    .split(',')
-    .map((a) => a.trim())
-    .filter(Boolean);
-  if (authors.length <= 3) {
-    return authors.join(', ');
-  }
-  const displayAuthors = authors.slice(0, 3).join(', ');
-  const remaining = authors.length - 3;
-  return `${displayAuthors} 외 ${remaining}명`;
-}
 
 function useBooks() {
   return useQuery<ApiResponse>({
@@ -112,6 +80,7 @@ function FilterBar({
   return (
     <Box sx={{ mb: 3, mt: 3 }}>
       <TextField
+        autoFocus
         fullWidth
         label="검색"
         placeholder="제목, 저자, ISBN"
@@ -123,198 +92,6 @@ function FilterBar({
         size="small"
       />
     </Box>
-  );
-}
-
-function BookCard({
-  book,
-  onNoteClick,
-  onReadStatusChange,
-  onBookClick,
-  isUpdating,
-}: {
-  book: BookItem;
-  onNoteClick: (book: BookItem) => void;
-  onReadStatusChange: (book: BookItem, readStatus: ReadStatus) => void;
-  onBookClick: (book: BookItem) => void;
-  isUpdating: boolean;
-}) {
-  const statusChip = getLoanStatusChip(
-    book.loanState,
-    book.dueStatus,
-    book.source,
-  );
-  const isManual = book.source === 'manual';
-
-  return (
-    <Card
-      variant="outlined"
-      sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-    >
-      <ButtonBase
-        sx={{
-          position: 'relative',
-          pt: 2,
-          px: 2,
-          width: '100%',
-          display: 'flex',
-          justifyContent: 'center',
-          bgcolor: 'background.paper',
-          borderRadius: 1,
-          '&:hover': { opacity: 0.8 },
-          '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
-            outlineOffset: 2,
-          },
-        }}
-        onClick={() => onBookClick(book)}
-        aria-label={`${book.title} 상세 보기`}
-        tabIndex={-1}
-      >
-        <BookCover book={book} width={110} height={150} />
-      </ButtonBase>
-      <CardContent
-        sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 1 }}
-      >
-        <ButtonBase
-          onClick={() => onBookClick(book)}
-          aria-label={`${book.title} 상세 페이지 열기`}
-          sx={{
-            alignSelf: 'flex-start',
-            textAlign: 'left',
-            borderRadius: 1,
-            '&:focus-visible': {
-              outline: '2px solid',
-              outlineColor: 'primary.main',
-              outlineOffset: 2,
-            },
-            '&:hover .book-card-title': {
-              color: 'primary.main',
-            },
-          }}
-        >
-          <Typography
-            variant="h6"
-            component="h3"
-            className="book-card-title"
-            sx={{
-              fontSize: '1rem',
-              fontWeight: 600,
-              lineHeight: 1.3,
-            }}
-          >
-            {truncateTitle(book.title)}
-          </Typography>
-        </ButtonBase>
-        <Typography variant="body2" color="text.secondary" gutterBottom>
-          {formatAuthors(book.author)}
-        </Typography>
-
-        <Stack
-          direction="row"
-          spacing={1}
-          useFlexGap
-          sx={{ mb: 1, flexWrap: 'wrap' }}
-        >
-          {book.library && (
-            <Chip
-              label={LIBRARY_NAMES[book.library]}
-              size="small"
-              variant="outlined"
-            />
-          )}
-          <Chip
-            label={statusChip.label}
-            color={statusChip.color}
-            size="small"
-            variant="filled"
-          />
-          {book.renewCount > 0 && (
-            <Chip
-              label={`연장 ${book.renewCount}회`}
-              color="secondary"
-              size="small"
-              variant="outlined"
-            />
-          )}
-          {book.loanOrdinal && book.loanOrdinal > 1 && (
-            <Chip
-              label={`${book.loanOrdinal}번째 대여`}
-              color="secondary"
-              size="small"
-              variant="outlined"
-            />
-          )}
-          {shouldShowDdayChip(book.loanState, book.source) && (
-            <Chip
-              label={formatDdayLabel(book.daysLeft)}
-              color={getDdayChipColor(book)}
-              size="small"
-              variant="outlined"
-            />
-          )}
-        </Stack>
-
-        <Stack spacing={0.5} sx={{ mt: 'auto' }}>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ display: 'block' }}
-          >
-            {isManual ? '등록' : '대출'} {formatDate(book.chargeDate)}
-          </Typography>
-          {!isManual && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ display: 'block' }}
-            >
-              반납 {formatDate(book.dueDate)}
-            </Typography>
-          )}
-        </Stack>
-
-        <Box
-          sx={{
-            mt: 2,
-            pt: 2,
-            borderTop: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <Box
-            sx={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              mb: 1.5,
-            }}
-          >
-            <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
-              노트 {book.noteCount}개
-            </Typography>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={() => onNoteClick(book)}
-              startIcon={<NoteIcon />}
-              color="secondary"
-            >
-              {book.noteCount > 0 ? '보기' : '작성'}
-            </Button>
-          </Box>
-          <ReadStatusButtonGroup
-            readStatus={book.readStatus}
-            onReadStatusChange={(newStatus) =>
-              onReadStatusChange(book, newStatus)
-            }
-            size="small"
-            disabled={isUpdating}
-          />
-        </Box>
-      </CardContent>
-    </Card>
   );
 }
 
@@ -399,127 +176,16 @@ function NoteModal({ book, onClose }: NoteModalProps) {
   );
 }
 
-function ShelfStats({
-  books,
-  activeStat,
-  onSelect,
-}: {
-  books: BookItem[];
-  activeStat: StatFilter;
-  onSelect: (stat: StatFilter) => void;
-}) {
-  const stats = useMemo(() => {
-    let onLoan = 0;
-    let incomplete = 0;
-    let completed = 0;
-
-    for (const book of books) {
-      if (book.loanState === 'on_loan') {
-        onLoan += 1;
-      }
-      if (book.readStatus === 'unread') {
-        incomplete += 1;
-      } else {
-        completed += 1;
-      }
-    }
-
-    return { onLoan, incomplete, completed, total: books.length };
-  }, [books]);
-
-  const cards = useMemo(
-    () => [
-      {
-        key: 'on_loan' as StatFilter,
-        label: '대여중',
-        value: stats.onLoan,
-        color: 'info.main',
-      },
-      {
-        key: 'incomplete' as StatFilter,
-        label: '미완료',
-        value: stats.incomplete,
-        color: 'warning.main',
-      },
-      {
-        key: 'completed' as StatFilter,
-        label: '완료/중단',
-        value: stats.completed,
-        color: 'success.main',
-      },
-      { key: 'none' as StatFilter, label: '총', value: stats.total },
-    ],
-    [stats],
-  );
-
-  const handleKeyDown = (
-    e: React.KeyboardEvent<HTMLDivElement>,
-    stat: StatFilter,
-  ) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      onSelect(stat);
-    }
-  };
-
-  return (
-    <Box
-      sx={{
-        display: 'grid',
-        gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr 1fr 1fr' },
-        gap: 2,
-        mb: 4,
-      }}
-    >
-      {cards.map((card) => {
-        const isActive = activeStat === card.key;
-        return (
-          <Paper
-            key={card.key}
-            variant="outlined"
-            tabIndex={0}
-            sx={{
-              p: 2,
-              textAlign: 'center',
-              borderColor: isActive ? 'primary.main' : 'divider',
-              boxShadow: isActive ? 2 : 0,
-              cursor: 'pointer',
-              transition:
-                'border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease',
-              '&:hover': {
-                borderColor: 'primary.light',
-                backgroundColor: 'action.hover',
-              },
-              '&:focus-visible': {
-                outline: '2px solid',
-                outlineColor: 'primary.main',
-                outlineOffset: 2,
-              },
-            }}
-            onClick={() => onSelect(card.key)}
-            onKeyDown={(e) => handleKeyDown(e, card.key)}
-            role="button"
-            aria-pressed={isActive}
-          >
-            <Typography variant="caption" color="text.secondary">
-              {card.label}
-            </Typography>
-            <Typography
-              variant="h5"
-              color={card.color ?? 'text.primary'}
-              sx={{ fontWeight: 'bold' }}
-            >
-              {card.value}
-            </Typography>
-          </Paper>
-        );
-      })}
-    </Box>
-  );
-}
+const views: Record<StatFilter, string> = {
+  on_loan: '대여중',
+  incomplete: '미완료',
+  completed: '완료·중단',
+  none: '전체',
+};
 
 function BookshelfPage() {
-  const navigate = useNavigate();
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const { data, isLoading, isError, isSuccess } = useBooks();
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
   const canTriggerRenewal = me.isSuccess && me.fetchStatus === 'idle';
@@ -530,48 +196,6 @@ function BookshelfPage() {
   } | null>(null);
   const [selectedBook, setSelectedBook] = useState<BookItem | null>(null);
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
-
-  const handleNoteClick = (book: BookItem) => {
-    setSelectedBook(book);
-  };
-
-  const handleCloseModal = () => {
-    setSelectedBook(null);
-  };
-
-  const handleBookClick = (book: BookItem) => {
-    navigate(`/books/${book.dbId}`);
-  };
-
-  const handleStatSelect = (stat: StatFilter) => {
-    setFilters((prev) => {
-      if (stat === 'none') {
-        // The '총' (Total) card resets both stat and loanState filters.
-        return { ...prev, stat: 'none', loanState: 'all' };
-      }
-
-      // Toggle the stat filter. If it's the same, turn it off.
-      const nextStat = prev.stat === stat ? 'none' : stat;
-
-      // When selecting incomplete/completed, show all books (including returned ones)
-      const nextLoanState =
-        stat === 'incomplete' || stat === 'completed' ? 'all' : prev.loanState;
-
-      return { ...prev, stat: nextStat, loanState: nextLoanState };
-    });
-  };
-
-  const readStatusMutation = useReadStatusMutation({
-    onError: () =>
-      setNotification({
-        type: 'error',
-        message: '독서 상태 변경에 실패했습니다.',
-      }),
-  });
-
-  const handleReadStatusChange = (book: BookItem, readStatus: ReadStatus) => {
-    readStatusMutation.mutate({ bookId: book.dbId, readStatus });
-  };
 
   const triggerMutation = useMutation({
     mutationFn: triggerWorkflow,
@@ -600,41 +224,105 @@ function BookshelfPage() {
     }
   }, [notification]);
 
-  const filtered = useMemo(() => {
-    if (!data?.items) return [];
-    return filterBooks(data.items, filters);
+  const { loans, featured, others, finished, count } = useMemo(() => {
+    const all = filterBooks(data?.items ?? [], { ...filters, stat: 'none' });
+    const selected = filterBooks(all, { ...filters, search: '' });
+    const finished = (filters.stat === 'on_loan' ? all : selected).filter(
+      (book) => book.readStatus === 'finished',
+    );
+    const others = selected.filter(
+      (book) =>
+        book.readStatus !== 'finished' &&
+        (book.source === 'manual' || book.loanState === 'returned'),
+    );
+    return {
+      ...borrowedShelf(selected),
+      others,
+      finished,
+      count: selected.length,
+    };
   }, [data, filters]);
+  const title =
+    filters.stat === 'on_loan'
+      ? `빌린 책 ${loans.length}권`
+      : `${views[filters.stat]} ${count}권`;
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       {/* Trace: spec_id: SPEC-scheduler-001, task_id: TASK-070 */}
       <Header
         title="책장"
+        heading={
+          data && (
+            <ButtonBase
+              aria-haspopup="menu"
+              aria-expanded={!!menu}
+              onClick={(event) => setMenu(event.currentTarget)}
+              sx={{ font: 'inherit', textAlign: 'left', wordBreak: 'keep-all' }}
+            >
+              {title}
+              <ExpandMore />
+            </ButtonBase>
+          )
+        }
         actions={
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <ManualBookRegisterButton onClick={() => setIsRegisterOpen(true)} />
+          <Stack direction="row" sx={{ alignItems: 'center' }}>
+            <IconButton
+              aria-label="책장 검색"
+              aria-expanded={searchOpen}
+              onClick={() => {
+                setSearchOpen(!searchOpen);
+                if (searchOpen) setFilters({ ...filters, search: '' });
+              }}
+            >
+              {searchOpen ? <CloseIcon /> : <Search />}
+            </IconButton>
+            <IconButton
+              aria-label="직접 등록"
+              title="직접 등록"
+              onClick={() => setIsRegisterOpen(true)}
+            >
+              <Add />
+            </IconButton>
             {me.isError && me.fetchStatus === 'idle' && (
               <Button size="small" onClick={() => void me.refetch()}>
                 권한 다시 확인
               </Button>
             )}
             {canTriggerRenewal && (
-              <Button
-                variant="contained"
-                startIcon={<PlayArrowIcon />}
+              <IconButton
+                aria-label="갱신"
+                title="갱신"
                 onClick={() => triggerMutation.mutate()}
                 disabled={triggerMutation.isPending}
-                color="primary"
               >
-                갱신
-              </Button>
+                <Sync />
+              </IconButton>
             )}
           </Stack>
         }
       />
 
-      <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
-        <FilterBar filters={filters} onChange={setFilters} />
+      <Menu anchorEl={menu} open={!!menu} onClose={() => setMenu(null)}>
+        {(Object.keys(views) as StatFilter[]).map((stat) => (
+          <MenuItem
+            key={stat}
+            selected={stat === filters.stat}
+            onClick={() => {
+              setFilters({ ...filters, stat });
+              setMenu(null);
+            }}
+            sx={{ height: 48 }}
+          >
+            {views[stat]}
+          </MenuItem>
+        ))}
+      </Menu>
+      <Container
+        maxWidth="lg"
+        sx={{ pt: { xs: 1, md: 4 }, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
+      >
+        {searchOpen && <FilterBar filters={filters} onChange={setFilters} />}
 
         {isLoading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
@@ -648,41 +336,25 @@ function BookshelfPage() {
           </Alert>
         )}
 
-        {data && (
-          <ShelfStats
-            books={data.items}
-            activeStat={filters.stat}
-            onSelect={handleStatSelect}
+        {isSuccess && count === 0 && finished.length === 0 && (
+          <EmptyState hasBooks={data.items.length > 0} />
+        )}
+        {featured && (
+          <BorrowedCovers
+            loans={loans}
+            featured={featured}
+            onNotes={setSelectedBook}
           />
         )}
-
-        {isSuccess && filtered.length === 0 ? (
-          <EmptyState hasBooks={data.items.length > 0} />
-        ) : (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                sm: '1fr 1fr',
-                md: '1fr 1fr 1fr',
-                lg: '1fr 1fr 1fr 1fr',
-              },
-              gap: 3,
-            }}
-          >
-            {filtered.map((book) => (
-              <BookCard
-                key={book.dbId}
-                book={book}
-                onNoteClick={handleNoteClick}
-                onReadStatusChange={handleReadStatusChange}
-                onBookClick={handleBookClick}
-                isUpdating={readStatusMutation.isPending}
-              />
-            ))}
+        {others.length > 0 && (
+          <Box sx={{ mt: featured ? 4 : 0 }}>
+            <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+              {filters.stat === 'on_loan' ? '직접 등록한 책' : '그 밖의 책'}
+            </Typography>
+            <CoverGrid books={others} />
           </Box>
         )}
+        {finished.length > 0 && <FinishedShelf books={finished} />}
       </Container>
 
       <Snackbar
@@ -702,7 +374,7 @@ function BookshelfPage() {
       </Snackbar>
 
       {selectedBook && (
-        <NoteModal book={selectedBook} onClose={handleCloseModal} />
+        <NoteModal book={selectedBook} onClose={() => setSelectedBook(null)} />
       )}
 
       <ManualBookRegisterDialog

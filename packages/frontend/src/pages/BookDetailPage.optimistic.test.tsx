@@ -123,6 +123,38 @@ describe('BookDetailPage optimistic read-status', () => {
     },
   );
 
+  it('does not present the Sejong default as a known renewal count', async () => {
+    const book = makeBook({ library: 'sejong', renewCount: 0, loanOrdinal: 2 });
+    fetchMock.mockResolvedValue(Response.json({ book, notes: [] }));
+    renderDetail();
+    await screen.findByText(/국립세종도서관/);
+    expect(screen.queryByText(/연장 0회/)).toBeNull();
+    expect(screen.getByText(/2번째 대여/)).toBeDefined();
+    expect(screen.getByText(/직접 반납/)).toBeDefined();
+  });
+
+  it('shows the loan action and repeat-loan context alongside the reading controls', async () => {
+    const book = makeBook({
+      renewCount: 1,
+      loanOrdinal: 3,
+      publisher: '출판사명',
+      description: '도서 설명',
+    });
+    fetchMock.mockResolvedValue(Response.json({ book, notes: [] }));
+    renderDetail();
+    expect(await screen.findByText('5일 남음')).toBeDefined();
+    expect(screen.getByText(/직접 반납/)).toBeDefined();
+    expect(screen.getByText(/한국교원대학교 도서관/)).toBeDefined();
+    expect(screen.getByText(/연장 1회/)).toBeDefined();
+    expect(screen.getByText(/3번째 대여/)).toBeDefined();
+    expect(screen.getByText('출판사명')).toBeDefined();
+    expect(screen.getByText('도서 설명')).toBeDefined();
+    expect(
+      screen.getByRole('button', { name: '읽는 중', pressed: true }),
+    ).toBeDefined();
+    expect(screen.getByRole('button', { name: '메모 쓰기' })).toBeDefined();
+  });
+
   it('clears the note draft on a direct switch to another cached book', () => {
     const client = new QueryClient();
     for (const dbId of [1, 2]) {
@@ -144,7 +176,7 @@ describe('BookDetailPage optimistic read-status', () => {
       </QueryClientProvider>,
     );
 
-    fireEvent.click(screen.getByText('+ 노트 추가'));
+    fireEvent.click(screen.getByText('메모 쓰기'));
     fireEvent.change(screen.getByLabelText(/내용/), {
       target: { value: 'First book only' },
     });
@@ -153,7 +185,7 @@ describe('BookDetailPage optimistic read-status', () => {
     fireEvent.click(screen.getByText('Switch books'));
     expect(screen.getByText('Book 2')).toBeDefined();
     expect(screen.queryByDisplayValue('First book only')).toBeNull();
-    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+    expect(screen.getByText('메모 쓰기')).toBeDefined();
   });
 
   it('hides the download action when there are no notes', async () => {
@@ -179,9 +211,9 @@ describe('BookDetailPage optimistic read-status', () => {
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     renderDetail();
 
-    expect(await screen.findByText('독서 노트 (0)')).toBeDefined();
+    expect(await screen.findByText('메모 0개')).toBeDefined();
     expect(screen.getByText('아직 작성된 노트가 없습니다.')).toBeDefined();
-    fireEvent.click(screen.getByText('+ 노트 추가'));
+    fireEvent.click(screen.getByText('메모 쓰기'));
     fireEvent.change(screen.getByLabelText(/내용/), {
       target: { value: 'First note' },
     });
@@ -196,8 +228,8 @@ describe('BookDetailPage optimistic read-status', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
-    expect(screen.queryByText('독서 노트 (0)')).toBeNull();
-    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+    expect(screen.queryByText('메모 0개')).toBeNull();
+    expect(screen.getByText('메모 쓰기')).toBeDefined();
   });
 
   it('keeps cached notes visible when the detail refresh fails', async () => {
@@ -217,7 +249,7 @@ describe('BookDetailPage optimistic read-status', () => {
       await screen.findByText('책 정보를 불러오지 못했습니다.'),
     ).toBeDefined();
     expect(screen.getByText('Cached note')).toBeDefined();
-    expect(screen.getByText('독서 노트 (1)')).toBeDefined();
+    expect(screen.getByText('메모 1개')).toBeDefined();
   });
 
   it('offers Markdown download when notes exist', async () => {
@@ -373,12 +405,12 @@ describe('BookDetailPage optimistic read-status', () => {
       );
       renderDetail();
 
-      fireEvent.click(await screen.findByText('+ 노트 추가'));
+      fireEvent.click(await screen.findByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: note.content },
       });
       fireEvent.click(screen.getByRole('button', { name: '추가' }));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       expect(detailGets).toBe(2);
       fireEvent.click(finishBtn());
 
@@ -436,12 +468,12 @@ describe('BookDetailPage optimistic read-status', () => {
       renderDetail();
 
       fireEvent.click(await screen.findByRole('button', { name: '완독' }));
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: note.content },
       });
       fireEvent.click(screen.getByRole('button', { name: '추가' }));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       if (refetch === 'finished') await screen.findByText(note.content);
       expect(detailGets).toBe(2);
 

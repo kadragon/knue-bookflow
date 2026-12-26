@@ -54,6 +54,7 @@ export interface BookViewModel {
   showReturnDate?: boolean;
   dischargeDate: string | null;
   renewCount: number;
+  isRenewable?: boolean | null;
   daysLeft: number;
   dueStatus: DueStatus;
   loanState: LoanState;

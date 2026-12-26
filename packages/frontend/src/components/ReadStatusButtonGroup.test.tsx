@@ -114,6 +114,14 @@ describe('ReadStatusButtonGroup', () => {
     ).toBe('true');
   });
 
+  it('resumes reading directly from a completed or abandoned status', () => {
+    const { onReadStatusChange } = renderGroup('abandoned');
+    fireEvent.click(
+      screen.getByRole('button', { name: '읽는 중', pressed: false }),
+    );
+    expect(onReadStatusChange).toHaveBeenCalledWith('unread');
+  });
+
   it('toggles finished status with existing behavior', () => {
     const onReadStatusChange = vi.fn();
     const { rerender } = renderGroup('unread', onReadStatusChange);

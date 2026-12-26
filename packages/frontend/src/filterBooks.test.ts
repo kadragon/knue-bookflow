@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { defaultFilters, type Filters, filterBooks } from './filterBooks';
+import {
+  borrowedShelf,
+  defaultFilters,
+  type Filters,
+  filterBooks,
+} from './filterBooks';
 
 // Trace: spec_id: SPEC-frontend-001, task_id: TASK-026, TASK-029, TASK-065
 
@@ -171,5 +176,37 @@ describe('filterBooks', () => {
     };
     const result = filterBooks(items, filters);
     expect(result).toEqual([items[1]]);
+  });
+});
+
+describe('borrowed shelf', () => {
+  const loan = (daysLeft: number, isRenewable: boolean | null = true) =>
+    ({
+      daysLeft,
+      isRenewable,
+      source: 'library',
+      loanState: 'on_loan',
+      library: 'knue',
+      renewCount: 0,
+      dueDate: '2026-12-31',
+    }) as const;
+  it('orders loans by deadline and features the earliest overdue book', () => {
+    const books = [loan(2, false), loan(-1), loan(-5), loan(1)];
+    const { loans, featured } = borrowedShelf(books);
+    expect(loans.map((book) => book.daysLeft)).toEqual([-5, -1, 1, 2]);
+    expect(featured).toBe(books[2]);
+  });
+  it('prioritizes a known manual return over earlier unknown or renewable loans', () => {
+    const books = [loan(1, null), loan(2), loan(7, false), loan(4, false)];
+    expect(borrowedShelf(books).featured).toBe(books[3]);
+    expect(borrowedShelf(books.slice(0, 2)).featured).toBe(books[0]);
+  });
+  it('excludes manual and returned books', () => {
+    expect(
+      borrowedShelf([
+        { ...loan(0), source: 'manual' },
+        { ...loan(0), loanState: 'returned' },
+      ]).loans,
+    ).toEqual([]);
   });
 });
