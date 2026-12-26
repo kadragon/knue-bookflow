@@ -9,6 +9,7 @@ import worker from '../index';
 import { createBookRecord } from '../services/book-repository';
 import { foldContentLine } from '../services/due-date-calendar';
 import type { Charge, Env } from '../types';
+import { applyMigrations, listMigrations } from './helpers/sqlite-d1';
 
 const token = 'test-calendar-token';
 const url = 'https://bookflow.test/api/calendar.ics';
@@ -32,6 +33,9 @@ describe('loan due date calendar feed', () => {
     );
     db.exec(renewalEligibilityMigration);
     db.exec(bookSourceMigration);
+    db.exec(
+      "ALTER TABLE books ADD COLUMN library TEXT NOT NULL DEFAULT 'knue'",
+    );
     prepare = vi.fn((sql: string) => ({
       all: async () => ({ results: db.prepare(sql).all() }),
       bind: (...values: number[]) => ({
@@ -223,4 +227,30 @@ describe('loan due date calendar feed', () => {
     expect((await fetchFeed()).status).toBe(404);
     expect(prepare).not.toHaveBeenCalled();
   });
+});
+
+it('adds empty feeds without changing existing loans, notes or manual books', () => {
+  const db = new DatabaseSync(':memory:');
+  const migrations = listMigrations();
+  const index = migrations.findIndex((name) =>
+    name.endsWith('_calendar_feeds.sql'),
+  );
+  expect(index).toBeGreaterThan(0);
+  applyMigrations(db, migrations.slice(0, index));
+  db.exec(`INSERT INTO books (id, charge_id, title, charge_date, due_date, source)
+    VALUES (1, 'c1', 'Loan', '2026-01-01', '2026-01-10', 'library'),
+           (2, 'm1', 'Manual', '2026-01-01', '2026-01-01', 'manual');
+    INSERT INTO notes (book_id, content) VALUES (1, 'note');`);
+  const shelf = () =>
+    db
+      .prepare(
+        'SELECT * FROM books LEFT JOIN notes ON notes.book_id = books.id ORDER BY books.id',
+      )
+      .all();
+  const before = shelf();
+  applyMigrations(db, [migrations[index]]);
+  expect(shelf()).toEqual(before);
+  expect(db.prepare('SELECT * FROM calendar_feeds').all()).toEqual([]);
+  expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  db.close();
 });

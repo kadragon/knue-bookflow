@@ -118,6 +118,41 @@ export const updateKnueAccount = async (
   return (await response.json()).accounts;
 };
 
+const calendarEndpoint = '/api/calendar-feed';
+
+export async function hasCalendarFeed(): Promise<boolean> {
+  const response = await fetch(calendarEndpoint, {
+    cache: 'no-store',
+    redirect: 'error',
+  });
+  if (!response.ok) throw new ApiError('Failed to load calendar status');
+  return (await response.json()).active;
+}
+
+export async function updateCalendarFeed(
+  action: 'issue' | 'replace' | 'revoke',
+): Promise<string | null> {
+  const revoke = action === 'revoke';
+  const response = await fetch(calendarEndpoint, {
+    cache: 'no-store',
+    redirect: 'error',
+    ...(revoke
+      ? { method: 'DELETE' }
+      : {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ replace: action === 'replace' }),
+        }),
+  });
+  if (!response.ok) {
+    throw new ApiError(
+      'Failed to update calendar feed',
+      String(response.status),
+    );
+  }
+  return revoke ? null : (await response.json()).url;
+}
+
 export const getBooks = async (): Promise<ApiResponse> => {
   const res = await fetch('/api/books', {
     headers: { Accept: 'application/json' },

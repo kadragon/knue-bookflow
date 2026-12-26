@@ -31,7 +31,11 @@ function accounts(state: LibraryAccount['state']) {
 
 async function openSettings(state: LibraryAccount['state']) {
   const request = vi.fn().mockResolvedValueOnce(accounts(state));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', (path: string, ...args: unknown[]) =>
+    path === '/api/calendar-feed'
+      ? Promise.resolve(Response.json({ active: false }))
+      : request(path, ...args),
+  );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });

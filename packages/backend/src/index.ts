@@ -18,7 +18,10 @@ import {
   handleUpdateReadingDates,
   handleUpdateReadStatus,
 } from './handlers/books-handler';
-import { handleGetCalendarFeed } from './handlers/calendar-feed-handler';
+import {
+  handleCalendarSettings,
+  handleGetCalendarFeed,
+} from './handlers/calendar-feed-handler';
 import {
   handleGetCronRuns,
   handleGetLatestCronRuns,
@@ -222,6 +225,10 @@ async function routeAuthenticatedRequest(
   user: AuthenticatedUser,
 ): Promise<Response | null> {
   const userId = user.id;
+
+  if (url.pathname === '/api/calendar-feed') {
+    return handleCalendarSettings(request, env, userId);
+  }
 
   const accounts = url.pathname.match(
     /^\/api\/library-accounts(?:\/([^/]+))?$/,
