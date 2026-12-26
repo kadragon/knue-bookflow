@@ -217,9 +217,7 @@ describe('POST /trigger', () => {
       baseEnv,
       expect.objectContaining({ userId: 2 }),
     );
-    expect(mockCronRunRepo.record.mock.calls.map(([run]) => run.phase)).toEqual(
-      ['renewal', 'sync'],
-    );
+    expect(mockCronRunRepo.record).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
 });

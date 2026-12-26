@@ -81,7 +81,7 @@ beforeEach(() => {
       return page();
     if (url.endsWith('/sendMessage')) {
       notifications.push(String(init.body));
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, result: { message_id: 1 } });
     }
     throw new Error('Unexpected request');
   });
@@ -430,7 +430,7 @@ describe('personal KNUE jobs', () => {
     ]);
   });
 
-  it('does not send a stale owner reminder while a manual refresh holds the lease', async () => {
+  it('uses the stored owner snapshot when the manual refresh still holds the lease', async () => {
     env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
     db.prepare(`INSERT INTO books (user_id,charge_id,isbn,title,author,charge_date,due_date,renew_count)
       VALUES(1,'42','111','old loan','A','2026-11-01',?,0)`).run(
@@ -448,14 +448,75 @@ describe('personal KNUE jobs', () => {
     await daily();
     release(page([charge]));
     await pending;
-    expect(notifications).toEqual([]);
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toContain('old loan');
     expect(
       db
         .prepare(
           "SELECT status FROM cron_runs WHERE phase='due_soon_broadcast'",
         )
         .get()?.status,
-    ).toBe('skipped');
+    ).toBe('success');
+  });
+
+  it('records a reader selection failure and still processes the owner', async () => {
+    const prepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, 'prepare').mockImplementation((sql) => {
+      if (sql.includes('SELECT user_id FROM library_accounts'))
+        throw new Error('private-list');
+      return prepare(sql);
+    });
+    await daily();
+    expect(login).toHaveBeenCalledExactlyOnceWith(legacy);
+    expect(account()?.last_sync_result).toBe('success');
+    expect(
+      db
+        .prepare(
+          "SELECT phase,status,detail FROM cron_runs WHERE phase <> 'due_soon_broadcast' ORDER BY id",
+        )
+        .all(),
+    ).toEqual(
+      ['renewal', 'sync'].map((phase) => ({
+        phase,
+        status: 'failure',
+        detail: 'Reader selection failed',
+      })),
+    );
+    expect(notifications).toEqual([]);
+  });
+
+  it('keeps a daily failure visible after successful member and owner refreshes', async () => {
+    login.mockImplementation(async ({ loginId }) =>
+      loginId === saved.loginId
+        ? rejected()
+        : Response.json({ success: true, data: { accessToken: 'token' } }),
+    );
+    await daily();
+    login.mockImplementation(async () =>
+      Response.json({ success: true, data: { accessToken: 'token' } }),
+    );
+    await register();
+    await call('/trigger');
+    expect(
+      db.prepare('SELECT COUNT(*) AS total FROM cron_runs').get()?.total,
+    ).toBe(3);
+    env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
+    await call('/trigger');
+    expect(
+      db.prepare('SELECT COUNT(*) AS total FROM cron_runs').get()?.total,
+    ).toBe(5);
+    const latest = await call('/api/cron-runs/latest', 'GET');
+    expect(await latest.json()).toMatchObject({
+      runs: expect.arrayContaining([
+        expect.objectContaining({
+          phase: 'sync',
+          status: 'failure',
+          cron_expr: DAILY_CRON,
+          detail: 'success=1 failure=1 skipped=0',
+        }),
+      ]),
+    });
+    expect(notifications).toEqual([]);
   });
 
   it('excludes a competing daily run and cancels sync on member disconnect during renewal', async () => {
@@ -569,6 +630,14 @@ describe('personal KNUE jobs', () => {
     expect(events.indexOf('reminder')).toBeGreaterThan(
       events.indexOf(`sync ${legacy.loginId}`),
     );
+    expect(events.indexOf('reminder')).toBeGreaterThan(
+      events.indexOf(`sync ${third.loginId}`),
+    );
+    expect(
+      db
+        .prepare("SELECT status,detail FROM cron_runs WHERE phase='sync'")
+        .all(),
+    ).toEqual([{ status: 'failure', detail: 'success=2 failure=1 skipped=0' }]);
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toContain('owner');
     expect(notifications[0]).not.toContain('member');

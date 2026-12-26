@@ -384,11 +384,14 @@ export const deletePlannedLoan = async (
 
 export const getBookByIsbn = async (
   isbn: string,
-): Promise<BookLookupResponse> => {
+  signal?: AbortSignal,
+): Promise<BookLookupResponse | null> => {
   const res = await fetch(`/api/isbn/${encodeURIComponent(isbn)}`, {
+    signal,
     headers: { Accept: 'application/json' },
   });
 
+  if (res.status === 404) return null;
   await handleApiError(res, 'Failed to fetch book information');
 
   return res.json();

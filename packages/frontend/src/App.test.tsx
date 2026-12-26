@@ -1514,7 +1514,7 @@ describe('App Component', () => {
 
       fireEvent.click(button);
       await screen.findByText(
-        '갱신 요청을 받았어요. 설정에서 도서관 계정의 연결 상태를 확인할 수 있어요.',
+        '갱신을 요청했어요. 설정에서 동기화가 끝났는지 확인한 뒤 책장을 새로고침해 주세요.',
       );
       expect(fetchMock).toHaveBeenCalledWith('/trigger', {
         method: 'POST',

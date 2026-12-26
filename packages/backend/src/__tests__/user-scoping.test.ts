@@ -527,12 +527,7 @@ describe('personal and admin-only routes', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ message: 'Task triggered' });
     await vi.mocked(ctx.waitUntil).mock.calls[0][0];
-    expect(
-      db.prepare('SELECT phase, status FROM cron_runs ORDER BY id').all(),
-    ).toEqual([
-      { phase: 'renewal', status: 'skipped' },
-      { phase: 'sync', status: 'skipped' },
-    ]);
+    expect(scalar('SELECT COUNT(*) FROM cron_runs')).toBe(0);
     expect(
       scalar('SELECT last_sync_at FROM library_accounts WHERE user_id=1'),
     ).toBeNull();

@@ -206,8 +206,8 @@ export default function LibraryAccountsPage() {
         sx={{ pt: 3, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
       >
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          현재는 계정을 등록하고 수정할 수 있어요. 개인별 대출 자동 연장은 추후
-          지원할 예정이에요.
+          교원대 계정을 연결하면 매일 낮 12시에 연장 가능한 책의 대출을 연장하고
+          대출 내역을 동기화해요. 책장에서 갱신을 눌러도 같은 작업을 실행해요.
         </Typography>
         {accounts.isPending && <CircularProgress />}
         {accounts.isError && (

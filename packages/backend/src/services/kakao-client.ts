@@ -210,27 +210,33 @@ export class KakaoClient {
 
     try {
       const data = await this.request(params, timeoutMs, 'ISBN lookup');
-      const documents = data.documents ?? [];
-      const now = Date.now();
-
-      if (documents.length === 0) {
-        isbnCache.set(cleanIsbn, {
-          value: null,
-          expiresAt: now + this.cacheTtlMs,
-        });
-        return null;
+      const documents = data.documents;
+      if (!Array.isArray(documents)) {
+        throw new Error('Malformed Kakao ISBN response');
       }
-
-      // Only accept a document for the requested ISBN (or its ISBN-10/13
-      // counterpart): a different edition would be stored under this ISBN.
+      // Ignore incomplete siblings, but never cache an inconclusive response
+      // as a miss. Prefer a matching edition with a cover when duplicated.
       const variants = isbnVariants(cleanIsbn);
-      const doc = documents.find((d) =>
-        (d.isbn ?? '')
+      const usable = documents.filter(
+        (d) =>
+          typeof d?.isbn === 'string' &&
+          d.isbn.trim() &&
+          typeof d.title === 'string' &&
+          d.title.trim() &&
+          (d.thumbnail == null || typeof d.thumbnail === 'string'),
+      );
+      const matches = usable.filter((d) =>
+        d.isbn
           .toUpperCase()
           .split(/\s+/)
           .some((part) => variants.includes(part)),
       );
+      const doc = matches.find((d) => d.thumbnail) ?? matches[0];
+      const now = Date.now();
       if (!doc) {
+        if (usable.length !== documents.length) {
+          throw new Error('Malformed Kakao ISBN response');
+        }
         isbnCache.set(cleanIsbn, {
           value: null,
           expiresAt: now + this.cacheTtlMs,
