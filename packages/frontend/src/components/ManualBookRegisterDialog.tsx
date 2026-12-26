@@ -17,7 +17,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   ApiError,
@@ -36,6 +41,7 @@ interface ManualBookRegisterDialogProps {
   onRegistered: (book: BookItem) => void;
 }
 
+const REGISTER_KEY = ['register-manual-book'];
 const SEARCH_PAGE_SIZE = 10;
 const EXTERNAL_SEARCH_RESULT_LIMIT = 200;
 
@@ -58,7 +64,10 @@ export function ManualBookRegisterDialog({
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
-  const [pendingIsbn, setPendingIsbn] = useState<string | null>(null);
+  const pendingIsbns = useMutationState({
+    filters: { mutationKey: REGISTER_KEY, status: 'pending' },
+    select: ({ state }) => (state.variables as ExternalSearchResultItem).isbn13,
+  });
   const [registerError, setRegisterError] = useState<string | null>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
@@ -74,7 +83,9 @@ export function ManualBookRegisterDialog({
   const canGoNext = offset + SEARCH_PAGE_SIZE < totalResults;
 
   const registerMutation = useMutation({
-    mutationFn: createManualBook,
+    mutationKey: REGISTER_KEY,
+    mutationFn: (item: ExternalSearchResultItem) =>
+      createManualBook(buildManualBookFromExternalItem(item)),
     onSuccess: ({ item }) => {
       refreshQuery(queryClient, ['books']);
       onRegistered(item);
@@ -103,8 +114,7 @@ export function ManualBookRegisterDialog({
 
   const handleRegister = (item: ExternalSearchResultItem) => {
     setRegisterError(null);
-    setPendingIsbn(item.isbn13);
-    registerMutation.mutate(buildManualBookFromExternalItem(item));
+    registerMutation.mutate(item);
   };
 
   const handleClose = () => {
@@ -205,9 +215,7 @@ export function ManualBookRegisterDialog({
                 actionLabel="등록"
                 actionIcon={<LibraryAddIcon />}
                 onAction={handleRegister}
-                isSaving={
-                  registerMutation.isPending && pendingIsbn === item.isbn13
-                }
+                isSaving={pendingIsbns.includes(item.isbn13)}
               />
             ))}
           </Stack>

@@ -218,6 +218,42 @@ describe('ManualBookRegisterDialog', () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['books'] });
   });
 
+  it('keeps the first registration disabled when a second one fails', async () => {
+    let finishFirst!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => {
+      finishFirst = resolve;
+    });
+    fetchMock
+      .mockResolvedValueOnce(
+        json({
+          items: [
+            externalItem,
+            { ...externalItem, isbn13: '9780000000002', title: 'Second' },
+          ],
+          meta: { count: 2, totalResults: 2, offset: 0, max: 10 },
+        }),
+      )
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce(json({ code: 'DUPLICATE_MANUAL_BOOK' }, 409));
+
+    const { onRegistered } = renderDialog();
+    submitSearch('books');
+    const [a, b] = await screen.findAllByRole<HTMLButtonElement>('button', {
+      name: '등록',
+    });
+    fireEvent.click(a);
+    await waitFor(() => expect(a.disabled).toBe(true));
+    fireEvent.click(b);
+    await screen.findByText('이미 책장에 등록한 도서입니다.');
+    await waitFor(() => expect(b.disabled).toBe(false));
+    expect(a.disabled).toBe(true);
+
+    finishFirst(json({ item: { dbId: 1 } }, 201));
+    await waitFor(() => expect(a.disabled).toBe(false));
+    expect(onRegistered).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('explains a duplicate registration instead of closing', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = urlOf(input);
