@@ -1,5 +1,5 @@
 /**
- * Removing an item from the planned-loan and book-request lists
+ * Displaying and removing items in the planned-loan and book-request lists
  */
 
 import { ThemeProvider } from '@mui/material';
@@ -71,7 +71,7 @@ function json(body: unknown, status = 200) {
 }
 
 describe.each(pages)(
-  '$name removal',
+  '$name list',
   ({ Page, endpoint, toItem, removedMessage }) => {
     const fetchMock = vi.fn();
     let listed: ReturnType<typeof toItem>[];
@@ -99,7 +99,7 @@ describe.each(pages)(
       vi.unstubAllGlobals();
     });
 
-    async function removeFirstBook() {
+    async function renderList() {
       const client = new QueryClient({
         defaultOptions: { queries: { retry: false } },
       });
@@ -113,6 +113,27 @@ describe.each(pages)(
         </QueryClientProvider>,
       );
       await screen.findByText('첫 번째 책');
+      return { client, unmount };
+    }
+
+    it('shows addition dates across New Year in Korea', async () => {
+      listed[0].createdAt = '2026-12-31T15:00:00.000Z';
+      listed[1].createdAt = '2026-12-31T14:59:59.999Z';
+      await renderList();
+
+      expect(
+        screen.getAllByText(/^추가일:/).map((el) => el.textContent),
+      ).toEqual(['추가일: 2027-01-01', '추가일: 2026-12-31']);
+    });
+
+    it('leaves a missing addition date blank', async () => {
+      listed[0].createdAt = '';
+      await renderList();
+      expect(screen.getByText('추가일:')).toBeTruthy();
+    });
+
+    async function removeFirstBook() {
+      const { client, unmount } = await renderList();
       fireEvent.click(screen.getAllByRole('button', { name: '삭제' })[0]);
       // The card leaves the list while the DELETE is still in flight.
       await waitFor(() => expect(screen.queryByText('첫 번째 책')).toBeNull());

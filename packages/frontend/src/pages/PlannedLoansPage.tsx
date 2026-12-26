@@ -29,6 +29,7 @@ import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useListRemoval } from '../hooks/useListRemoval';
 import { summarizeBranches } from '../plannedLoanPayload';
+import { formatAddedDate } from './formatAddedDate';
 
 // Trace: spec_id: SPEC-loan-plan-001, SPEC-loan-plan-002
 //        task_id: TASK-043, TASK-061
@@ -195,7 +196,7 @@ function PlannedLoanCard({
           color="text.disabled"
           sx={{ display: 'block', mt: 0.5 }}
         >
-          추가일: {item.createdAt.split('T')[0] || ''}
+          추가일: {formatAddedDate(item.createdAt)}
         </Typography>
       </CardContent>
 
