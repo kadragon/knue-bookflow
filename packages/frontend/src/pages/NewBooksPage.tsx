@@ -1,29 +1,27 @@
 import {
   AutoStories as AutoStoriesIcon,
-  BookmarkAdd as BookmarkAddIcon,
+  FilterAltOutlined,
   Refresh as RefreshIcon,
 } from '@mui/icons-material';
 import {
   Alert,
   Box,
   Button,
-  ButtonBase,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
   Container,
-  FormControl,
   IconButton,
-  InputLabel,
+  Link,
   MenuItem,
   Select,
-  Stack,
-  TextField,
   Typography,
 } from '@mui/material';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
+import {
+  Link as RouterLink,
+  useMatch,
+  useSearchParams,
+} from 'react-router-dom';
 import {
   getNewBooks,
   type Library,
@@ -31,13 +29,13 @@ import {
   type NewBooksResponse,
 } from '../api';
 import { BookDetailModal } from '../components/BookDetailModal';
-import { CatalogCover } from '../components/CatalogCover';
+import { CatalogBookActions } from '../components/CatalogCover';
 import { CatalogSelector } from '../components/CatalogSelector';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { usePlannedLoanMutation } from '../hooks/usePlannedLoanMutation';
-import { buildFromNewBook, summarizeBranches } from '../plannedLoanPayload';
+import { buildFromNewBook } from '../plannedLoanPayload';
 
 // Trace: spec_id: SPEC-new-books-001, SPEC-loan-plan-001, task_id: TASK-new-books, TASK-043, TASK-066
 
@@ -57,144 +55,6 @@ function useNewBooks(library: Library, days: number) {
   });
 }
 
-// Truncate title to max characters
-function truncateTitle(title: string, maxLength: number = 20): string {
-  if (title.length <= maxLength) {
-    return title;
-  }
-  return `${title.slice(0, maxLength)}…`;
-}
-
-// Format author display: show max 2 authors, rest as '외 N명'
-function formatAuthors(authorStr: string): string {
-  if (!authorStr) return '저자 미상';
-  const authors = authorStr
-    .split(',')
-    .map((a) => a.trim())
-    .filter(Boolean);
-  if (authors.length <= 2) {
-    return authors.join(', ');
-  }
-  const displayAuthors = authors.slice(0, 2).join(', ');
-  const remaining = authors.length - 2;
-  return `${displayAuthors} 외 ${remaining}명`;
-}
-
-interface NewBookCardProps {
-  book: NewBookItem;
-  onPlan: (book: NewBookItem) => void;
-  isSaving: boolean;
-  onImageClick: (isbn: string) => void;
-}
-
-function NewBookCard({
-  book,
-  onPlan,
-  isSaving,
-  onImageClick,
-}: NewBookCardProps) {
-  const branchSummary =
-    book.library === 'sejong'
-      ? '대출 가능 여부 확인 불가'
-      : summarizeBranches(book.branchVolumes);
-
-  return (
-    <Card
-      variant="outlined"
-      sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-    >
-      <ButtonBase
-        sx={{
-          position: 'relative',
-          pt: 2,
-          px: 2,
-          width: '100%',
-          display: 'flex',
-          justifyContent: 'center',
-          bgcolor: 'background.paper',
-          borderRadius: 1,
-          '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
-            outlineOffset: 2,
-          },
-        }}
-        onClick={() => {
-          if (book.isbn) {
-            onImageClick(book.isbn);
-          }
-        }}
-        aria-label={`${book.title} 상세 보기`}
-        disabled={!book.isbn}
-      >
-        <CatalogCover book={book} layout="new" />
-      </ButtonBase>
-      <CardContent
-        sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}
-      >
-        <Typography
-          variant="subtitle1"
-          component="h3"
-          sx={{
-            fontSize: '0.95rem',
-            fontWeight: 600,
-            lineHeight: 1.3,
-            minHeight: '2.6em',
-          }}
-          title={book.title}
-        >
-          {truncateTitle(book.title)}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-          {formatAuthors(book.author)}
-        </Typography>
-
-        <Stack
-          direction="row"
-          spacing={0.5}
-          sx={{ flexWrap: 'wrap', mt: 'auto' }}
-        >
-          {book.materialType && (
-            <Chip
-              label={book.materialType}
-              size="small"
-              variant="outlined"
-              color="secondary"
-            />
-          )}
-          {book.year && (
-            <Chip label={book.year} size="small" variant="outlined" />
-          )}
-        </Stack>
-
-        {book.publisher && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ mt: 1, display: 'block' }}
-          >
-            {book.publisher}
-          </Typography>
-        )}
-
-        <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-          {branchSummary}
-        </Typography>
-
-        <Button
-          variant="outlined"
-          startIcon={<BookmarkAddIcon />}
-          onClick={() => onPlan(book)}
-          disabled={isSaving}
-          sx={{ mt: 1, alignSelf: 'flex-start' }}
-        >
-          대출 예정
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
 function EmptyState({ filtered }: { filtered: boolean }) {
   return (
     <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
@@ -210,8 +70,11 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 
 export default function NewBooksPage() {
   const queryClient = useQueryClient();
-  const [library, setLibrary] = useState<Library>('knue');
-  const [days, setDays] = useState(30);
+  const [params, setParams] = useSearchParams();
+  const library = params.get('library') === 'sejong' ? 'sejong' : 'knue';
+  const filterArrivals = !!useMatch('/new-books');
+  const [period, setDays] = useState(30);
+  const days = library === 'sejong' && period === 180 ? 30 : period;
   const [search, setSearch] = useState('');
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
   const {
@@ -257,9 +120,9 @@ export default function NewBooksPage() {
 
   const filteredBooks = useMemo(() => {
     if (!allBooks.length) return [];
-    if (!search.trim()) return allBooks;
+    if (!filterArrivals || !search.trim()) return allBooks;
 
-    const searchLower = search.toLowerCase();
+    const searchLower = search.trim().toLowerCase();
     return allBooks.filter(
       (book) =>
         book.title.toLowerCase().includes(searchLower) ||
@@ -267,7 +130,7 @@ export default function NewBooksPage() {
         book.publisher?.toLowerCase().includes(searchLower) ||
         book.isbn?.toLowerCase().includes(searchLower),
     );
-  }, [allBooks, search]);
+  }, [allBooks, filterArrivals, search]);
 
   const handlePlan = (book: NewBookItem) => {
     planMutate(buildFromNewBook(book));
@@ -276,7 +139,7 @@ export default function NewBooksPage() {
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
       <Header
-        title="신작"
+        title="찾기"
         actions={
           <IconButton
             onClick={() => refetch()}
@@ -292,55 +155,70 @@ export default function NewBooksPage() {
       <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
         <CatalogSelector
           library={library}
+          input={search}
+          onInput={setSearch}
+          filterArrivals={filterArrivals}
           onChange={(next) => {
             // A cached infinite query would restore every previously loaded page.
             queryClient.removeQueries({ queryKey: ['newBooks', next] });
             if (next === 'sejong' && days === 180) setDays(30);
-            setLibrary(next);
+            setParams({ library: next });
           }}
         />
-        {/* Filters */}
+
         <Box
           sx={{
-            mb: 3,
-            mt: 3,
             display: 'flex',
-            gap: 2,
-            flexWrap: 'wrap',
             alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            mb: 1.5,
+            flexWrap: 'wrap',
           }}
         >
-          <TextField
-            label="검색"
-            placeholder="제목, 저자, 출판사, ISBN"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            variant="outlined"
+          <Typography variant="h6" component="h2">
+            {filterArrivals ? (
+              '새로 들어온 책'
+            ) : (
+              <Link
+                component={RouterLink}
+                to={
+                  library === 'sejong'
+                    ? '/new-books?library=sejong'
+                    : '/new-books'
+                }
+                color="inherit"
+                underline="hover"
+                sx={{ gap: 0.5 }}
+              >
+                새로 들어온 책
+                <FilterAltOutlined fontSize="small" />
+              </Link>
+            )}
+          </Typography>
+          <Select
+            value={days}
             size="small"
-            sx={{ flexGrow: 1, minWidth: 200 }}
-          />
-          <FormControl size="small" sx={{ minWidth: 120 }}>
-            <InputLabel>기간</InputLabel>
-            <Select
-              value={days}
-              label="기간"
-              onChange={(e) => setDays(Number(e.target.value))}
-            >
-              <MenuItem value={30}>최근 30일</MenuItem>
-              <MenuItem value={60}>최근 60일</MenuItem>
-              <MenuItem value={90}>최근 90일</MenuItem>
-              {library === 'knue' && (
-                <MenuItem value={180}>최근 180일</MenuItem>
-              )}
-            </Select>
-          </FormControl>
+            inputProps={{ 'aria-label': '기간' }}
+            MenuProps={{ sx: { '& .MuiMenuItem-root': { minHeight: 44 } } }}
+            onChange={(e) => setDays(Number(e.target.value))}
+            sx={{ borderRadius: 999, color: 'text.secondary' }}
+          >
+            <MenuItem value={30}>최근 30일</MenuItem>
+            <MenuItem value={60}>최근 60일</MenuItem>
+            <MenuItem value={90}>최근 90일</MenuItem>
+            {library === 'knue' && <MenuItem value={180}>최근 180일</MenuItem>}
+          </Select>
         </Box>
-
-        {/* Meta info */}
-        {data?.pages?.[0]?.meta && (
+        {filterArrivals && data?.pages[0]?.meta && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
             {data.pages[0].meta.fromDate} ~ {data.pages[0].meta.toDate} (
             {data.pages[0].meta.totalCount}권 중 {filteredBooks.length}권 표시)
+          </Typography>
+        )}
+        {library === 'sejong' && filteredBooks.length > 0 && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            대출 가능 여부 확인 불가
           </Typography>
         )}
 
@@ -370,22 +248,39 @@ export default function NewBooksPage() {
               sx={{
                 display: 'grid',
                 gridTemplateColumns: {
-                  xs: '1fr 1fr',
-                  sm: '1fr 1fr 1fr',
-                  md: '1fr 1fr 1fr 1fr',
-                  lg: '1fr 1fr 1fr 1fr 1fr',
+                  xs: 'repeat(3, minmax(0, 1fr))',
+                  sm: 'repeat(4, minmax(0, 1fr))',
+                  md: 'repeat(6, minmax(0, 1fr))',
+                  lg: 'repeat(7, minmax(0, 1fr))',
                 },
-                gap: 2,
+                columnGap: { xs: 1.5, md: 3 },
+                rowGap: 3,
               }}
             >
               {filteredBooks.map((book) => (
-                <NewBookCard
+                <CatalogBookActions
                   key={book.id}
                   book={book}
-                  onPlan={handlePlan}
+                  layout="new"
+                  onPlan={() => handlePlan(book)}
                   isSaving={isPlanPending}
                   onImageClick={setSelectedIsbn}
-                />
+                >
+                  <Typography
+                    component="h3"
+                    variant="body2"
+                    title={book.title}
+                    sx={{
+                      fontWeight: 700,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    {book.title}
+                  </Typography>
+                </CatalogBookActions>
               ))}
             </Box>
 

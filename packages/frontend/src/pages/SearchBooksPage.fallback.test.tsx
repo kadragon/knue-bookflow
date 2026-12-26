@@ -98,6 +98,46 @@ describe('SearchBooksPage', () => {
     expect(url.searchParams.get('offset')).toBe(String(offset));
   });
 
+  it('shows arrivals before submitting a catalog search and keeps the selected library', async () => {
+    fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(urlOf(input), 'https://example.org');
+      const library = url.searchParams.get('library');
+      const title =
+        url.pathname === '/api/new-books'
+          ? `${library} 신착`
+          : '세종 검색 결과';
+      return Response.json({
+        items: [{ id: '1', library, title, author: '저자', branchVolumes: [] }],
+        meta: { totalCount: 1, hasMore: false },
+      });
+    });
+    renderPage('');
+    await screen.findByText('knue 신착');
+    expect(screen.getByRole('combobox', { name: '기간' })).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: '국립세종도서관' }));
+    await screen.findByText('sejong 신착');
+    expect(
+      screen.getByRole('link', { name: '새로 들어온 책' }).getAttribute('href'),
+    ).toBe('/new-books?library=sejong');
+    fireEvent.change(screen.getByRole('textbox', { name: '도서 검색' }), {
+      target: { value: '책 & 글' },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await screen.findByText('세종 검색 결과');
+    const url = new URL(
+      urlOf(fetchMock.mock.calls[2][0]),
+      'https://example.org',
+    );
+    expect(url.pathname).toBe('/api/search');
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      library: 'sejong',
+      query: '책 & 글',
+      offset: '0',
+    });
+    expect(screen.queryByText('sejong 신착')).toBeNull();
+  });
+
   it('isolates paged Sejong results from a late KNUE page and saves the opaque ID', async () => {
     const result = (library: string, offset: number) =>
       Response.json({
@@ -142,7 +182,9 @@ describe('SearchBooksPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
     await screen.findByText('sejong 10');
     expect(screen.queryByText(/knue /)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '대출 예정' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'sejong 10 대출 예정에 담기' }),
+    );
     await screen.findByText('대출 예정에 추가했어요.');
     expect(plans).toEqual([
       expect.objectContaining({
@@ -277,10 +319,17 @@ describe('SearchBooksPage', () => {
       year: null,
       coverUrl: null,
       isbn: '1',
-      materialType: null,
+      materialType: '단행본',
       publication: '',
-      branchVolumes: [],
-      availability: null,
+      branchVolumes: [
+        { branchName: '자료실', volumes: 2, callNumber: '013 ㄱ' },
+      ],
+      availability: {
+        status: 'available',
+        availableItems: 1,
+        totalItems: 2,
+        earliestDueDate: null,
+      },
     };
 
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
@@ -314,8 +363,14 @@ describe('SearchBooksPage', () => {
     renderPage('있는책');
 
     expect(await screen.findByText('있는책')).toBeDefined();
+    expect(screen.getByText('단행본')).toBeDefined();
+    expect(screen.getByText('청구기호: 013 ㄱ')).toBeDefined();
+    expect(screen.getByText('자료실(2)')).toBeDefined();
+    expect(screen.getByText('대출 가능 (1/2권)')).toBeDefined();
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: '대출 예정' })).toBeDefined(),
+      expect(
+        screen.getByRole('button', { name: '있는책 대출 예정에 담기' }),
+      ).toBeDefined(),
     );
     expect(externalCalled).toBe(0);
   });

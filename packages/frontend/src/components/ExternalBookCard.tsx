@@ -21,22 +21,32 @@ export function ExternalBookCard({
   isSaving: boolean;
 }) {
   return (
-    <Card variant="outlined" sx={{ display: 'flex', minHeight: 160 }}>
+    <Card
+      variant="outlined"
+      sx={{ display: 'flex', minHeight: 160, gap: 2, p: 1.5 }}
+    >
       <Box
         sx={{
-          width: 120,
+          width: 'min(32%, 144px)',
           flexShrink: 0,
           display: 'flex',
-          alignItems: 'center',
+          alignItems: 'flex-start',
           justifyContent: 'center',
           bgcolor: 'background.paper',
-          p: 2,
         }}
       >
         <BookCover book={item} fit="contain" />
       </Box>
       <CardContent
-        sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          p: 0,
+          '&:last-child': { pb: 0 },
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 0.5,
+        }}
       >
         <Typography
           variant="h6"
@@ -65,7 +75,7 @@ export function ExternalBookCard({
           startIcon={actionIcon}
           onClick={() => onAction(item)}
           disabled={isSaving}
-          sx={{ alignSelf: 'flex-start', mt: 1 }}
+          sx={{ alignSelf: 'flex-start', mt: 1, borderRadius: 999 }}
         >
           {actionLabel}
         </Button>

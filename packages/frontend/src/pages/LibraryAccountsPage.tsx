@@ -1,24 +1,25 @@
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  Chip,
   CircularProgress,
   Container,
-  Stack,
+  IconButton,
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import { getLibraryAccounts } from '../api';
 import { CalendarFeedCard } from '../components/CalendarFeedCard';
+import { ConnectionCard } from '../components/ConnectionCard';
 import { Header } from '../components/Header';
 import {
   LibraryAccountActions,
   libraryAccountsKey,
 } from '../components/LibraryAccountActions';
 import { TelegramLinkCard } from '../components/TelegramLinkCard';
-import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 
 const labels = {
   connected: '연결됨',
@@ -42,16 +43,18 @@ export default function LibraryAccountsPage() {
 
   return (
     <>
-      <Header title="도서관 계정" />
+      <Header
+        title="설정"
+        leading={
+          <IconButton component={Link} to="/" aria-label="책장으로 돌아가기">
+            <ArrowBackIcon />
+          </IconButton>
+        }
+      />
       <Container
         maxWidth="lg"
-        sx={{ pt: 3, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
+        sx={{ pt: { xs: 0.5, md: 3 }, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
       >
-        <Typography color="text.secondary" sx={{ mb: 2 }}>
-          매일 낮 12시에 교원대 도서관에서 연장 가능한 책의 대출을 연장하고,
-          연결한 도서관의 대출 내역을 동기화해요. 책장에서 갱신을 눌러도 같은
-          작업을 실행해요.
-        </Typography>
         {accounts.isPending && <CircularProgress />}
         {accounts.isError && (
           <Alert
@@ -66,8 +69,8 @@ export default function LibraryAccountsPage() {
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: { md: '1fr 1fr' },
-            gap: 2,
+            gridTemplateColumns: { md: 'repeat(2, minmax(0, 1fr))' },
+            gap: { xs: 1.5, md: 2.5 },
           }}
         >
           {accounts.data?.map(
@@ -78,56 +81,45 @@ export default function LibraryAccountsPage() {
               lastSyncResult,
               lastSyncReason,
             }) => (
-              <Card
-                variant="outlined"
+              <ConnectionCard
                 key={library}
-                sx={{ p: { xs: 2, sm: 3 } }}
+                title={LIBRARY_NAMES[library]}
+                status={labels[state]}
+                statusColor={
+                  state === 'connected'
+                    ? 'primary.main'
+                    : state === 'suspended'
+                      ? 'warning.main'
+                      : 'text.secondary'
+                }
               >
-                <Stack spacing={2}>
-                  <Stack
-                    direction="row"
-                    useFlexGap
-                    sx={{
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      flexWrap: 'wrap',
-                      gap: 1,
-                    }}
-                  >
-                    <Typography component="h2" variant="h6">
-                      {library === 'knue'
-                        ? '한국교원대학교 도서관'
-                        : '국립세종도서관'}
-                    </Typography>
-                    <Chip
-                      size="small"
-                      label={labels[state]}
-                      color={state === 'connected' ? 'success' : 'default'}
-                    />
-                  </Stack>
-                  <Typography
-                    variant="body2"
-                    color="text.secondary"
-                    sx={{ wordBreak: 'keep-all' }}
-                  >
-                    마지막 동기화 ·{' '}
-                    {lastSyncAt && lastSyncResult
-                      ? `${syncTime.format(new Date(lastSyncAt))} (한국 시간) · ${lastSyncResult === 'success' ? '성공' : '실패'}`
-                      : '기록 없음'}
-                  </Typography>
-                  {lastSyncResult === 'failure' && lastSyncReason && (
-                    <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
-                      동기화 실패 코드 · {lastSyncReason}
-                    </Alert>
-                  )}
-                  <LibraryAccountActions library={library} state={state} />
-                </Stack>
-              </Card>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  sx={{ wordBreak: 'keep-all' }}
+                >
+                  마지막 동기화 ·{' '}
+                  {lastSyncAt && lastSyncResult
+                    ? `${syncTime.format(new Date(lastSyncAt))} (한국 시간) · ${lastSyncResult === 'success' ? '성공' : '실패'}`
+                    : '기록 없음'}
+                </Typography>
+                {lastSyncResult === 'failure' && lastSyncReason && (
+                  <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
+                    동기화 실패 코드 · {lastSyncReason}
+                  </Alert>
+                )}
+                <LibraryAccountActions library={library} state={state} />
+              </ConnectionCard>
             ),
           )}
+          <TelegramLinkCard />
+          <CalendarFeedCard />
         </Box>
-        <TelegramLinkCard />
-        <CalendarFeedCard />
+        <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
+          매일 낮 12시에 교원대 도서관에서 연장 가능한 책의 대출을 연장하고,
+          연결한 도서관의 대출 내역을 동기화해요. 책장에서 갱신을 눌러도 같은
+          작업을 실행해요.
+        </Typography>
       </Container>
     </>
   );

@@ -4,33 +4,27 @@ import {
   LibraryBooksOutlined,
   Search,
 } from '@mui/icons-material';
-import { Box, ButtonBase, Container } from '@mui/material';
-import { Link, matchPath, NavLink, useLocation } from 'react-router-dom';
+import { Box, ButtonBase } from '@mui/material';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 
 const sections = [
   {
     label: '책장',
     path: '/',
     icon: LibraryBooksOutlined,
-    detail: '/books/:id',
+    related: '/books/:id',
   },
   {
     label: '찾기',
     path: '/search',
     icon: Search,
-    pages: [
-      { label: '검색', path: '/search' },
-      { label: '신작', path: '/new-books' },
-    ],
+    related: '/new-books',
   },
   {
     label: '대출 예정',
     path: '/planned',
     icon: BookmarkBorder,
-    pages: [
-      { label: '대출 예정', path: '/planned' },
-      { label: '신청', path: '/requests' },
-    ],
+    related: '/requests',
   },
   { label: '연습장', path: '/practice', icon: EditOutlined },
 ];
@@ -38,10 +32,8 @@ const sections = [
 function useSection() {
   const { pathname } = useLocation();
   return sections.find(
-    ({ path, detail, pages }) =>
-      matchPath(path, pathname) ||
-      (detail && matchPath(detail, pathname)) ||
-      pages?.some((page) => matchPath(page.path, pathname)),
+    ({ path, related }) =>
+      matchPath(path, pathname) || (related && matchPath(related, pathname)),
   );
 }
 
@@ -90,37 +82,5 @@ export function MainNavigation() {
         </ButtonBase>
       ))}
     </Box>
-  );
-}
-
-export function SectionSwitch() {
-  const current = useSection();
-  if (!current?.pages) return null;
-  return (
-    <Container
-      maxWidth="lg"
-      role="group"
-      aria-label={`${current.label} 메뉴`}
-      sx={{ display: 'flex', gap: 2, mb: 1 }}
-    >
-      {current.pages.map(({ path, label }) => (
-        <ButtonBase
-          key={path}
-          component={NavLink}
-          to={path}
-          sx={{
-            color: 'text.secondary',
-            borderBottom: '2px solid transparent',
-            '&[aria-current]': {
-              color: 'primary.main',
-              borderColor: 'currentColor',
-              fontWeight: 700,
-            },
-          }}
-        >
-          {label}
-        </ButtonBase>
-      ))}
-    </Container>
   );
 }

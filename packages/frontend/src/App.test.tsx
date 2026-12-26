@@ -1440,6 +1440,28 @@ describe('App Component', () => {
     );
   });
 
+  it('navigates between counted lists and focuses each destination heading', async () => {
+    window.history.replaceState(null, '', '/planned');
+    fetchMock.mockImplementation(async () => Response.json({ items: [] }));
+    renderApp();
+    for (const [current, next, path] of [
+      ['빌릴 책 0', '희망도서 신청 0', '/requests'],
+      ['희망도서 신청 0', '빌릴 책 0', '/planned'],
+    ]) {
+      const group = within(
+        screen.getByRole('group', { name: '대출 예정 메뉴' }),
+      );
+      await group.findByRole('link', { name: current, current: 'page' });
+      const link = await group.findByRole('link', { name: next });
+      link.focus();
+      fireEvent.click(link);
+      expect(window.location.pathname).toBe(path);
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { level: 1 }),
+      );
+    }
+  });
+
   it.each([{ from: '검색' }, { from: '신작' }])(
     'lists a planned loan added from $from without waiting for the cache to expire',
     async ({ from }) => {
@@ -1493,8 +1515,11 @@ describe('App Component', () => {
 
         const nav = within(screen.getByRole('navigation'));
         fireEvent.click(nav.getByText('찾기'));
+        expect(document.activeElement).toBe(
+          screen.getByRole('textbox', { name: '도서 검색' }),
+        );
         if (from === '신작') {
-          fireEvent.click(screen.getByRole('link', { name: '신작' }));
+          fireEvent.click(screen.getByRole('link', { name: '새로 들어온 책' }));
         }
         if (from === '검색') {
           fireEvent.change(screen.getByRole('textbox'), {
@@ -1504,11 +1529,11 @@ describe('App Component', () => {
             screen.getByRole('textbox').closest('form') as HTMLFormElement,
           );
         }
-        await screen.findByText('추가한 책');
-        const addButton = screen
-          .getAllByRole('button', { name: '대출 예정' })
-          .find((button) => !button.closest('nav')) as HTMLElement;
-        fireEvent.click(addButton);
+        fireEvent.click(
+          await screen.findByRole('button', {
+            name: '추가한 책 대출 예정에 담기',
+          }),
+        );
         await screen.findByText('대출 예정에 추가했어요.');
 
         fireEvent.click(

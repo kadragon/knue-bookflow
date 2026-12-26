@@ -1,7 +1,6 @@
 import {
   Alert,
   Button,
-  Card,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -14,6 +13,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, hasCalendarFeed, updateCalendarFeed } from '../api';
+import { ConnectionCard } from './ConnectionCard';
 
 const queryKey = ['calendar-feed'];
 
@@ -88,58 +88,64 @@ export function CalendarFeedCard() {
   }
 
   return (
-    <Card variant="outlined" sx={{ mt: 2, p: { xs: 2, sm: 3 } }}>
-      <Stack spacing={2}>
-        <Typography component="h2" variant="h6">
-          반납 일정 구독
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          캘린더 앱에서 반납 일정을 확인할 수 있어요. 주소를 아는 사람은 책
-          제목과 반납일을 볼 수 있으니 공유하지 마세요.
-        </Typography>
-        {error && <Alert severity="error">{error}</Alert>}
-        {status.isPending ? (
-          <CircularProgress />
-        ) : status.isError ? (
-          <Alert
-            severity="error"
-            action={
-              <Button onClick={() => void status.refetch()}>다시 시도</Button>
-            }
-          >
-            구독 상태를 불러오지 못했어요.
-          </Alert>
-        ) : (
-          <Stack direction="row" spacing={1}>
-            {status.data ? (
-              <>
-                <Button
-                  variant="outlined"
-                  disabled={pending}
-                  onClick={() => setConfirm('replace')}
-                >
-                  구독 주소 재발급
-                </Button>
-                <Button
-                  color="error"
-                  disabled={pending}
-                  onClick={() => setConfirm('revoke')}
-                >
-                  주소 폐기
-                </Button>
-              </>
-            ) : (
+    <ConnectionCard
+      title="반납 일정 구독"
+      status={
+        status.isSuccess ? (status.data ? '사용 중' : '사용 안 함') : undefined
+      }
+      statusColor={
+        status.isSuccess && status.data ? 'primary.main' : 'text.secondary'
+      }
+    >
+      <Typography variant="body2" color="text.secondary">
+        캘린더 앱에서 반납 일정을 확인할 수 있어요. 주소를 아는 사람은 책 제목과
+        반납일을 볼 수 있으니 공유하지 마세요.
+      </Typography>
+      {error && <Alert severity="error">{error}</Alert>}
+      {status.isPending ? (
+        <CircularProgress />
+      ) : status.isError ? (
+        <Alert
+          severity="error"
+          action={
+            <Button onClick={() => void status.refetch()}>다시 시도</Button>
+          }
+        >
+          구독 상태를 불러오지 못했어요.
+        </Alert>
+      ) : (
+        <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap' }}>
+          {status.data ? (
+            <>
               <Button
-                variant="contained"
-                loading={pending}
-                onClick={() => update('issue')}
+                variant="outlined"
+                color="inherit"
+                disabled={pending}
+                onClick={() => setConfirm('replace')}
               >
-                구독 주소 발급
+                구독 주소 재발급
               </Button>
-            )}
-          </Stack>
-        )}
-      </Stack>
+              <Button
+                variant="outlined"
+                color="inherit"
+                disabled={pending}
+                onClick={() => setConfirm('revoke')}
+              >
+                주소 폐기
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="outlined"
+              color="inherit"
+              loading={pending}
+              onClick={() => update('issue')}
+            >
+              구독 주소 발급
+            </Button>
+          )}
+        </Stack>
+      )}
       {confirm && (
         <Dialog
           open
@@ -176,6 +182,6 @@ export function CalendarFeedCard() {
         </Dialog>
       )}
       {url && <IssuedAddress url={url} onClose={() => setUrl(null)} />}
-    </Card>
+    </ConnectionCard>
   );
 }

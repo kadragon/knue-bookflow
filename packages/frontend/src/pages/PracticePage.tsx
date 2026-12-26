@@ -4,19 +4,11 @@
  */
 
 import type { PracticeSheetResponse } from '@knue-bookflow/shared';
-import AutorenewIcon from '@mui/icons-material/Autorenew';
 import CreateIcon from '@mui/icons-material/Create';
-import EditIcon from '@mui/icons-material/Edit';
-import PrintIcon from '@mui/icons-material/Print';
 import {
   Box,
   Button,
   CircularProgress,
-  Divider,
-  FormControl,
-  InputLabel,
-  MenuItem,
-  Select,
   Slider,
   TextField,
   ToggleButton,
@@ -35,7 +27,7 @@ type GuideMode = 'none' | 'lines' | 'grid';
 
 const PRACTICE_FONT = 'Yeon Sung';
 
-const FONT_SIZES = [18, 24, 32, 40] as const;
+const FONT_SIZES = [18, 24, 32, 40].map((value) => ({ value }));
 
 /** Guide modes drawn as a CSS background — 'grid' is excluded, <GridSheet> renders it per-cell. */
 type LineGuideMode = Exclude<GuideMode, 'grid'>;
@@ -58,6 +50,14 @@ function guideBackground(mode: LineGuideMode, lineHeight: number): string {
       return exhaustive;
     }
   }
+}
+
+// Keep the preview readable on white while printing the selected ink density.
+function tracingInk(opacity: number) {
+  return {
+    color: `rgba(0,0,0,${opacity})`,
+    '@media screen': { color: `rgba(0,0,0,${0.54 + (opacity - 0.1) * 0.8})` },
+  };
 }
 
 const GRID_LINE = 'rgba(80, 110, 200, 0.18)';
@@ -126,7 +126,7 @@ function GridSheet({
                     fontFamily: PRACTICE_FONT,
                     fontSize: `${fontSize}px`,
                     lineHeight: 1,
-                    color: `rgba(0,0,0,${opacity})`,
+                    ...tracingInk(opacity),
                     WebkitPrintColorAdjust: 'exact',
                     printColorAdjust: 'exact',
                   }}
@@ -286,73 +286,201 @@ export default function PracticePage() {
       }}
     >
       <Header title="연습장" />
-      {/* Controls — hidden in print */}
+      {/* Sheet area */}
+      {isPending && (
+        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
+          <CircularProgress size={32} />
+        </Box>
+      )}
+
+      {isError && (
+        <Box sx={{ displayPrint: 'none', textAlign: 'center', mt: 10 }}>
+          <Typography sx={{ color: 'error.main', mb: 2 }}>
+            노트를 불러오지 못했습니다.
+          </Typography>
+          <Button
+            onClick={handleRetry}
+            disabled={redrawing}
+            variant="outlined"
+            size="small"
+            sx={{ color: 'text.secondary' }}
+          >
+            다시 시도
+          </Button>
+        </Box>
+      )}
+
+      {!isPending && !isError && !data && (
+        <Box
+          sx={{
+            displayPrint: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            mt: 12,
+            gap: 1.5,
+          }}
+        >
+          <CreateIcon sx={{ fontSize: 40, color: 'text.secondary' }} />
+          <Typography
+            sx={{
+              color: 'text.secondary',
+              fontSize: '1rem',
+              letterSpacing: '0.01em',
+            }}
+          >
+            연습할 노트가 없습니다
+          </Typography>
+          <Typography variant="caption" color="text.disabled">
+            독서 노트를 먼저 작성해주세요.
+          </Typography>
+        </Box>
+      )}
+
+      {data && (
+        <Box
+          className="practice-sheet"
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+            colorScheme: 'light',
+            overflowWrap: 'normal',
+            boxSizing: 'border-box',
+            '@media screen': {
+              maxWidth: 1120,
+              mx: 'auto',
+              mt: { xs: 0.5, md: 3 },
+              px: 2.5,
+              gap: 1.25,
+              flexDirection: 'column-reverse',
+            },
+            // Print: fill the single page; overflow stays clipped
+            '@media print': {
+              width: '100%',
+              height: '185mm',
+              mx: 0,
+              mt: 0,
+              boxShadow: 'none',
+              p: 0,
+              backgroundColor: '#fff',
+              pageBreakInside: 'avoid',
+              breakInside: 'avoid',
+            },
+          }}
+        >
+          {/* Header */}
+          <Box
+            sx={{
+              mb: `${(fontSize + 8) * 0.5}px`,
+              pb: `${(fontSize + 8) * 0.5}px`,
+              borderBottom: '1px solid rgba(0,0,0,0.12)',
+              '@media print': { borderBottom: '1px solid #ccc' },
+              '@media screen': { m: 0, p: 0, border: 0 },
+            }}
+          >
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                color: '#605750',
+                fontFamily: PRACTICE_FONT,
+                lineHeight: 1.5,
+                fontSize: '0.72rem',
+                letterSpacing: '0.02em',
+                '@media print': { color: '#666' },
+                '@media screen': {
+                  typography: 'body2',
+                  color: 'text.secondary',
+                  overflowWrap: 'anywhere',
+                },
+              }}
+            >
+              {sheetDay} · {data.book.title} · {data.book.author}
+              {data.note.pageNumber ? ` · p.${data.note.pageNumber}` : ''}
+            </Typography>
+          </Box>
+
+          {/* Traceable content — fills the remaining sheet height, clipped by overflow */}
+          <Box
+            sx={{
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+              // Preview whole rows. Printing still uses all remaining A4 space.
+              '@media screen': {
+                flex: 'none',
+                height: `${Math.round(280 / (fontSize + 8)) * (fontSize + 8)}px`,
+                boxSizing: 'content-box',
+                border: '14px solid #fff',
+                borderRadius: 0.75,
+                bgcolor: '#fff',
+                boxShadow: '0 8px 20px rgba(0,0,0,.25)',
+              },
+            }}
+          >
+            {guide === 'grid' ? (
+              <GridSheet
+                content={fillPracticeContent(data.note.content)}
+                cell={fontSize + 8}
+                fontSize={fontSize}
+                opacity={opacity}
+              />
+            ) : (
+              <Typography
+                component="pre"
+                sx={{
+                  fontFamily: PRACTICE_FONT,
+                  fontSize: `${fontSize}px`,
+                  lineHeight: `${fontSize + 8}px`,
+                  ...tracingInk(opacity),
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  m: 0,
+                  p: 0,
+                  height: '100%',
+                  backgroundImage: guideBackground(guide, fontSize + 8),
+                  backgroundSize: `100% ${fontSize + 8}px`,
+                  backgroundPosition: '0 0',
+                  WebkitPrintColorAdjust: 'exact',
+                  printColorAdjust: 'exact',
+                }}
+              >
+                {fillPracticeContent(data.note.content)}
+              </Typography>
+            )}
+          </Box>
+        </Box>
+      )}
+
       <Box
         sx={{
           displayPrint: 'none',
-          px: 3,
-          py: 1.5,
-          backgroundColor: 'background.paper',
-          borderBottom: 1,
-          borderColor: 'divider',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: 2,
-          alignItems: 'center',
+          display: 'grid',
+          gap: 1.5,
+          maxWidth: 680,
+          mx: 'auto',
+          mt: 2,
+          px: 2.5,
+          pb: 2,
         }}
       >
-        {/* Opacity */}
-        <Box sx={{ width: 130 }}>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ display: 'block', mb: 0.25 }}
-          >
-            글자 농도
-          </Typography>
-          <Slider
-            aria-label="글자 농도"
-            value={opacity}
-            min={0.1}
-            max={0.6}
-            step={0.05}
-            onChange={(_e, v) => setOpacity(v as number)}
-            size="small"
-            sx={{ color: 'text.secondary', py: '21px' }}
-          />
-        </Box>
-
-        <Divider orientation="vertical" flexItem sx={{ opacity: 0.4 }} />
-
-        {/* Font size */}
-        <FormControl size="small" sx={{ minWidth: 85 }}>
-          <InputLabel>크기</InputLabel>
-          <Select
-            value={fontSize}
-            label="크기"
-            onChange={(e) => setFontSize(Number(e.target.value))}
-          >
-            {FONT_SIZES.map((px) => (
-              <MenuItem key={px} value={px}>
-                {px}px
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-
-        <Divider orientation="vertical" flexItem sx={{ opacity: 0.4 }} />
-
-        {/* Guide mode */}
         <ToggleButtonGroup
+          aria-label="안내선"
           value={guide}
           exclusive
-          size="small"
+          fullWidth
           onChange={(_e, v) => v && setGuide(v as GuideMode)}
           sx={{
             '& .MuiToggleButton-root': {
-              fontSize: '0.75rem',
-              px: 1.5,
-              py: 0.5,
+              '&:first-of-type': { borderRadius: '999px 0 0 999px' },
+              '&:last-of-type': { borderRadius: '0 999px 999px 0' },
+              color: 'text.primary',
+              py: 1,
+              '&.Mui-selected, &.Mui-selected:hover': {
+                bgcolor: 'text.primary',
+                color: 'background.default',
+              },
             },
           }}
         >
@@ -360,34 +488,75 @@ export default function PracticePage() {
           <ToggleButton value="lines">줄선</ToggleButton>
           <ToggleButton value="grid">격자</ToggleButton>
         </ToggleButtonGroup>
-
-        <Box sx={{ ml: 'auto', display: 'flex', gap: 1 }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'auto 1fr',
+            columnGap: 3,
+            alignItems: 'center',
+            pr: 1.5,
+            '& .MuiSlider-root': { py: '20px' },
+          }}
+        >
+          <Typography variant="body2">글자 농도</Typography>
+          <Slider
+            aria-label="글자 농도"
+            value={opacity}
+            min={0.1}
+            max={0.6}
+            step={0.05}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(v) => `인쇄 ${Math.round(v * 100)}%`}
+            onChange={(_e, v) => setOpacity(v as number)}
+          />
+          <Typography variant="body2">글자 크기</Typography>
+          <Slider
+            aria-label="글자 크기"
+            value={fontSize}
+            min={18}
+            max={40}
+            step={null}
+            marks={FONT_SIZES}
+            valueLabelDisplay="auto"
+            valueLabelFormat={(v) => `${v}px`}
+            onChange={(_e, v) => setFontSize(v as number)}
+          />
+        </Box>
+        <Box
+          sx={{
+            display: 'flex',
+            gap: 1,
+            mt: 2,
+            flexWrap: 'wrap',
+            '& .MuiButton-root': {
+              borderRadius: 8,
+              minHeight: 48,
+              fontSize: 17,
+              px: 2,
+            },
+          }}
+        >
           <Button
-            startIcon={<EditIcon />}
+            color="inherit"
             variant="outlined"
-            size="small"
-            onClick={handleEditStart}
-            disabled={!data || isFetching || editing || saving || redrawing}
-            sx={{ color: 'text.secondary' }}
-          >
-            수정
-          </Button>
-          <Button
-            startIcon={<AutorenewIcon />}
-            variant="outlined"
-            size="small"
             onClick={handleRedraw}
             disabled={editing || saving || redrawing}
-            sx={{ color: 'text.secondary' }}
           >
             다시 뽑기
           </Button>
           <Button
-            startIcon={<PrintIcon />}
+            color="inherit"
+            variant="outlined"
+            onClick={handleEditStart}
+            disabled={!data || isFetching || editing || saving || redrawing}
+          >
+            수정
+          </Button>
+          <Button
             variant="contained"
-            size="small"
             onClick={handlePrint}
             disabled={!data}
+            sx={{ flex: 1 }}
           >
             인쇄
           </Button>
@@ -451,154 +620,6 @@ export default function PracticePage() {
           <Typography variant="caption" color="error">
             {redrawError}
           </Typography>
-        </Box>
-      )}
-
-      {/* Sheet area */}
-      {isPending && (
-        <Box sx={{ display: 'flex', justifyContent: 'center', mt: 8 }}>
-          <CircularProgress size={32} />
-        </Box>
-      )}
-
-      {isError && (
-        <Box sx={{ displayPrint: 'none', textAlign: 'center', mt: 10 }}>
-          <Typography sx={{ color: 'error.main', mb: 2 }}>
-            노트를 불러오지 못했습니다.
-          </Typography>
-          <Button
-            onClick={handleRetry}
-            disabled={redrawing}
-            variant="outlined"
-            size="small"
-            sx={{ color: 'text.secondary' }}
-          >
-            다시 시도
-          </Button>
-        </Box>
-      )}
-
-      {!isPending && !isError && !data && (
-        <Box
-          sx={{
-            displayPrint: 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            mt: 12,
-            gap: 1.5,
-          }}
-        >
-          <CreateIcon sx={{ fontSize: 40, color: 'text.secondary' }} />
-          <Typography
-            sx={{
-              color: 'text.secondary',
-              fontSize: '1rem',
-              letterSpacing: '0.01em',
-            }}
-          >
-            연습할 노트가 없습니다
-          </Typography>
-          <Typography variant="caption" color="text.disabled">
-            독서 노트를 먼저 작성해주세요.
-          </Typography>
-        </Box>
-      )}
-
-      {data && (
-        <Box sx={{ '@media screen': { overflowX: 'auto' } }}>
-          <Box
-            className="practice-sheet"
-            sx={{
-              // Screen: centered paper, exactly one A4 landscape page
-              width: '297mm',
-              height: '210mm',
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              mx: 'auto',
-              mt: 3,
-              backgroundColor: '#fff',
-              colorScheme: 'light',
-              overflowWrap: 'normal',
-              boxShadow:
-                '0 4px 24px rgba(0,0,0,0.10), 0 1px 4px rgba(0,0,0,0.06)',
-              p: '12mm',
-              boxSizing: 'border-box',
-              // Print: fill the single page; overflow stays clipped
-              '@media print': {
-                width: '100%',
-                height: '185mm',
-                mx: 0,
-                mt: 0,
-                boxShadow: 'none',
-                p: 0,
-                backgroundColor: '#fff',
-                pageBreakInside: 'avoid',
-                breakInside: 'avoid',
-              },
-            }}
-          >
-            {/* Header */}
-            <Box
-              sx={{
-                mb: `${(fontSize + 8) * 0.5}px`,
-                pb: `${(fontSize + 8) * 0.5}px`,
-                borderBottom: '1px solid rgba(0,0,0,0.12)',
-                '@media print': { borderBottom: '1px solid #ccc' },
-              }}
-            >
-              <Typography
-                variant="caption"
-                sx={{
-                  display: 'block',
-                  color: '#605750',
-                  fontFamily: PRACTICE_FONT,
-                  lineHeight: 1.5,
-                  fontSize: '0.72rem',
-                  letterSpacing: '0.02em',
-                  '@media print': { color: '#666' },
-                }}
-              >
-                {sheetDay} · {data.book.title} · {data.book.author}
-                {data.note.pageNumber ? ` · p.${data.note.pageNumber}` : ''}
-              </Typography>
-            </Box>
-
-            {/* Traceable content — fills the remaining sheet height, clipped by overflow */}
-            <Box sx={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-              {guide === 'grid' ? (
-                <GridSheet
-                  content={fillPracticeContent(data.note.content)}
-                  cell={fontSize + 8}
-                  fontSize={fontSize}
-                  opacity={opacity}
-                />
-              ) : (
-                <Typography
-                  component="pre"
-                  sx={{
-                    fontFamily: PRACTICE_FONT,
-                    fontSize: `${fontSize}px`,
-                    lineHeight: `${fontSize + 8}px`,
-                    color: `rgba(0,0,0,${opacity})`,
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
-                    m: 0,
-                    p: 0,
-                    height: '100%',
-                    backgroundImage: guideBackground(guide, fontSize + 8),
-                    backgroundSize: `100% ${fontSize + 8}px`,
-                    backgroundPosition: '0 0',
-                    WebkitPrintColorAdjust: 'exact',
-                    printColorAdjust: 'exact',
-                  }}
-                >
-                  {fillPracticeContent(data.note.content)}
-                </Typography>
-              )}
-            </Box>
-          </Box>
         </Box>
       )}
 

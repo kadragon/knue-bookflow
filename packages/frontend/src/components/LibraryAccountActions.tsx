@@ -127,7 +127,7 @@ export function LibraryAccountActions({
   return (
     <>
       {sejong && (
-        <Typography variant="body2">
+        <Typography variant="body2" color="text.secondary">
           대출 중인 책과 반납 내역을 가져와요. 자동 연장은 지원하지 않아요.
         </Typography>
       )}
@@ -138,12 +138,20 @@ export function LibraryAccountActions({
         </Alert>
       )}
       {sejong && !dialog && error && <Alert severity="error">{error}</Alert>}
-      <Stack direction="row" spacing={1}>
-        <Button variant="contained" onClick={() => open('edit')}>
+      <Stack direction="row" useFlexGap sx={{ gap: 1, flexWrap: 'wrap' }}>
+        <Button
+          color={state === 'suspended' ? 'primary' : 'inherit'}
+          variant={state === 'suspended' ? 'contained' : 'outlined'}
+          onClick={() => open('edit')}
+        >
           {action}
         </Button>
         {saved && (
-          <Button color="error" onClick={() => open('disconnect')}>
+          <Button
+            variant="outlined"
+            color="inherit"
+            onClick={() => open('disconnect')}
+          >
             연결 해제
           </Button>
         )}

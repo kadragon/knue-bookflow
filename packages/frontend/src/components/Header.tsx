@@ -2,7 +2,7 @@ import { Tune } from '@mui/icons-material';
 import { Box, Container, IconButton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { MainNavigation, SectionSwitch } from './MainNavigation';
+import { MainNavigation } from './MainNavigation';
 
 interface HeaderProps {
   title: string;
@@ -47,7 +47,7 @@ export function Header({ title, heading, leading, actions }: HeaderProps) {
             }}
           >
             {leading}
-            <Typography variant="h4" component="h1">
+            <Typography variant="h4" component="h1" tabIndex={-1}>
               {heading ?? title}
             </Typography>
           </Box>
@@ -65,7 +65,6 @@ export function Header({ title, heading, leading, actions }: HeaderProps) {
           </IconButton>
         </Container>
       </Box>
-      <SectionSwitch />
     </Box>
   );
 }

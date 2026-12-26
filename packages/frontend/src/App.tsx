@@ -25,7 +25,7 @@ import {
 } from '@mui/material';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import {
   type ApiResponse,
   type BookItem,
@@ -394,6 +394,18 @@ function BookshelfPage() {
 
 // Trace: spec_id: SPEC-book-detail-001, SPEC-new-books-001, SPEC-search-001, SPEC-loan-plan-001, task_id: TASK-030, TASK-new-books, TASK-search, TASK-043
 export default function App() {
+  const { pathname } = useLocation();
+  const previousPage = useRef(pathname);
+  useEffect(() => {
+    if (
+      previousPage.current !== pathname &&
+      document.activeElement === document.body
+    ) {
+      document.querySelector('h1')?.focus();
+    }
+    previousPage.current = pathname;
+  }, [pathname]);
+
   return (
     <Routes>
       <Route path="/" element={<BookshelfPage />} />

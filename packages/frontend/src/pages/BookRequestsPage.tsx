@@ -1,5 +1,4 @@
 import {
-  Delete as DeleteIcon,
   LibraryAdd as LibraryAddIcon,
   OpenInNew as OpenInNewIcon,
 } from '@mui/icons-material';
@@ -7,23 +6,17 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   CircularProgress,
   Container,
-  IconButton,
   Link,
   Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
-import {
-  type BookRequestViewModel,
-  deleteBookRequest,
-  getBookRequests,
-} from '../api';
+import { type BookRequestViewModel, deleteBookRequest } from '../api';
 import { BookCover } from '../components/BookCover';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
+import { LoanListRow, loanListGrid } from '../components/LoanListRow';
+import { LoanListSwitch, useLoanLists } from '../components/LoanListSwitch';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useListRemoval } from '../hooks/useListRemoval';
 import { formatAddedDate } from './formatAddedDate';
@@ -39,70 +32,50 @@ interface BookRequestCardProps {
 
 function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
   return (
-    <Card
-      variant="outlined"
-      sx={{
-        display: 'flex',
-        flexDirection: 'row',
-        gap: 2,
-        alignItems: 'center',
-        p: 2,
-        height: '100%',
-      }}
+    <LoanListRow
+      item={item}
+      onRemove={onRemove}
+      cover={<BookCover book={item} />}
     >
-      <BookCover book={item} width={100} />
-
-      <CardContent sx={{ flex: 1, p: 0, '&:last-child': { pb: 0 } }}>
-        <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 700 }}>
-          {item.title}
-        </Typography>
-        {item.author && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-            {item.author}
-          </Typography>
-        )}
-        {item.publisher && (
-          <Typography variant="caption" color="text.secondary">
-            {item.publisher}
-            {item.pubDate ? ` · ${item.pubDate}` : ''}
-          </Typography>
-        )}
-        <Typography
+      <Typography
+        variant="body2"
+        sx={{ color: 'text.secondary', wordBreak: 'keep-all' }}
+      >
+        {[item.author, item.publisher, item.pubDate]
+          .filter(Boolean)
+          .join(' · ')}
+      </Typography>
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: 'block' }}
+      >
+        ISBN: {item.isbn13}
+      </Typography>
+      {item.infoLink && (
+        <Link
+          href={item.infoLink}
+          target="_blank"
+          rel="noopener noreferrer"
           variant="caption"
-          color="text.secondary"
-          sx={{ display: 'block' }}
+          sx={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 0.5,
+            mt: 0.5,
+          }}
         >
-          ISBN: {item.isbn13}
-        </Typography>
-        {item.infoLink && (
-          <Link
-            href={item.infoLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            variant="caption"
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 0.5,
-              mt: 0.5,
-            }}
-          >
-            도서 정보 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
-          </Link>
-        )}
-        <Typography
-          variant="caption"
-          color="text.disabled"
-          sx={{ display: 'block', mt: 0.5 }}
-        >
-          추가일: {formatAddedDate(item.createdAt)}
-        </Typography>
-      </CardContent>
-
-      <IconButton aria-label="삭제" onClick={() => onRemove(item.id)}>
-        <DeleteIcon />
-      </IconButton>
-    </Card>
+          도서 정보 보기 <OpenInNewIcon sx={{ fontSize: 14 }} />
+        </Link>
+      )}
+      <Typography
+        variant="caption"
+        color="text.secondary"
+        sx={{ display: 'block' }}
+      >
+        추가일: {formatAddedDate(item.createdAt)}
+      </Typography>
+    </LoanListRow>
   );
 }
 
@@ -113,24 +86,20 @@ export default function BookRequestsPage() {
     removedMessage: '신청 목록에서 제거했습니다.',
   });
 
-  const { data, isLoading, isError, isSuccess } = useQuery({
-    queryKey: ['book-requests'],
-    queryFn: getBookRequests,
-    staleTime: 30 * 1000,
-    refetchOnWindowFocus: false,
-  });
-
+  const lists = useLoanLists();
+  const { data, isLoading, isError, isSuccess } = lists.requests;
   const items = data?.items ?? [];
 
   return (
     <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <Header title="신청 목록" />
+      <Header title="대출 예정" />
 
       <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
+        <LoanListSwitch {...lists} />
         <Box sx={{ mt: 3, mb: 2 }}>
           <Button
             variant="outlined"
-            size="small"
+            sx={{ borderRadius: 999 }}
             href={KNUE_WISHLIST_URL}
             target="_blank"
             rel="noopener noreferrer"
@@ -165,14 +134,7 @@ export default function BookRequestsPage() {
         )}
 
         {!isLoading && items.length > 0 && (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-              gap: 2,
-              mt: 2,
-            }}
-          >
+          <Box sx={loanListGrid}>
             {items.map((item) => (
               <BookRequestCard key={item.id} item={item} onRemove={remove} />
             ))}
