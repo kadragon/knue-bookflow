@@ -102,30 +102,39 @@ describe('formatDueSoonMessage', () => {
     expect(msg).toContain('A\\_B \\(C\\)');
   });
 
-  it('shows zero remaining renewals when the renewal limit is already used', () => {
-    const books: BookRecord[] = [
-      {
-        id: 1,
-        charge_id: 'c1',
-        isbn: '9780000000001',
-        title: '연장 완료',
-        author: '저자',
-        publisher: null,
-        cover_url: null,
-        description: null,
-        charge_date: '2025-01-01',
-        due_date: '2025-01-16',
-        renew_count: 1,
-        is_read: 0,
-        isbn13: null,
-        pub_date: null,
-      },
-    ];
+  it.each([
+    { renewCount: 1, renewable: null, remaining: 0 },
+    { renewCount: 0, renewable: 0, remaining: 0 },
+    { renewCount: 0, renewable: 1, remaining: 1 },
+    { renewCount: 0, renewable: null, remaining: 1 },
+  ] as const)(
+    'shows $remaining renewals for count $renewCount and eligibility $renewable',
+    ({ renewCount, renewable, remaining }) => {
+      const books: BookRecord[] = [
+        {
+          id: 1,
+          charge_id: 'c1',
+          isbn: '9780000000001',
+          title: 'Synthetic book',
+          author: '저자',
+          publisher: null,
+          cover_url: null,
+          description: null,
+          charge_date: '2025-01-01',
+          due_date: '2025-01-16',
+          renew_count: renewCount,
+          is_renewable: renewable,
+          is_read: 0,
+          isbn13: null,
+          pub_date: null,
+        },
+      ];
 
-    const msg = formatDueSoonMessage(books);
+      const msg = formatDueSoonMessage(books);
 
-    expect(msg).toContain('연장 가능 0회');
-  });
+      expect(msg).toContain(`연장 가능 ${remaining}회`);
+    },
+  );
 
   it('clamps remaining renewals at zero when stored renew count exceeds the limit', () => {
     const books: BookRecord[] = [

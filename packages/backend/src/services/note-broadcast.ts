@@ -33,7 +33,10 @@ export function formatDueSoonMessage(books: BookRecord[]): string {
     const days = daysFromToday(book.due_date);
     const dayLabel = days > 0 ? `${days}일 남음` : '오늘';
     const renewCount = book.renew_count ?? 0;
-    const remainingRenewals = Math.max(0, MAX_RENEWALS_PER_LOAN - renewCount);
+    const remainingRenewals =
+      book.is_renewable === 0
+        ? 0
+        : Math.max(0, MAX_RENEWALS_PER_LOAN - renewCount);
     const renewalLabel = escapeMarkdownV2(`연장 가능 ${remainingRenewals}회`);
     return `• ${title} — ${dueDate} \\(${dayLabel}\\) / ${renewalLabel}`;
   });
