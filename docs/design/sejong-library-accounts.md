@@ -34,7 +34,9 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Before submission, the form MUST explain that BookFlow stores the password in decryptable form for automatic login.
 - Account handlers MUST derive the user from verified Access identity and validate library and input with Zod.
 - The Worker MUST verify each save or edit through a real login to the selected library before replacing the account.
-- The Sejong client MUST distinguish confirmed success and rejection using sanitized response evidence before enabling saves.
+- The first live Sejong login check MUST occur only when the user registers through the new settings UI.
+- The Sejong client MUST confirm an authenticated session before saving, even if the login endpoint returns HTTP 200.
+- The client MUST distinguish confirmed rejection from an inconclusive response without retrying an ambiguous login automatically.
 - An unsuccessful edit MUST NOT overwrite the stored credential or report success.
 - The credential implementation MUST add this explicit exception to Golden Principle 3 in `AGENTS.md` before storing credentials.
   > Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
@@ -78,8 +80,14 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Sejong sync MUST import current loans and return history, including previously unseen returns.
 - Repeated imports MUST preserve distinct borrowing periods and avoid duplicate records.
 - Sync MUST NOT infer a return from a missing row, an incomplete page or a failed login.
-- Sejong sync and renewal MUST wait for sanitized signed-in evidence from the home session before defining their respective contracts.
-- A separate Sejong renewal issue MUST verify availability, eligibility, action and outcome before enabling any renewal.
+- Sejong sync MUST use the signed-in table descriptions below for current loans and history.
+- The client MUST treat the login alert or redirect as an expired or failed session, never as an empty list.
+- The client MUST check page progression and reconcile parsed row counts with the reported totals for each list.
+- Sync MUST flag incomplete or unrecognized results and preserve existing loans when it cannot establish completeness.
+- Sync MUST validate loan identity across both lists before matching returns and leave ambiguous matches unresolved.
+- The separate Sejong renewal issue MUST wait for sanitized evidence of a renewable row and its action parameters.
+- The renewal implementation MUST verify eligibility, action and outcome before enabling renewal.
+- Developers MUST NOT call `/mylib/lonReturnPostpone.do` to explore its behavior.
 - Sejong sync MUST NOT attempt renewal or inherit KNUE renewal rules.
 
 ### Catalogs and planned loans
@@ -140,7 +148,10 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Mocked login tests MUST count attempts after rejection, transient failure, password replacement and disconnect.
 - Owner migration tests MUST cover legacy access, verified registration, disconnect without fallback and operation after binding removal.
 - Tests MUST inspect logs and API errors for sensitive data using synthetic inputs.
-- Client and sync tests MUST use sanitized structures for current, returned, repeated, paginated, partial and signed-out responses.
+- Client and sync tests MUST use synthetic rows based on the observed current and history columns, including the empty eighth history cell.
+- Tests MUST reject false success on login redirects, login alerts, unknown empty markup, repeated pages and mismatched totals.
+- Tests MUST cover repeat borrowing, ambiguous matches and the absence of a loan ID or ISBN.
+- Tests MUST NOT treat `연장완료` as a numeric renewal count or evidence of a renewable action.
 - Sync tests MUST verify failure isolation, per-user KNUE renewal order and no Sejong renewal during import.
 - Planned-loan tests MUST cover identical IDs across users and libraries, alphanumeric IDs, dismissal and scoped cleanup.
 - React tests MUST cover account disclosure and states, non-admin refresh, library labels, catalog switching and stale responses.
@@ -160,14 +171,37 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 
 ### Evidence and limits on 2026-12-26
 
-- The public [Sejong login form](https://sejong.nl.go.kr/html/c7/c701.jsp) posts to `/lgn/actionLogin2.do` with `site=sejong` and `popup=N`. The page pads each input with spaces based on JavaScript string length, adding a full block when aligned. The intake identified AES-128-ECB and hex encoding for the form. This describes wire compatibility only. Verify non-ASCII handling and obtain sanitized success and rejection signals before enabling saves.
-- Signed-out requests to [current loans](https://sejong.nl.go.kr/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810) and [return history](https://sejong.nl.go.kr/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810) led to a login prompt. Signed-in structure, identifiers, pagination and renewal support remain unverified. The home session supplies field descriptions without account data. If renewal is unavailable, report the limitation and leave it disabled.
+- The public [Sejong login form](https://sejong.nl.go.kr/html/c7/c701.jsp) posts to `/lgn/actionLogin2.do` with `site=sejong` and `popup=N`. The page pads each input with spaces based on JavaScript string length, adding a full block when aligned. The intake identified AES-128-ECB and hex encoding for the form. This describes wire compatibility only. Non-ASCII handling remains unverified.
+- The Sejong client has two evidence gaps. Nobody observed the login request or its success and failure responses. The markup for an empty loan list is also unknown. A signed-out current-loans page displays `로그인 후 이용 가능 합니다.` and redirects to login. The first user registration can verify the session against a recognizable authenticated page without requiring a deliberate failed login.
 - The public [new arrivals page](https://sejong.nl.go.kr/search/newBookListAll.do?menuId=O241&upperMenuId=O200) renders HTML with `dt_gap`, `pageIndex`, `pageUnit=10` and string IDs in `fn_searchStorageDetail`. The search form posts to `/search/searchStorage.do` with `kwd`, `topF1`, `subCategory`, `menuId=O201` and `upperMenuId=O200`. No search or login was submitted.
 - See [Web Crypto AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) and [Cloudflare Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/). Encryption protects stored data. A Worker with access to the key can still decrypt it.
+
+### Signed-in Sejong pages observed on 2026-12-26
+
+The home session inspected the user's existing session read-only. It retained no markup. These field descriptions suffice to start loan sync work.
+
+**[Current loans](https://sejong.nl.go.kr/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810).** The server renders `table.board_table` inside `form#searchVO` named `listForm`. The form posts to the same path. Hidden fields are `menuId`, `upperMenuId`, `lon_reqst_knd`, `lon_sttus_list` and `pageIndex`. Date filters are `lon_de_from` and `lon_de_to`.
+
+**[Return history](https://sejong.nl.go.kr/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810).** The form follows the same pattern with additional `main_title` and `authr` filters. The title links to another page. Its parameters were not inspected.
+
+| Position | Current loans             | Current cell class | Return history            |
+| -------- | ------------------------- | ------------------ | ------------------------- |
+| 1        | 번호                      | `num`              | 번호                      |
+| 2        | 제목                      | `tLeft`            | 제목                      |
+| 3        | 편/권차                   | `state`            | 편/권차                   |
+| 4        | 저자                      | `autor`            | 저자                      |
+| 5        | 청구기호                  | `state`            | 청구기호                  |
+| 6        | 대출일 (`YYYY-MM-DD`)     | `dateWide`         | 대출일                    |
+| 7        | 반납예정일 (`YYYY-MM-DD`) | `dateWide`         | 반납완료일                |
+| 8        | 대출연장                  | `state`            | Empty in the observed row |
+
+- **Completeness.** Both lists report `총 게시물 수 : N 현재 페이지 : a / b`. Only one page was available. The script defines `fn_egov_link_page`, but its role in pagination remains unconfirmed.
+- **Identity.** Current titles link to `/search/searchDetail.do` with `rec_key` (`SH9_KMO` followed by nine digits), `upperMenuId`, `menuId`, `part` and `page=myPage`. No loan ID or ISBN appeared in the row. Treat `rec_key` plus loan date as a candidate only. Check the history link and possible collisions before relying on it. Check the detail page for ISBN availability.
+- **Renewal.** An already renewed loan showed `연장완료` without a count. The script references `/mylib/lonReturnPostpone.do`. Its purpose, parameters and the controls for a renewable row remain unconfirmed. Keep renewal disabled pending that evidence.
 
 ### Delivery order
 
 1. Start with protected KNUE account settings and owner compatibility. Extend personal refresh and scheduled processing together with user isolation checks.
-2. Separate loan and catalog identities. Public catalog browsing can progress independently of authenticated Sejong evidence.
-3. Add verified Sejong connections and imports as evidence arrives. Evaluate renewal separately after import.
+2. Separate loan and catalog identities. Public catalog browsing can progress independently of Sejong login.
+3. Build the Sejong client and import both lists using the observed structure. Only renewal still awaits a renewable row.
 4. Link chats before enabling personal reminders. Deliver personal feeds independently. Retire each legacy path only after its own confirmation.
