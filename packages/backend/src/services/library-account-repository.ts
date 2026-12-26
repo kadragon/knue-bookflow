@@ -99,9 +99,9 @@ export function createLibraryAccountRepository(db: D1Database) {
          WHERE user_id = ? AND library = ?
            AND state = 'connected'
            AND (job_id IS NULL OR job_expires_at <= unixepoch())
-         RETURNING ciphertext, iv, key_version AS keyVersion`)
+         RETURNING ciphertext, iv, key_version AS keyVersion, revision`)
         .bind(jobId, userId, library)
-        .first<EncryptedCredentials>();
+        .first<EncryptedCredentials & { revision: number }>();
     },
     acceptSejong(userId: number, ticket: string, jobId: string) {
       return db

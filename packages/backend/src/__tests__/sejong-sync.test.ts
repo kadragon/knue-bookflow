@@ -1,10 +1,13 @@
 /// <reference types="node" />
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { dispatchSejong } from '../handlers/scheduled-sejong';
+import { syncBooksCore } from '../handlers/sync-handler';
 import worker from '../index';
 import { DAILY_CRON } from '../services';
 import { createLibraryAccountRepository } from '../services/library-account-repository';
 import { encryptCredentials } from '../services/library-credentials';
+import { createLibraryJob, InactiveLibraryJob } from '../services/library-job';
 import type { Env } from '../types';
 import {
   applyMigrations,
@@ -44,15 +47,19 @@ function list(active: boolean, dates: string[], key = 'KMO202612345') {
   </table></form>`;
 }
 
-async function connect(userId: number) {
-  const credentials = await encryptCredentials(env, userId, 'sejong', {
+async function connect(
+  userId: number,
+  library: 'knue' | 'sejong' = 'sejong',
+  revision = 0,
+) {
+  const credentials = await encryptCredentials(env, userId, library, {
     loginId: 'synthetic',
     password: 'test-value',
   });
-  await createLibraryAccountRepository(env.DB).save(
+  return createLibraryAccountRepository(env.DB).save(
     userId,
-    'sejong',
-    0,
+    library,
+    revision,
     credentials,
   );
 }
@@ -248,6 +255,79 @@ it('invalidates a pending snapshot on disconnect', async () => {
   expect(await (await run(accountPath))?.json()).toMatchObject({
     accounts: [{}, { state: 'disconnected', lastSyncResult: null }],
   });
+});
+
+it.each([503, 200])(
+  'preserves KNUE %i when Sejong disconnects mid-fetch',
+  async (status) => {
+    const accounts = createLibraryAccountRepository(env.DB);
+    await connect(2, 'knue');
+    const upstream = fetch;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.endsWith('/api/login'))
+        return Response.json(
+          {
+            success: true,
+            data: { accessToken: 'token', id: '2', name: 'User' },
+          },
+          { status },
+        );
+      if (url.startsWith('https://lib.knue.ac.kr/'))
+        return Response.json({
+          success: true,
+          data: { list: [], totalCount: 0 },
+        });
+      if (url.includes('/c803.jsp')) await accounts.disconnect(2, 'sejong');
+      return upstream(url);
+    });
+    const result = syncBooksCore(env, createLibraryJob(env, 2), dispatchSejong);
+    if (status === 503)
+      await expect(result).rejects.toMatchObject({ statusCode: 503 });
+    else await expect(result).resolves.toMatchObject({ total_charges: 0 });
+    expect(login).toHaveBeenCalledOnce();
+    expect((await accounts.get(2))?.lastSyncResult).toBe(
+      status === 503 ? 'failure' : 'success',
+    );
+    expect((await accounts.get(2, 'sejong'))?.lastSyncResult).toBeNull();
+    expect(books()).toEqual([]);
+  },
+);
+
+it.each(['disconnect', 'edit'])(
+  'cancels a pending handoff on %s without retrying',
+  async (action) => {
+    const accounts = createLibraryAccountRepository(env.DB);
+    const dispatch = vi.fn(async (request: Request) => {
+      if (action === 'disconnect') await accounts.disconnect(2, 'sejong');
+      else {
+        const account = await accounts.get(2, 'sejong');
+        if (!account) throw new Error('Missing test account');
+        await connect(2, 'sejong', account.revision);
+      }
+      return worker.fetch(request, env, {} as ExecutionContext);
+    });
+    env.SELF = { fetch: dispatch } as unknown as Fetcher;
+    await expect(
+      syncBooksCore(env, createLibraryJob(env, 2), dispatchSejong),
+    ).rejects.toBeInstanceOf(InactiveLibraryJob);
+    expect(dispatch).toHaveBeenCalledOnce();
+    expect(login).not.toHaveBeenCalled();
+    expect((await accounts.get(2, 'sejong'))?.lastSyncResult).toBeNull();
+  },
+);
+
+it('reports a denied handoff for an unchanged account without retrying', async () => {
+  const dispatch = vi.fn(async () => new Response(null, { status: 404 }));
+  env.SELF = { fetch: dispatch } as unknown as Fetcher;
+  await expect(dispatchSejong(env, 2)).rejects.toThrow(
+    'Scheduled Sejong sync failed',
+  );
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(login).not.toHaveBeenCalled();
+  expect(
+    (await createLibraryAccountRepository(env.DB).get(2, 'sejong'))
+      ?.lastSyncResult,
+  ).toBe('failure');
 });
 
 it('supports Sejong-only admin sync', async () => {
