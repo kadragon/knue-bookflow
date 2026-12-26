@@ -70,7 +70,7 @@ export function ManualBookRegisterDialog({
   });
   const [registerError, setRegisterError] = useState<string | null>(null);
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isSuccess, refetch } = useQuery({
     queryKey: ['externalSearch', query, offset],
     queryFn: () => searchExternalBooks(query, SEARCH_PAGE_SIZE, offset),
     enabled: open && query.length > 0,
@@ -195,7 +195,7 @@ export function ManualBookRegisterDialog({
           </Alert>
         )}
 
-        {data && data.items.length === 0 && (
+        {isSuccess && data.items.length === 0 && (
           <Typography
             color="text.secondary"
             sx={{ textAlign: 'center', py: 4 }}

@@ -252,7 +252,7 @@ export default function SearchBooksPage() {
 
   const offset = (pageParam - 1) * MAX_RESULTS_PER_PAGE;
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isSuccess, refetch } = useQuery({
     queryKey: ['search', queryParam, offset],
     queryFn: () => searchBooks(queryParam, MAX_RESULTS_PER_PAGE, offset),
     enabled: !!queryParam.trim(),
@@ -284,6 +284,7 @@ export default function SearchBooksPage() {
     data: externalData,
     isLoading: externalLoading,
     isError: externalIsError,
+    isSuccess: externalSuccess,
     refetch: refetchExternal,
   } = useQuery({
     queryKey: ['externalSearch', queryParam],
@@ -403,20 +404,24 @@ export default function SearchBooksPage() {
 
         {data && (
           <>
-            <Box sx={{ mb: 3 }}>
-              <Typography variant="body2" color="text.secondary">
-                &quot;{queryParam}&quot; 검색 결과: 총 {data.meta.totalCount}건
-                {data.meta.isFuzzy && ' (일부 검색어 포함)'}
-              </Typography>
-            </Box>
+            {(isSuccess || data.meta.totalCount > 0) && (
+              <Box sx={{ mb: 3 }}>
+                <Typography variant="body2" color="text.secondary">
+                  &quot;{queryParam}&quot; 검색 결과: 총 {data.meta.totalCount}
+                  건{data.meta.isFuzzy && ' (일부 검색어 포함)'}
+                </Typography>
+              </Box>
+            )}
 
             {data.meta.totalCount === 0 ? (
               <Box>
-                <Box
-                  sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}
-                >
-                  <Typography>학교 도서관에 없는 책이에요.</Typography>
-                </Box>
+                {isSuccess && (
+                  <Box
+                    sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}
+                  >
+                    <Typography>학교 도서관에 없는 책이에요.</Typography>
+                  </Box>
+                )}
 
                 {externalLoading && (
                   <Box
@@ -455,9 +460,9 @@ export default function SearchBooksPage() {
                   </>
                 )}
 
-                {externalData &&
-                  externalData.items.length === 0 &&
-                  !externalLoading && (
+                {isSuccess &&
+                  externalSuccess &&
+                  externalData.items.length === 0 && (
                     <Box
                       sx={{
                         textAlign: 'center',
