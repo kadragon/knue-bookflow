@@ -32,6 +32,7 @@ describe('date utilities', () => {
       expect(isDueWithinRange('2025-01-17T14:59:59Z', 2)).toBe(true);
       expect(isDueWithinRange('2025-01-17T15:00:00Z', 2)).toBe(false);
       expect(isDueWithinRange('2025-01-17 15:00:00', 2)).toBe(true);
+      expect(isDueWithinRange('2025-01-17T00:00:00+0900', 2)).toBe(true);
       expect(isDueWithinRange('2025-01-17T15:00:00Z', 2, 0, 0)).toBe(true);
     });
 

@@ -63,9 +63,8 @@ export function isDueWithinRange(
 ): boolean {
   const normalized =
     offsetMinutes === KST_OFFSET_MINUTES
-      ? normalizeKstDate(dateString)
+      ? (normalizeKstDate(dateString) ?? normalizeDateString(dateString))
       : normalizeDateString(dateString);
-  if (!normalized) return false;
   const targetMs = new Date(`${normalized}T00:00:00Z`).getTime();
   const target = zoneDayNumber(targetMs, offsetMinutes);
   const today = zoneDayNumber(Date.now(), offsetMinutes);
