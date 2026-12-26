@@ -16,6 +16,7 @@ describe('planned loan payload builders', () => {
   it('builds payload from search result (TEST-loan-plan-004)', () => {
     const book: SearchBookItem = {
       id: 77,
+      library: 'knue',
       title: '테스트 책',
       author: '김작가',
       publisher: '북스',
@@ -32,7 +33,8 @@ describe('planned loan payload builders', () => {
 
     const payload = buildFromSearch(book);
     expect(payload).toMatchObject({
-      libraryId: 77,
+      library: 'knue',
+      catalogId: '77',
       source: 'search',
       title: '테스트 책',
       author: '김작가',
@@ -46,7 +48,8 @@ describe('planned loan payload builders', () => {
 
   it('builds payload from new book with safe fallbacks (TEST-loan-plan-004)', () => {
     const book: NewBookItem = {
-      id: 5,
+      id: 'KMO202618999',
+      library: 'sejong',
       title: '새 책',
       author: '',
       publisher: null,
@@ -59,6 +62,10 @@ describe('planned loan payload builders', () => {
     };
 
     const payload = buildFromNewBook(book);
+    expect(payload).toMatchObject({
+      library: 'sejong',
+      catalogId: 'KMO202618999',
+    });
     expect(payload.author).toBe('저자 미상');
     expect(payload.publisher).toBeNull();
     expect(payload.year).toBeNull();

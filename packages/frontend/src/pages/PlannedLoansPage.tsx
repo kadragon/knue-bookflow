@@ -26,7 +26,7 @@ import {
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
-import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useListRemoval } from '../hooks/useListRemoval';
 import { summarizeBranches } from '../plannedLoanPayload';
 import { formatAddedDate } from './formatAddedDate';
@@ -96,16 +96,16 @@ function PlannedLoanCard({
       sx={{
         display: 'flex',
         flexDirection: 'row',
-        gap: 2,
+        gap: { xs: 1, md: 2 },
         alignItems: 'center',
-        p: 2,
+        p: { xs: 1, md: 2 },
         height: '100%',
       }}
     >
       <ButtonBase
         sx={{
-          width: 120,
-          height: 160,
+          width: 'min(27%, 120px)',
+          aspectRatio: '3 / 4',
           borderRadius: 1,
           bgcolor: 'background.paper',
           display: 'flex',
@@ -146,7 +146,18 @@ function PlannedLoanCard({
         )}
       </ButtonBase>
 
-      <CardContent sx={{ flex: 1, p: 0, '&:last-child': { pb: 0 } }}>
+      <CardContent
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          overflowWrap: 'anywhere',
+          p: 0,
+          '&:last-child': { pb: 0 },
+        }}
+      >
+        <Typography variant="caption" color="text.secondary">
+          {LIBRARY_NAMES[item.library]}
+        </Typography>
         <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 700 }}>
           {item.title}
         </Typography>
@@ -190,7 +201,19 @@ function PlannedLoanCard({
         >
           {branchSummary}
         </Typography>
-        <Box sx={{ mt: 0.5 }}>{renderAvailability()}</Box>
+        <Box
+          sx={{
+            mt: 0.5,
+            '& .MuiChip-root': { height: 'auto', minHeight: 24 },
+            '& .MuiChip-label': {
+              whiteSpace: 'normal',
+              wordBreak: 'keep-all',
+              textAlign: 'center',
+            },
+          }}
+        >
+          {renderAvailability()}
+        </Box>
         <Typography
           variant="caption"
           color="text.disabled"

@@ -10,6 +10,7 @@ import {
   createMigratedDatabase,
   createSqliteD1,
 } from '../../__tests__/helpers/sqlite-d1';
+import { PlannedLoanRepository } from '../../services/planned-loan-repository';
 import type { Env, PlannedLoanRecord } from '../../types';
 import {
   handleCreatePlannedLoan,
@@ -28,13 +29,17 @@ class FakePlannedRepo {
     return this.items.filter((i) => i.user_id === userId);
   }
 
-  async findByLibraryBiblioId(
+  async findByCatalogId(
     userId: number,
-    libraryBiblioId: number,
+    library: PlannedLoanRecord['library'],
+    catalogId: string,
   ): Promise<PlannedLoanRecord | null> {
     return (
       this.items.find(
-        (i) => i.user_id === userId && i.library_biblio_id === libraryBiblioId,
+        (i) =>
+          i.user_id === userId &&
+          i.library === library &&
+          i.catalog_id === catalogId,
       ) || null
     );
   }
@@ -85,7 +90,8 @@ describe('handleCreatePlannedLoan', () => {
   it('stores a planned loan and returns view model (TEST-loan-plan-001)', async () => {
     const repo = new FakePlannedRepo();
     const payload = {
-      libraryId: 123,
+      library: 'knue',
+      catalogId: '123',
       source: 'search',
       title: '테스트 책',
       author: '저자 A',
@@ -117,19 +123,21 @@ describe('handleCreatePlannedLoan', () => {
     const body = (await response.json()) as { item: Record<string, unknown> };
 
     expect(body.item).toMatchObject({
-      libraryId: 123,
+      library: 'knue',
+      catalogId: '123',
       source: 'search',
       title: '테스트 책',
       branchVolumes: payload.branchVolumes,
     });
     expect(repo.items).toHaveLength(1);
-    expect(repo.items[0].library_biblio_id).toBe(123);
+    expect(repo.items[0].catalog_id).toBe('123');
   });
 
-  it('rejects duplicate libraryId with 409 (TEST-loan-plan-001)', async () => {
+  it('rejects duplicate catalogId in a library with 409 (TEST-loan-plan-001)', async () => {
     const repo = new FakePlannedRepo();
     await repo.create(USER_ID, {
-      library_biblio_id: 123,
+      library: 'knue',
+      catalog_id: '123',
       source: 'new_books',
       title: 'Already',
       author: 'Author',
@@ -145,7 +153,8 @@ describe('handleCreatePlannedLoan', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        libraryId: 123,
+        library: 'knue',
+        catalogId: '123',
         source: 'search',
         title: 'Dup',
         author: 'A',
@@ -173,7 +182,8 @@ describe('handleCreatePlannedLoan', () => {
         new Request('http://localhost/api/planned-loans', {
           method: 'POST',
           body: JSON.stringify({
-            libraryId: 123,
+            library: 'knue',
+            catalogId: '123',
             source: 'search',
             title: '경합 도서',
             author: '저자',
@@ -193,6 +203,89 @@ describe('handleCreatePlannedLoan', () => {
     });
   });
 
+  it('accepts cached KNUE clients without misclassifying mixed identities', async () => {
+    const repo = new FakePlannedRepo();
+    const add = (identity: object) =>
+      handleCreatePlannedLoan(
+        makeEnv(),
+        USER_ID,
+        new Request('http://localhost/api/planned-loans', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...identity,
+            source: 'search',
+            title: 'Book',
+            author: 'A',
+          }),
+        }),
+        repo,
+      );
+
+    expect((await add({ libraryId: 123 })).status).toBe(201);
+    expect(repo.items[0]).toMatchObject({ library: 'knue', catalog_id: '123' });
+    for (const identity of [
+      { library: 'sejong', libraryId: 123 },
+      { library: 'sejong', catalogId: '123', libraryId: 123 },
+      { library: 'invalid', catalogId: '123' },
+      { library: 'knue', catalogId: 123 },
+      { library: 'sejong', catalogId: '  ' },
+      { catalogId: '123' },
+    ]) {
+      expect((await add(identity)).status).toBe(400);
+    }
+    expect(repo.items).toHaveLength(1);
+  });
+
+  it('stores opaque IDs and cleans up only the matching user and library', async () => {
+    const db = createMigratedDatabase();
+    try {
+      db.exec(
+        "INSERT INTO users (id, email, access_sub) VALUES (2, 'member@example.com', 'member')",
+      );
+      const env = { ...makeEnv(), DB: createSqliteD1(db) };
+      const repo = new PlannedLoanRepository(env.DB);
+      const add = async (
+        userId: number,
+        library: string,
+        catalogId: string,
+      ) => {
+        const response = await handleCreatePlannedLoan(
+          env,
+          userId,
+          new Request('http://localhost/api/planned-loans', {
+            method: 'POST',
+            body: JSON.stringify({
+              library,
+              catalogId,
+              source: 'search',
+              title: 'Book',
+              author: 'A',
+            }),
+          }),
+        );
+        expect(response.status).toBe(201);
+        expect(await response.json()).toMatchObject({
+          item: { library, catalogId },
+        });
+      };
+      await add(1, 'knue', '123');
+      await add(1, 'sejong', '123');
+      await add(1, 'sejong', '00123');
+      await add(1, 'sejong', 'KMO202618999');
+      await add(2, 'knue', '123');
+      expect(await repo.deleteByCatalogIds(1, 'knue', ['123'])).toBe(1);
+      expect(await repo.findAllCatalogIds(1, 'knue')).toEqual([]);
+      expect((await repo.findAllCatalogIds(1, 'sejong')).sort()).toEqual([
+        '00123',
+        '123',
+        'KMO202618999',
+      ]);
+      expect(await repo.findAllCatalogIds(2, 'knue')).toEqual(['123']);
+    } finally {
+      db.close();
+    }
+  });
+
   it('validates required fields (TEST-loan-plan-001)', async () => {
     const repo = new FakePlannedRepo();
     const request = new Request('http://localhost/api/planned-loans', {
@@ -210,7 +303,7 @@ describe('handleCreatePlannedLoan', () => {
     expect(response.status).toBe(400);
     const body = (await response.json()) as { code: string; message: string };
     expect(body.code).toBe('INVALID_REQUEST');
-    expect(body.message).toMatch(/libraryId/);
+    expect(body.message).toMatch(/library/);
   });
 
   it('accepts branch volumes that use id/name/volume shape (TEST-loan-plan-007)', async () => {
@@ -219,7 +312,8 @@ describe('handleCreatePlannedLoan', () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        libraryId: 321,
+        library: 'knue',
+        catalogId: '321',
         source: 'new_books',
         title: '식탐 해방',
         author: 'Brewer, Judson',
@@ -271,7 +365,8 @@ describe('handleGetPlannedLoans', () => {
       {
         id: 1,
         user_id: USER_ID,
-        library_biblio_id: 100,
+        library: 'knue',
+        catalog_id: '100',
         source: 'search',
         title: 'Old',
         author: 'A',
@@ -287,7 +382,8 @@ describe('handleGetPlannedLoans', () => {
       {
         id: 2,
         user_id: USER_ID,
-        library_biblio_id: 200,
+        library: 'knue',
+        catalog_id: '200',
         source: 'new_books',
         title: 'New',
         author: 'B',
@@ -310,7 +406,11 @@ describe('handleGetPlannedLoans', () => {
       items: Record<string, unknown>[];
     };
     expect(body.items).toHaveLength(2);
-    expect(body.items[0]).toMatchObject({ title: 'New', libraryId: 200 });
+    expect(body.items[0]).toMatchObject({
+      title: 'New',
+      library: 'knue',
+      catalogId: '200',
+    });
     expect(body.items[0].branchVolumes).toEqual([
       { branchId: 2, branchName: '분관', volumes: 3 },
       { branchId: 1, branchName: '본관', volumes: 1 },
@@ -325,16 +425,18 @@ describe('handleDeletePlannedLoan', () => {
   beforeEach(() => {
     db = createMigratedDatabase();
     env = { ...makeEnv(), DB: createSqliteD1(db) };
-    db.exec(`INSERT INTO planned_loans (id, user_id, library_biblio_id, source, title, author)
-      VALUES (1, 1, 10, 'search', 'Delete me', 'A'),
-             (2, 1, 55, 'request_book', 'Requested', 'B')`);
+    db.exec(`INSERT INTO planned_loans (id, user_id, library, catalog_id, source, title, author)
+      VALUES (1, 1, 'knue', '10', 'search', 'Delete me', 'A'),
+             (2, 1, 'knue', '55', 'request_book', 'Requested', 'B')`);
   });
 
   afterEach(() => db.close());
 
   function dismissals() {
     return db
-      .prepare('SELECT user_id, library_biblio_id FROM planned_loan_dismissals')
+      .prepare(
+        'SELECT user_id, library, catalog_id FROM planned_loan_dismissals',
+      )
       .all();
   }
 
@@ -355,7 +457,9 @@ describe('handleDeletePlannedLoan', () => {
   it('records dismissal when deleting request_book source', async () => {
     const response = await handleDeletePlannedLoan(env, 1, 2);
     expect(await response.json()).toEqual({ success: true });
-    expect(dismissals()).toEqual([{ user_id: 1, library_biblio_id: 55 }]);
+    expect(dismissals()).toEqual([
+      { user_id: 1, library: 'knue', catalog_id: '55' },
+    ]);
 
     const add = await handleCreatePlannedLoan(
       env,
@@ -363,7 +467,8 @@ describe('handleDeletePlannedLoan', () => {
       new Request('http://localhost/api/planned-loans', {
         method: 'POST',
         body: JSON.stringify({
-          libraryId: 55,
+          library: 'knue',
+          catalogId: '55',
           source: 'request_book',
           title: 'Requested',
           author: 'B',
@@ -387,7 +492,8 @@ describe('planned loans are scoped per user', () => {
   it('lists only the caller own planned loans', async () => {
     const repo = new FakePlannedRepo();
     await repo.create(USER_ID, {
-      library_biblio_id: 10,
+      library: 'knue',
+      catalog_id: '10',
       source: 'search',
       title: 'Mine',
       author: 'A',

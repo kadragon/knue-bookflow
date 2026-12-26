@@ -1,12 +1,12 @@
 /**
  * Planned Loan Repository
  * Data access for planned (borrow-later) items. Every query is scoped by
- * user_id.
+ * user_id, with catalog IDs scoped to each library.
  *
  * Trace: spec_id: SPEC-loan-plan-001, task_id: TASK-043
  */
 
-import type { PlannedLoanRecord } from '../types';
+import type { Library, PlannedLoanRecord } from '../types';
 
 type NewPlannedLoan = Omit<
   PlannedLoanRecord,
@@ -22,7 +22,7 @@ export class DuplicatePlannedLoanError extends Error {
 }
 
 const PLANNED_LOAN_CONFLICT =
-  /UNIQUE constraint failed: planned_loans\.user_id, planned_loans\.library_biblio_id/;
+  /UNIQUE constraint failed: planned_loans\.user_id, planned_loans\.library, planned_loans\.catalog_id/;
 
 export class PlannedLoanRepository {
   constructor(private db: D1Database) {}
@@ -38,15 +38,16 @@ export class PlannedLoanRepository {
     return result.results;
   }
 
-  async findByLibraryBiblioId(
+  async findByCatalogId(
     userId: number,
-    libraryBiblioId: number,
+    library: Library,
+    catalogId: string,
   ): Promise<PlannedLoanRecord | null> {
     const result = await this.db
       .prepare(
-        'SELECT * FROM planned_loans WHERE user_id = ? AND library_biblio_id = ?',
+        'SELECT * FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id = ?',
       )
-      .bind(userId, libraryBiblioId)
+      .bind(userId, library, catalogId)
       .first<PlannedLoanRecord>();
 
     return result || null;
@@ -64,13 +65,15 @@ export class PlannedLoanRepository {
     return result || null;
   }
 
-  async findAllLibraryBiblioIds(userId: number): Promise<number[]> {
+  async findAllCatalogIds(userId: number, library: Library): Promise<string[]> {
     const result = await this.db
-      .prepare('SELECT library_biblio_id FROM planned_loans WHERE user_id = ?')
-      .bind(userId)
-      .all<{ library_biblio_id: number }>();
+      .prepare(
+        'SELECT catalog_id FROM planned_loans WHERE user_id = ? AND library = ?',
+      )
+      .bind(userId, library)
+      .all<{ catalog_id: string }>();
 
-    return result.results.map((row) => row.library_biblio_id);
+    return result.results.map((row) => row.catalog_id);
   }
 
   async create(
@@ -99,19 +102,20 @@ export class PlannedLoanRepository {
     const condition =
       mode === 'sync'
         ? `WHERE NOT EXISTS (
-           SELECT 1 FROM planned_loan_dismissals WHERE user_id = ? AND library_biblio_id = ?
+           SELECT 1 FROM planned_loan_dismissals WHERE user_id = ? AND library = ? AND catalog_id = ?
          )`
         : '';
     return this.db
       .prepare(
         `INSERT INTO planned_loans (
-          user_id, library_biblio_id, source, title, author, publisher, year, isbn,
+          user_id, library, catalog_id, source, title, author, publisher, year, isbn,
           cover_url, material_type, branch_volumes, created_at, updated_at
-        ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${condition} RETURNING *`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${condition} RETURNING *`,
       )
       .bind(
         userId,
-        record.library_biblio_id,
+        record.library,
+        record.catalog_id,
         record.source,
         record.title,
         record.author,
@@ -123,7 +127,7 @@ export class PlannedLoanRepository {
         record.branch_volumes,
         now,
         now,
-        ...(mode === 'sync' ? [userId, record.library_biblio_id] : []),
+        ...(mode === 'sync' ? [userId, record.library, record.catalog_id] : []),
       )
       .first<PlannedLoanRecord>()
       .catch((error: unknown) => {
@@ -140,8 +144,8 @@ export class PlannedLoanRepository {
   async deleteById(userId: number, id: number): Promise<boolean> {
     const [, result] = await this.db.batch([
       this.db
-        .prepare(`INSERT OR IGNORE INTO planned_loan_dismissals (user_id, library_biblio_id)
-        SELECT user_id, library_biblio_id FROM planned_loans
+        .prepare(`INSERT OR IGNORE INTO planned_loan_dismissals (user_id, library, catalog_id)
+        SELECT user_id, library, catalog_id FROM planned_loans
         WHERE id = ? AND user_id = ? AND source = 'request_book'`)
         .bind(id, userId),
       this.db
@@ -153,33 +157,35 @@ export class PlannedLoanRepository {
   }
 
   /**
-   * Delete the user's planned loans matching any of the given library biblio IDs.
+   * Delete the user's planned loans matching any of the given catalog IDs.
    * Chunks the IDs so each statement stays under D1's bound-parameter limit,
    * executing all batches in a single db.batch() call.
    * @param userId - Owner of the planned loans
-   * @param libraryBiblioIds - IDs to delete; returns 0 immediately if empty
+   * @param library - Lending library
+   * @param catalogIds - IDs to delete; returns 0 immediately if empty
    * @returns Total number of rows deleted
    */
-  async deleteByLibraryBiblioIds(
+  async deleteByCatalogIds(
     userId: number,
-    libraryBiblioIds: number[],
+    library: Library,
+    catalogIds: string[],
   ): Promise<number> {
-    if (libraryBiblioIds.length === 0) {
+    if (catalogIds.length === 0) {
       return 0;
     }
 
-    const BATCH_SIZE = 99; // D1 allows 100 bound parameters per query; one is user_id
+    const BATCH_SIZE = 98; // Reserve two of the 100 D1 parameters for user and library.
     const statements: D1PreparedStatement[] = [];
 
-    for (let i = 0; i < libraryBiblioIds.length; i += BATCH_SIZE) {
-      const chunk = libraryBiblioIds.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < catalogIds.length; i += BATCH_SIZE) {
+      const chunk = catalogIds.slice(i, i + BATCH_SIZE);
       const placeholders = chunk.map(() => '?').join(', ');
       statements.push(
         this.db
           .prepare(
-            `DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id IN (${placeholders})`,
+            `DELETE FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id IN (${placeholders})`,
           )
-          .bind(userId, ...chunk),
+          .bind(userId, library, ...chunk),
       );
     }
 

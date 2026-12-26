@@ -28,6 +28,7 @@ const makeBook = (overrides: Partial<BookItem> = {}): BookItem => ({
   noteState: 'not_started',
   readStatus: 'unread',
   source: 'library',
+  library: overrides.source === 'manual' ? null : 'knue',
   loanOrdinal: 1,
   ...overrides,
 });

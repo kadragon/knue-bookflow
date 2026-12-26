@@ -205,6 +205,35 @@ describe('Access authentication at the Worker boundary', () => {
 });
 
 describe('data is scoped to the signed-in user', () => {
+  it('keeps matching loans and their notes separate on each reader shelf', async () => {
+    db.exec(`INSERT INTO books (user_id, library, charge_id, isbn, title, author, charge_date, due_date)
+      SELECT user_id, 'sejong', charge_id, isbn, title, author, charge_date, due_date FROM books`);
+    for (const [as, title] of [
+      [MEMBER, 'Member Book'],
+      [ADMIN, 'Owner Book'],
+    ]) {
+      const response = await call('/api/books', { as });
+      const { items } = (await response.json()) as { items: unknown[] };
+      expect(items).toHaveLength(2);
+      expect(items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            library: 'knue',
+            title,
+            noteCount: 1,
+            loanOrdinal: 1,
+          }),
+          expect.objectContaining({
+            library: 'sejong',
+            title,
+            noteCount: 0,
+            loanOrdinal: 1,
+          }),
+        ]),
+      );
+    }
+  });
+
   it('lists each user own books', async () => {
     const member = (await (
       await call('/api/books', { as: MEMBER })
@@ -357,14 +386,18 @@ describe('repositories scope every query by user', () => {
   it('books', async () => {
     const repo = new BookRepository(d1);
 
-    expect((await repo.findByChargeId(MEMBER_ID, 'c-1'))?.id).toBe(2);
-    expect((await repo.findByChargeId(OWNER_ID, 'c-1'))?.id).toBe(1);
+    expect((await repo.findByChargeId(MEMBER_ID, 'knue', 'c-1'))?.id).toBe(2);
+    expect((await repo.findByChargeId(OWNER_ID, 'knue', 'c-1'))?.id).toBe(1);
     expect(await repo.findById(MEMBER_ID, 1)).toBeNull();
     expect(await repo.updateReadStatus(MEMBER_ID, 1, 'finished')).toBe(false);
     expect(await repo.updateReadStatus(OWNER_ID, 1, 'finished')).toBe(true);
     expect(
-      (await repo.findByIsbnAndChargeDate(MEMBER_ID, '111', '2026-11-01')) ??
-        null,
+      (await repo.findByIsbnAndChargeDate(
+        MEMBER_ID,
+        'knue',
+        '111',
+        '2026-11-01',
+      )) ?? null,
     ).toBeNull();
     expect(
       (await repo.findDueSoonBooks(MEMBER_ID, '2026-11-01', '2026-12-31')).map(
@@ -378,7 +411,7 @@ describe('repositories scope every query by user', () => {
 
   it('saveBook updates only the user own row for a shared charge id', async () => {
     const repo = new BookRepository(d1);
-    const memberBook = await repo.findByChargeId(MEMBER_ID, 'c-1');
+    const memberBook = await repo.findByChargeId(MEMBER_ID, 'knue', 'c-1');
     if (!memberBook) throw new Error('seed missing');
 
     await repo.saveBook(MEMBER_ID, { ...memberBook, due_date: '2026-12-31' });
@@ -426,20 +459,28 @@ describe('repositories scope every query by user', () => {
     const dismissals = new PlannedLoanDismissalRepository(d1);
 
     expect(await planned.findById(MEMBER_ID, 1)).toBeNull();
-    expect((await planned.findByLibraryBiblioId(MEMBER_ID, 100))?.id).toBe(2);
-    expect(await planned.findAllLibraryBiblioIds(MEMBER_ID)).toEqual([100]);
+    expect((await planned.findByCatalogId(MEMBER_ID, 'knue', '100'))?.id).toBe(
+      2,
+    );
+    expect(await planned.findAllCatalogIds(MEMBER_ID, 'knue')).toEqual(['100']);
     expect(await planned.deleteById(MEMBER_ID, 1)).toBe(false);
-    expect(await planned.deleteByLibraryBiblioIds(MEMBER_ID, [100])).toBe(1);
+    expect(await planned.deleteByCatalogIds(MEMBER_ID, 'knue', ['100'])).toBe(
+      1,
+    );
     expect(scalar('SELECT COUNT(*) FROM planned_loans WHERE user_id = 1')).toBe(
       1,
     );
 
-    expect(await dismissals.findAllLibraryBiblioIds(MEMBER_ID)).toEqual([]);
-    await dismissals.markDismissed(MEMBER_ID, 300);
-    await dismissals.markDismissed(MEMBER_ID, 300);
-    expect(await dismissals.findAllLibraryBiblioIds(MEMBER_ID)).toEqual([300]);
-    expect(await planned.deleteByLibraryBiblioIds(OWNER_ID, [100])).toBe(1);
-    expect(await dismissals.findAllLibraryBiblioIds(OWNER_ID)).toEqual([300]);
+    expect(await dismissals.findAllCatalogIds(MEMBER_ID, 'knue')).toEqual([]);
+    await dismissals.markDismissed(MEMBER_ID, 'knue', '300');
+    await dismissals.markDismissed(MEMBER_ID, 'knue', '300');
+    expect(await dismissals.findAllCatalogIds(MEMBER_ID, 'knue')).toEqual([
+      '300',
+    ]);
+    expect(await planned.deleteByCatalogIds(OWNER_ID, 'knue', ['100'])).toBe(1);
+    expect(await dismissals.findAllCatalogIds(OWNER_ID, 'knue')).toEqual([
+      '300',
+    ]);
   });
 
   it('book requests', async () => {

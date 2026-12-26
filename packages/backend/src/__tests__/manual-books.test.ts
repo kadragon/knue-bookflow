@@ -182,6 +182,7 @@ describe('POST /api/books/manual', () => {
     const { item } = (await response.json()) as { item: BookViewModel };
     expect(item).toMatchObject({
       source: 'manual',
+      library: null,
       title: '클린 코드',
       author: '로버트 마틴',
       isbn13: '9788966262472',
@@ -497,7 +498,7 @@ describe('due-date consumers skip manual books', () => {
   it('return-sync ISBN + charge date fallback', async () => {
     db.exec("DELETE FROM books WHERE source = 'library'");
     expect(
-      await repo.findByIsbnAndChargeDate(OWNER_ID, '111', '2026-11-20'),
+      await repo.findByIsbnAndChargeDate(OWNER_ID, 'knue', '111', '2026-11-20'),
     ).toBeNull();
   });
 });

@@ -42,7 +42,7 @@ import { ManualBookRegisterButton } from './components/ManualBookRegisterButton'
 import { ManualBookRegisterDialog } from './components/ManualBookRegisterDialog';
 import { NoteEditor } from './components/NoteEditor';
 import { ReadStatusButtonGroup } from './components/ReadStatusButtonGroup';
-import { PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
+import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
 import {
   defaultFilters,
   type Filters as FilterState,
@@ -244,6 +244,13 @@ function BookCard({
           useFlexGap
           sx={{ mb: 1, flexWrap: 'wrap' }}
         >
+          {book.library && (
+            <Chip
+              label={LIBRARY_NAMES[book.library]}
+              size="small"
+              variant="outlined"
+            />
+          )}
           <Chip
             label={statusChip.label}
             color={statusChip.color}
@@ -692,7 +699,7 @@ function BookshelfPage() {
           >
             {filtered.map((book) => (
               <BookCard
-                key={book.id}
+                key={book.dbId}
                 book={book}
                 onNoteClick={handleNoteClick}
                 onReadStatusChange={handleReadStatusChange}

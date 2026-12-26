@@ -24,6 +24,7 @@ function transformNewBook(book: NewBook) {
   const { publisher, year } = parsePublication(book.publication);
 
   return {
+    library: 'knue',
     id: book.id,
     title: book.titleStatement,
     author: book.author || '저자 미상',

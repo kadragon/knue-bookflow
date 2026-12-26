@@ -25,7 +25,7 @@ import { normalizeBranchVolumes } from '../utils';
 
 type PlannedRepo = Pick<
   PlannedLoanRepository,
-  'findAll' | 'findByLibraryBiblioId' | 'create'
+  'findAll' | 'findByCatalogId' | 'create'
 >;
 
 const branchSchema = z.object({
@@ -37,9 +37,11 @@ const branchSchema = z.object({
 
 const plannedLoanSchema = z
   .object({
-    libraryId: z
-      .number('libraryId is required')
-      .refine((v) => Number.isFinite(v), 'libraryId must be a number'),
+    library: z.enum(['knue', 'sejong']),
+    catalogId: z
+      .string()
+      .refine((id) => id.trim().length > 0, 'catalogId is required'),
+    libraryId: z.never().optional(),
     source: z
       .enum(['new_books', 'search', 'request_book'], {
         error: 'source must be new_books, search, or request_book',
@@ -79,7 +81,8 @@ function toViewModel(record: PlannedLoanRecord): PlannedLoanViewModel {
 
   return {
     id: record.id ?? 0,
-    libraryId: record.library_biblio_id,
+    library: record.library,
+    catalogId: record.catalog_id,
     source: record.source,
     title: record.title,
     author: record.author,
@@ -94,10 +97,23 @@ function toViewModel(record: PlannedLoanRecord): PlannedLoanViewModel {
   };
 }
 
+// Cached KNUE clients send only a numeric libraryId. Never infer a library
+// when a client also supplied either field of the new identity.
+const legacyPlan = z.looseObject({
+  libraryId: z.int().positive(),
+  library: z.never().optional(),
+  catalogId: z.never().optional(),
+});
+
 function validatePayload(body: unknown): {
   payload?: CreatePlannedLoanRequest;
   error?: string;
 } {
+  const legacy = legacyPlan.safeParse(body);
+  if (legacy.success) {
+    const { libraryId, ...rest } = legacy.data;
+    body = { ...rest, library: 'knue', catalogId: String(libraryId) };
+  }
   const parsed = plannedLoanSchema.safeParse(body);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -150,16 +166,18 @@ export async function handleCreatePlannedLoan(
       );
     }
 
-    const existing = await repo.findByLibraryBiblioId(
+    const existing = await repo.findByCatalogId(
       userId,
-      payload.libraryId,
+      payload.library,
+      payload.catalogId,
     );
     if (existing) {
       return duplicatePlannedLoanResponse();
     }
 
     const created = await repo.create(userId, {
-      library_biblio_id: payload.libraryId,
+      library: payload.library,
+      catalog_id: payload.catalogId,
       source: payload.source,
       title: payload.title,
       author: payload.author,
@@ -200,10 +218,18 @@ export async function handleGetPlannedLoans(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     const withAvailability = await Promise.all(
-      view.map(async (item) => ({
-        ...item,
-        availability: await lookupAvailability(item.libraryId),
-      })),
+      view.map(async (item) => {
+        if (item.library !== 'knue') return item;
+        const id = Number(item.catalogId);
+        if (
+          !Number.isSafeInteger(id) ||
+          id <= 0 ||
+          String(id) !== item.catalogId
+        ) {
+          return item;
+        }
+        return { ...item, availability: await lookupAvailability(id) };
+      }),
     );
 
     return new Response(JSON.stringify({ items: withAvailability }), {

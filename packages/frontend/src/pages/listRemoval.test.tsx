@@ -22,7 +22,8 @@ const listedAt = (id: number) => `2026-12-0${9 - id}T00:00:00.000Z`;
 
 const plannedLoan = (id: number, title: string) => ({
   id,
-  libraryId: id * 100,
+  library: 'knue',
+  catalogId: String(id * 100),
   source: 'search',
   title,
   author: '저자',

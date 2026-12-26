@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { deriveBookViewModel, sortBooks } from '../../services/book-shelf';
+import {
+  buildBookShelfView,
+  deriveBookViewModel,
+  sortBooks,
+} from '../../services/book-shelf';
 import type { BookRecord, Env } from '../../types';
 import {
   handleBooksApi,
@@ -46,6 +50,32 @@ describe('deriveBookViewModel', () => {
       expect(view.dueDate).toBe('2025-11-25');
       expect(view.daysLeft).toBe(daysLeft);
       expect(view.dueStatus).toBe(status);
+    },
+  );
+
+  it.each(['9781234567890', ''])(
+    'keeps the latest loan and count per library for a shared charge ID and ISBN "%s"',
+    async (isbn) => {
+      const record = { ...base, isbn };
+      const items = await buildBookShelfView(
+        1,
+        [
+          {
+            ...record,
+            id: 1,
+            library: 'knue',
+            charge_id: 'old',
+            charge_date: '2025-11-01',
+          },
+          { ...record, id: 2, library: 'knue' },
+          { ...record, id: 3, library: 'sejong' },
+        ],
+        { countNotesForBookIds: async () => new Map([[3, 1]]) },
+      );
+      expect(items).toMatchObject([
+        { dbId: 2, library: 'knue', loanOrdinal: 2, noteCount: 0 },
+        { dbId: 3, library: 'sejong', loanOrdinal: 1, noteCount: 1 },
+      ]);
     },
   );
 

@@ -1,4 +1,4 @@
-import type { ReadingDates } from '@knue-bookflow/shared';
+import type { Library, ReadingDates } from '@knue-bookflow/shared';
 /**
  * Book Repository
  * Data access layer for D1 database operations. Every books query is scoped
@@ -71,10 +71,13 @@ export class BookRepository {
   ): Promise<void> {
     const now = new Date().toISOString();
 
+    const source = record.source ?? 'library';
+    const library = source === 'manual' ? null : (record.library ?? 'knue');
+
     // Reuse pre-fetched record when available to avoid duplicate read.
     const existing =
       existingRecord === undefined
-        ? await this.findByChargeId(userId, record.charge_id)
+        ? await this.findByChargeId(userId, library, record.charge_id)
         : existingRecord;
 
     if (existing) {
@@ -99,7 +102,7 @@ export class BookRepository {
             publisher = COALESCE(NULLIF(publisher, ''), ?, publisher),
             pub_date = COALESCE(NULLIF(pub_date, ''), ?, pub_date),
             updated_at = ?
-          WHERE user_id = ? AND charge_id = ?`,
+          WHERE user_id = ? AND source = ? AND library = ? AND charge_id = ?`,
         )
         .bind(
           knownRenewals,
@@ -118,6 +121,8 @@ export class BookRepository {
           record.pub_date || null,
           now,
           userId,
+          source,
+          library ?? 'knue',
           record.charge_id,
         )
         .run();
@@ -128,14 +133,15 @@ export class BookRepository {
       const insert = this.db
         .prepare(
           `INSERT INTO books (
-            user_id, charge_id, isbn, isbn13, title, author, publisher,
+            user_id, library, charge_id, isbn, isbn13, title, author, publisher,
             cover_url, description, pub_date, charge_date, due_date,
             discharge_date, renew_count, is_renewable, is_read, source,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           userId,
+          library ?? 'knue',
           record.charge_id,
           record.isbn,
           record.isbn13,
@@ -151,12 +157,12 @@ export class BookRepository {
           record.renew_count,
           record.is_renewable ?? null,
           record.is_read ?? 0,
-          record.source ?? 'library',
+          source,
           now,
           now,
         )
         .run();
-      if (record.source === 'manual') {
+      if (source === 'manual') {
         await rejectManualIsbnConflict(insert);
       } else {
         await insert.catch((error: unknown) => {
@@ -183,7 +189,7 @@ export class BookRepository {
       .prepare(
         `UPDATE books
          SET due_date = ?, renew_count = ?, is_renewable = ?, updated_at = ?
-         WHERE user_id = ? AND charge_id = ? AND source = 'library'
+         WHERE user_id = ? AND source = 'library' AND library = ? AND charge_id = ?
            AND discharge_date IS NULL AND COALESCE(renew_count, 0) < ?`,
       )
       .bind(
@@ -192,6 +198,7 @@ export class BookRepository {
         record.is_renewable ?? null,
         new Date().toISOString(),
         userId,
+        record.library ?? 'knue',
         record.charge_id,
         record.renew_count,
       )
@@ -266,16 +273,24 @@ export class BookRepository {
   }
 
   /**
-   * Find a book record by charge ID
+   * Find a book record by charge ID within a library (null for manual books).
    * @param chargeId - Charge ID to search for
    */
   async findByChargeId(
     userId: number,
+    library: Library | null,
     chargeId: string,
   ): Promise<BookRecord | null> {
     const result = await this.db
-      .prepare('SELECT * FROM books WHERE user_id = ? AND charge_id = ?')
-      .bind(userId, chargeId)
+      .prepare(
+        'SELECT * FROM books WHERE user_id = ? AND source = ? AND library = ? AND charge_id = ?',
+      )
+      .bind(
+        userId,
+        library === null ? 'manual' : 'library',
+        library ?? 'knue',
+        chargeId,
+      )
       .first<BookRecord>();
 
     return result ?? null;
@@ -306,14 +321,15 @@ export class BookRepository {
    */
   async findByIsbnAndChargeDate(
     userId: number,
+    library: Library,
     isbn: string,
     chargeDate: string,
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       )
-      .bind(userId, isbn, chargeDate, normalizeDateString(chargeDate))
+      .bind(userId, library, isbn, chargeDate, normalizeDateString(chargeDate))
       .all<BookRecord>();
 
     return result.results.length === 1 ? result.results[0] : null;
@@ -321,13 +337,14 @@ export class BookRepository {
 
   async findOutstandingLibraryLoans(
     userId: number,
+    library: Library,
   ): Promise<Pick<BookRecord, 'charge_id' | 'isbn'>[]> {
     const result = await this.db
       .prepare(
         `SELECT charge_id, isbn FROM books
-         WHERE user_id = ? AND source = 'library' AND discharge_date IS NULL`,
+         WHERE user_id = ? AND source = 'library' AND library = ? AND discharge_date IS NULL`,
       )
-      .bind(userId)
+      .bind(userId, library)
       .all<Pick<BookRecord, 'charge_id' | 'isbn'>>();
 
     return result.results;
@@ -335,6 +352,7 @@ export class BookRepository {
 
   async markLibraryLoanReturned(
     userId: number,
+    library: Library,
     chargeId: string,
     history: ChargeHistory,
   ): Promise<boolean> {
@@ -343,8 +361,8 @@ export class BookRepository {
         `UPDATE books
          SET discharge_date = ?, due_date = ?,
              renew_count = MAX(COALESCE(renew_count, 0), ?), updated_at = ?
-         WHERE user_id = ? AND charge_id = ?
-           AND source = 'library' AND discharge_date IS NULL`,
+         WHERE user_id = ? AND source = 'library' AND library = ? AND charge_id = ?
+           AND discharge_date IS NULL`,
       )
       .bind(
         history.dischargeDate,
@@ -352,6 +370,7 @@ export class BookRepository {
         history.renewCnt ?? 0,
         new Date().toISOString(),
         userId,
+        library,
         chargeId,
       )
       .run();
@@ -467,6 +486,7 @@ export function createBookRecord(
   const normalizedDueDate = normalizeKstDate(charge.dueDate) ?? '';
   const isRenewable = 'isRenewable' in charge ? charge.isRenewable : undefined;
   return {
+    library: 'knue',
     charge_id: String(charge.id),
     isbn: charge.biblio.isbn || bookInfo?.isbn || '',
     isbn13: bookInfo?.isbn13 || null,

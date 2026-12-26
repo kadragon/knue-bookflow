@@ -52,11 +52,11 @@ type SyncErrorCode =
 
 type PlannedLoanCreateRepo = Pick<
   PlannedLoanRepository,
-  'findAllLibraryBiblioIds' | 'createFromSync'
+  'findAllCatalogIds' | 'createFromSync'
 >;
 type PlannedLoanDismissalReadRepo = Pick<
   PlannedLoanDismissalRepository,
-  'findAllLibraryBiblioIds'
+  'findAllCatalogIds'
 >;
 
 function classifySyncError(error: unknown): {
@@ -208,23 +208,23 @@ export async function syncRequestBooksToPlannedLoans(
     return 0;
   }
 
-  const [existingPlannedBiblioIds, dismissedBiblioIds] = await Promise.all([
-    plannedLoanRepository.findAllLibraryBiblioIds(userId),
-    dismissalRepository.findAllLibraryBiblioIds(userId),
+  const [existingPlannedCatalogIds, dismissedCatalogIds] = await Promise.all([
+    plannedLoanRepository.findAllCatalogIds(userId, 'knue'),
+    dismissalRepository.findAllCatalogIds(userId, 'knue'),
   ]);
-  const existingBiblioIds = new Set(existingPlannedBiblioIds);
-  const dismissedSet = new Set(dismissedBiblioIds);
+  const existingCatalogIds = new Set(existingPlannedCatalogIds);
+  const dismissedSet = new Set(dismissedCatalogIds);
 
   const requestsToAdd: AcqRequest[] = [];
   for (const request of onShelfRequests) {
-    const libraryBiblioId = request.biblio.id;
-    if (existingBiblioIds.has(libraryBiblioId)) {
+    const catalogId = String(request.biblio.id);
+    if (existingCatalogIds.has(catalogId)) {
       continue;
     }
-    if (dismissedSet.has(libraryBiblioId)) {
+    if (dismissedSet.has(catalogId)) {
       continue;
     }
-    existingBiblioIds.add(libraryBiblioId);
+    existingCatalogIds.add(catalogId);
     requestsToAdd.push(request);
   }
 
@@ -245,7 +245,8 @@ export async function syncRequestBooksToPlannedLoans(
     const { publisher, year } = parsePublication(request.biblio.publication);
     try {
       const created = await plannedLoanRepository.createFromSync(userId, {
-        library_biblio_id: request.biblio.id,
+        library: 'knue',
+        catalog_id: String(request.biblio.id),
         source: 'request_book',
         title: request.biblio.titleStatement,
         author: request.biblio.author?.trim() || '저자 미상',
@@ -333,7 +334,11 @@ export async function processCharge(
   kakaoClient: KakaoClient,
 ): Promise<SyncStatus> {
   const chargeId = String(charge.id);
-  const existing = await bookRepository.findByChargeId(userId, chargeId);
+  const existing = await bookRepository.findByChargeId(
+    userId,
+    'knue',
+    chargeId,
+  );
   const isbn = charge.biblio.isbn;
 
   if (!existing) {
@@ -434,13 +439,14 @@ export async function processChargesWithPlanningCleanup(
   }
 
   if (plannedLoanRepository) {
-    const biblioIds = new Set<number>();
+    const catalogIds = new Set<string>();
     for (const charge of charges) {
-      biblioIds.add(charge.biblio.id);
+      catalogIds.add(String(charge.biblio.id));
     }
-    await plannedLoanRepository.deleteByLibraryBiblioIds(
+    await plannedLoanRepository.deleteByCatalogIds(
       userId,
-      Array.from(biblioIds),
+      'knue',
+      Array.from(catalogIds),
     );
   }
 
@@ -455,7 +461,7 @@ async function fetchAndProcessReturns(
 ): Promise<number> {
   const currentIds = new Set(charges.map((charge) => String(charge.id)));
   const pendingLoans = new Map(
-    (await bookRepository.findOutstandingLibraryLoans(userId))
+    (await bookRepository.findOutstandingLibraryLoans(userId, 'knue'))
       .filter((loan) => !currentIds.has(loan.charge_id))
       .map((loan) => [loan.charge_id, loan]),
   );
@@ -486,7 +492,12 @@ async function fetchAndProcessReturns(
       }
 
       if (
-        await bookRepository.markLibraryLoanReturned(userId, chargeId, history)
+        await bookRepository.markLibraryLoanReturned(
+          userId,
+          'knue',
+          chargeId,
+          history,
+        )
       ) {
         returned++;
       }
@@ -518,12 +529,13 @@ async function fetchAndProcessReturns(
     );
     if (
       !possibleMatch ||
-      (await bookRepository.findByChargeId(userId, String(history.id)))
+      (await bookRepository.findByChargeId(userId, 'knue', String(history.id)))
     ) {
       continue;
     }
     const match = await bookRepository.findByIsbnAndChargeDate(
       userId,
+      'knue',
       isbn,
       chargeDate,
     );
@@ -531,6 +543,7 @@ async function fetchAndProcessReturns(
       if (
         await bookRepository.markLibraryLoanReturned(
           userId,
+          'knue',
           match.charge_id,
           history,
         )

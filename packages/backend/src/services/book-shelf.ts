@@ -38,11 +38,12 @@ function bookGroupingKey(record: BookRecord): string {
   if (record.source === 'manual') {
     return `manual:${record.charge_id}`;
   }
+  const library = record.library ?? 'knue';
   const isbn = normalizeIsbn(record.isbn);
   if (isbn) {
-    return `isbn:${isbn}`;
+    return `${library}:isbn:${isbn}`;
   }
-  return `fallback:${normalizeText(record.title)}|${normalizeText(record.author)}`;
+  return `${library}:fallback:${normalizeText(record.title)}|${normalizeText(record.author)}`;
 }
 
 function compareBookRecency(a: BookRecord, b: BookRecord): number {
@@ -143,6 +144,7 @@ export function deriveBookViewModel(
     noteState,
     readStatus: toReadStatus(record.is_read ?? 0),
     source,
+    library: source === 'manual' ? null : (record.library ?? 'knue'),
     loanOrdinal: 1,
   };
 }
@@ -156,8 +158,8 @@ export async function buildBookShelfView(
 ): Promise<BookViewModel[]> {
   const grouped = groupBooks(records);
   const sorted = sortBooks(grouped.map((item) => item.representative));
-  const loanOrdinalByChargeId = new Map(
-    grouped.map((item) => [item.representative.charge_id, item.loanOrdinal]),
+  const loanOrdinalByRecord = new Map(
+    grouped.map((item) => [item.representative, item.loanOrdinal]),
   );
 
   const bookIds = sorted
@@ -169,7 +171,7 @@ export async function buildBookShelfView(
     const noteCount = record.id ? noteCounts.get(record.id) || 0 : 0;
     return {
       ...deriveBookViewModel(record, noteCount, now, offsetMinutes),
-      loanOrdinal: loanOrdinalByChargeId.get(record.charge_id) ?? 1,
+      loanOrdinal: loanOrdinalByRecord.get(record) ?? 1,
     };
   });
 }

@@ -104,6 +104,7 @@ describe('New Books Handler', () => {
       };
       expect(body.items).toHaveLength(1);
       expect(body.items[0]).toEqual({
+        library: 'knue',
         id: 1,
         title: 'Book Title',
         author: 'Author',

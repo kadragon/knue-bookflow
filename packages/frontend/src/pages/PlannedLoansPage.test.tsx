@@ -39,7 +39,8 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
         items: [
           {
             id: 1,
-            libraryId: 200,
+            library: 'knue',
+            catalogId: '200',
             source: 'new_books',
             title: 'Available Book',
             author: 'Author A',
@@ -59,7 +60,8 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
           },
           {
             id: 2,
-            libraryId: 300,
+            library: 'knue',
+            catalogId: '300',
             source: 'search',
             title: 'Loaned Book',
             author: 'Author B',
@@ -79,7 +81,8 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
           },
           {
             id: 3,
-            libraryId: 400,
+            library: 'sejong',
+            catalogId: 'KMO202618999',
             source: 'search',
             title: 'Unknown',
             author: 'Author C',
@@ -110,6 +113,7 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
 
     expect(await screen.findByText('대출 가능 (2/3권)')).toBeTruthy();
     expect(screen.getByText('대출 중 · 반납예정 2025-12-20')).toBeTruthy();
+    expect(screen.getByText('국립세종도서관')).toBeTruthy();
     expect(screen.getByText('대출 가능 여부 확인 불가')).toBeTruthy();
     expect(
       screen.getByRole('button', { name: 'Available Book 상세 보기' }),

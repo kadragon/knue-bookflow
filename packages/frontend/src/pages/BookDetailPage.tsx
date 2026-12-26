@@ -44,7 +44,7 @@ import {
 import { Header } from '../components/Header';
 import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
-import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { proofreadInterval, useNoteEditor } from '../hooks/useNoteEditor';
 import { useReadStatusMutation } from '../hooks/useReadStatusMutation';
 import {
@@ -283,7 +283,7 @@ function BookInfoPanel({
 
           <Box>
             <Typography variant="caption" color="text.secondary">
-              대출 상태
+              대출 상태{book.library && ` · ${LIBRARY_NAMES[book.library]}`}
             </Typography>
             <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
               <Chip

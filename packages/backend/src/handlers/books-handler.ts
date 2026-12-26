@@ -283,7 +283,7 @@ export async function handleCreateManualBook(
     };
     await bookRepo.saveBook(userId, record, null);
 
-    const saved = await bookRepo.findByChargeId(userId, record.charge_id);
+    const saved = await bookRepo.findByChargeId(userId, null, record.charge_id);
     if (!saved) {
       throw new Error(`manual book ${record.charge_id} missing after insert`);
     }
