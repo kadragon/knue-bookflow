@@ -252,7 +252,7 @@ export default function SearchBooksPage() {
 
   const offset = (pageParam - 1) * MAX_RESULTS_PER_PAGE;
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['search', queryParam, offset],
     queryFn: () => searchBooks(queryParam, MAX_RESULTS_PER_PAGE, offset),
     enabled: !!queryParam.trim(),
@@ -284,6 +284,7 @@ export default function SearchBooksPage() {
     data: externalData,
     isLoading: externalLoading,
     isError: externalIsError,
+    refetch: refetchExternal,
   } = useQuery({
     queryKey: ['externalSearch', queryParam],
     queryFn: () => searchExternalBooks(queryParam, 10, 0),
@@ -299,9 +300,15 @@ export default function SearchBooksPage() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (searchInput.trim()) {
-      setSearchParams({ q: searchInput.trim(), page: '1' });
+    const query = searchInput.trim();
+    if (!query) return;
+
+    // Submitting the same first page leaves both query keys unchanged.
+    if (query === queryParam && pageParam === 1) {
+      if (isError) void refetch();
+      else if (knueEmpty && externalIsError) void refetchExternal();
     }
+    setSearchParams({ q: query, page: '1' });
   };
 
   const handlePageChange = (
