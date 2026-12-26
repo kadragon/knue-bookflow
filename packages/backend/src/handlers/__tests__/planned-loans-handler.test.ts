@@ -5,7 +5,7 @@
  *        task_id: TASK-043, TASK-047, TASK-061
  */
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createMigratedDatabase,
   createSqliteD1,
@@ -56,21 +56,6 @@ class FakePlannedRepo {
     };
     this.items.push(created);
     return created;
-  }
-
-  async findById(
-    userId: number,
-    id: number,
-  ): Promise<PlannedLoanRecord | null> {
-    return this.items.find((i) => i.id === id && i.user_id === userId) || null;
-  }
-
-  async deleteById(userId: number, id: number): Promise<boolean> {
-    const before = this.items.length;
-    this.items = this.items.filter(
-      (i) => !(i.id === id && i.user_id === userId),
-    );
-    return this.items.length !== before;
   }
 }
 
@@ -334,105 +319,67 @@ describe('handleGetPlannedLoans', () => {
 });
 
 describe('handleDeletePlannedLoan', () => {
+  let db: ReturnType<typeof createMigratedDatabase>;
+  let env: Env;
+
+  beforeEach(() => {
+    db = createMigratedDatabase();
+    env = { ...makeEnv(), DB: createSqliteD1(db) };
+    db.exec(`INSERT INTO planned_loans (id, user_id, library_biblio_id, source, title, author)
+      VALUES (1, 1, 10, 'search', 'Delete me', 'A'),
+             (2, 1, 55, 'request_book', 'Requested', 'B')`);
+  });
+
+  afterEach(() => db.close());
+
+  function dismissals() {
+    return db
+      .prepare('SELECT user_id, library_biblio_id FROM planned_loan_dismissals')
+      .all();
+  }
+
   it('deletes and returns success flag (TEST-loan-plan-003)', async () => {
-    const repo = new FakePlannedRepo();
-    const dismissalRepo = { markDismissed: vi.fn() };
-    await repo.create(USER_ID, {
-      library_biblio_id: 10,
-      source: 'search',
-      title: 'Delete me',
-      author: 'A',
-      publisher: null,
-      year: null,
-      isbn: null,
-      cover_url: null,
-      material_type: null,
-      branch_volumes: '[]',
-    });
-
-    const response = await handleDeletePlannedLoan(
-      makeEnv(),
-      USER_ID,
-      1,
-      repo,
-      dismissalRepo,
-    );
+    const response = await handleDeletePlannedLoan(env, 1, 1);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { success: boolean };
-    expect(body.success).toBe(true);
-    expect(repo.items).toHaveLength(0);
-    expect(dismissalRepo.markDismissed).not.toHaveBeenCalled();
+    expect(await response.json()).toEqual({ success: true });
+    expect(
+      db.prepare('SELECT id FROM planned_loans WHERE id = 1').get(),
+    ).toBeUndefined();
+    expect(dismissals()).toEqual([]);
 
-    const second = await handleDeletePlannedLoan(
-      makeEnv(),
-      USER_ID,
-      99,
-      repo,
-      dismissalRepo,
-    );
-    const secondBody = (await second.json()) as { success: boolean };
-    expect(secondBody.success).toBe(false);
-    expect(dismissalRepo.markDismissed).not.toHaveBeenCalled();
+    const second = await handleDeletePlannedLoan(env, 1, 99);
+    expect(await second.json()).toEqual({ success: false });
+    expect(dismissals()).toEqual([]);
   });
 
   it('records dismissal when deleting request_book source', async () => {
-    const repo = new FakePlannedRepo();
-    const dismissalRepo = { markDismissed: vi.fn() };
+    const response = await handleDeletePlannedLoan(env, 1, 2);
+    expect(await response.json()).toEqual({ success: true });
+    expect(dismissals()).toEqual([{ user_id: 1, library_biblio_id: 55 }]);
 
-    await repo.create(USER_ID, {
-      library_biblio_id: 55,
-      source: 'request_book',
-      title: '희망도서',
-      author: '저자',
-      publisher: null,
-      year: null,
-      isbn: null,
-      cover_url: null,
-      material_type: null,
-      branch_volumes: '[]',
-    });
-
-    const response = await handleDeletePlannedLoan(
-      makeEnv(),
-      USER_ID,
+    const add = await handleCreatePlannedLoan(
+      env,
       1,
-      repo,
-      dismissalRepo,
+      new Request('http://localhost/api/planned-loans', {
+        method: 'POST',
+        body: JSON.stringify({
+          libraryId: 55,
+          source: 'request_book',
+          title: 'Requested',
+          author: 'B',
+        }),
+      }),
     );
-    const body = (await response.json()) as { success: boolean };
-
-    expect(body.success).toBe(true);
-    expect(dismissalRepo.markDismissed).toHaveBeenCalledWith(USER_ID, 55);
+    expect(add.status).toBe(201);
   });
 
   it('does not delete or dismiss another user planned loan', async () => {
-    const repo = new FakePlannedRepo();
-    const dismissalRepo = { markDismissed: vi.fn() };
-    await repo.create(USER_ID, {
-      library_biblio_id: 55,
-      source: 'request_book',
-      title: '희망도서',
-      author: '저자',
-      publisher: null,
-      year: null,
-      isbn: null,
-      cover_url: null,
-      material_type: null,
-      branch_volumes: '[]',
-    });
-
-    const response = await handleDeletePlannedLoan(
-      makeEnv(),
-      OTHER_USER_ID,
-      1,
-      repo,
-      dismissalRepo,
-    );
-    const body = (await response.json()) as { success: boolean };
-
-    expect(body.success).toBe(false);
-    expect(repo.items).toHaveLength(1);
-    expect(dismissalRepo.markDismissed).not.toHaveBeenCalled();
+    const response = await handleDeletePlannedLoan(env, OTHER_USER_ID, 2);
+    expect(await response.json()).toEqual({ success: false });
+    expect(
+      db.prepare('SELECT id FROM planned_loans WHERE id = 2').get(),
+    ).toEqual({ id: 2 });
+    expect(dismissals()).toEqual([]);
   });
 });
 

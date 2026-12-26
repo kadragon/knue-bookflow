@@ -17,7 +17,7 @@ import type { KakaoClient } from '../../services/kakao-client';
 import { LibraryApiError, LibraryClient } from '../../services/library-client';
 import {
   DuplicatePlannedLoanError,
-  type PlannedLoanRepository,
+  PlannedLoanRepository,
 } from '../../services/planned-loan-repository';
 import type { Charge, ChargeHistory, Env } from '../../types';
 import { OWNER_USER_ID, parsePublication } from '../../utils';
@@ -47,7 +47,7 @@ const mockBookRepository = {
 };
 const mockPlannedLoanRepository = {
   findAllLibraryBiblioIds: vi.fn(),
-  create: vi.fn(),
+  createFromSync: vi.fn(),
   deleteByLibraryBiblioIds: vi.fn(),
 };
 const mockPlannedLoanDismissalRepository = {
@@ -87,7 +87,7 @@ beforeEach(() => {
   mockBookRepository.findByChargeId.mockResolvedValue(null);
   mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([]);
   mockPlannedLoanRepository.findAllLibraryBiblioIds.mockResolvedValue([]);
-  mockPlannedLoanRepository.create.mockResolvedValue({});
+  mockPlannedLoanRepository.createFromSync.mockResolvedValue({});
   mockPlannedLoanDismissalRepository.findAllLibraryBiblioIds.mockResolvedValue(
     [],
   );
@@ -611,7 +611,9 @@ describe('parsePublication', () => {
 });
 
 describe('syncRequestBooksToPlannedLoans', () => {
-  function syncWithFirstInsertFailure(error: Error) {
+  function syncTwoRequests(
+    planned: PlannedLoanRepository | typeof mockPlannedLoanRepository,
+  ) {
     mockLibraryClient.getAllAcqRequests.mockResolvedValueOnce(
       [10, 20].map((id) => ({
         biblio: {
@@ -623,14 +625,36 @@ describe('syncRequestBooksToPlannedLoans', () => {
         itemState: { code: 'ON_SHELF' },
       })),
     );
-    mockPlannedLoanRepository.create.mockRejectedValueOnce(error);
     return syncRequestBooksToPlannedLoans(
       OWNER_USER_ID,
       mockLibraryClient,
-      mockPlannedLoanRepository,
+      planned,
       mockPlannedLoanDismissalRepository,
       createMockKakaoClient(null),
     );
+  }
+
+  it('skips a book dismissed after the initial lookup and counts only the next insert', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const planned = new PlannedLoanRepository(createSqliteD1(db));
+      // The sync read no dismissals before the owner dismissed book 10.
+      db.exec(`INSERT INTO users (id, email, access_sub) VALUES (2, 'member@example.com', 'member');
+        INSERT INTO planned_loan_dismissals (user_id, library_biblio_id) VALUES (1, 10), (2, 20)`);
+
+      const added = await syncTwoRequests(planned);
+      expect(added).toBe(1);
+      expect(await planned.findAllLibraryBiblioIds(OWNER_USER_ID)).toEqual([
+        20,
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  function syncWithFirstInsertFailure(error: Error) {
+    mockPlannedLoanRepository.createFromSync.mockRejectedValueOnce(error);
+    return syncTwoRequests(mockPlannedLoanRepository);
   }
 
   it('skips a concurrent duplicate and counts only the next insert', async () => {
@@ -639,7 +663,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
 
     expect(added).toBe(1);
-    expect(mockPlannedLoanRepository.create).toHaveBeenNthCalledWith(
+    expect(mockPlannedLoanRepository.createFromSync).toHaveBeenNthCalledWith(
       2,
       OWNER_USER_ID,
       expect.objectContaining({ library_biblio_id: 20 }),
@@ -724,7 +748,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     };
     const plannedRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([200]),
-      create: vi.fn().mockResolvedValue({}),
+      createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([300]),
@@ -739,8 +763,8 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
 
     expect(added).toBe(1);
-    expect(plannedRepo.create).toHaveBeenCalledTimes(1);
-    expect(plannedRepo.create).toHaveBeenCalledWith(
+    expect(plannedRepo.createFromSync).toHaveBeenCalledTimes(1);
+    expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         author: '저자',
@@ -772,7 +796,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     };
     const plannedRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
-      create: vi.fn().mockResolvedValue({}),
+      createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
@@ -786,7 +810,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
       createMockKakaoClient(null),
     );
 
-    expect(plannedRepo.create).toHaveBeenCalledWith(
+    expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         author: '저자 공백',
@@ -817,7 +841,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     };
     const plannedRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
-      create: vi.fn().mockResolvedValue({}),
+      createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
@@ -835,7 +859,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
 
     expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
-    expect(plannedRepo.create).toHaveBeenCalledWith(
+    expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         cover_url: 'https://search1.kakaocdn.net/thumb/test.jpg',
@@ -865,7 +889,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     };
     const plannedRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
-      create: vi.fn().mockResolvedValue({}),
+      createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
@@ -881,7 +905,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
 
     expect(kakaoMock.lookupByIsbn).not.toHaveBeenCalled();
-    expect(plannedRepo.create).toHaveBeenCalledWith(
+    expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         cover_url: null,
@@ -911,7 +935,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     };
     const plannedRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
-      create: vi.fn().mockResolvedValue({}),
+      createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
       findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
@@ -930,7 +954,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
 
     expect(added).toBe(1);
     expect(kakaoMock.lookupByIsbn).toHaveBeenCalledWith('9781234567890');
-    expect(plannedRepo.create).toHaveBeenCalledWith(
+    expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         cover_url: null,
@@ -1226,7 +1250,7 @@ describe('syncBooksCore request book sync behavior', () => {
     const summary = await syncBooksCore(baseEnv);
 
     expect(summary.total_charges).toBe(0);
-    expect(mockPlannedLoanRepository.create).toHaveBeenCalledWith(
+    expect(mockPlannedLoanRepository.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         library_biblio_id: 700,
@@ -1295,7 +1319,7 @@ describe('syncBooksCore request book sync behavior', () => {
 
     const summary = await syncBooksCore(baseEnv);
 
-    expect(mockPlannedLoanRepository.create).not.toHaveBeenCalled();
+    expect(mockPlannedLoanRepository.createFromSync).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ total_charges: 1, added: 1, returned: 1 });
   });
 });

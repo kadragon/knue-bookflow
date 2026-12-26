@@ -52,7 +52,7 @@ type SyncErrorCode =
 
 type PlannedLoanCreateRepo = Pick<
   PlannedLoanRepository,
-  'findAllLibraryBiblioIds' | 'create'
+  'findAllLibraryBiblioIds' | 'createFromSync'
 >;
 type PlannedLoanDismissalReadRepo = Pick<
   PlannedLoanDismissalRepository,
@@ -244,7 +244,7 @@ export async function syncRequestBooksToPlannedLoans(
     const bookInfo = bookInfos[i];
     const { publisher, year } = parsePublication(request.biblio.publication);
     try {
-      await plannedLoanRepository.create(userId, {
+      const created = await plannedLoanRepository.createFromSync(userId, {
         library_biblio_id: request.biblio.id,
         source: 'request_book',
         title: request.biblio.titleStatement,
@@ -256,7 +256,7 @@ export async function syncRequestBooksToPlannedLoans(
         material_type: request.materialType?.name ?? null,
         branch_volumes: JSON.stringify(toBranchVolumes(request)),
       });
-      added++;
+      if (created) added++;
     } catch (error) {
       // A concurrent add may have claimed this book during metadata lookup.
       if (!(error instanceof DuplicatePlannedLoanError)) throw error;

@@ -199,20 +199,37 @@ describe('PlannedLoanRepository', () => {
   });
 
   describe('deleteById', () => {
-    it('should return true when deleted', async () => {
-      const mockBind = vi.fn().mockReturnValue({
-        run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
-      });
+    it('batches dismissal before deletion and returns the deletion result', async () => {
+      const dismiss = {} as D1PreparedStatement;
+      const remove = {} as D1PreparedStatement;
+      const mockBind = vi
+        .fn()
+        .mockReturnValueOnce(dismiss)
+        .mockReturnValueOnce(remove);
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
       });
+      (mockDb.batch as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { meta: { changes: 0 } },
+        { meta: { changes: 1 } },
+      ]);
 
       const result = await repository.deleteById(USER_ID, 1);
       expect(result).toBe(true);
+      expect(mockDb.prepare).toHaveBeenNthCalledWith(
+        1,
+        expect.stringContaining(
+          'INSERT OR IGNORE INTO planned_loan_dismissals',
+        ),
+      );
       expect(mockDb.prepare).toHaveBeenCalledWith(
         'DELETE FROM planned_loans WHERE id = ? AND user_id = ?',
       );
-      expect(mockBind).toHaveBeenCalledWith(1, USER_ID);
+      expect(mockBind.mock.calls).toEqual([
+        [1, USER_ID],
+        [1, USER_ID],
+      ]);
+      expect(mockDb.batch).toHaveBeenCalledWith([dismiss, remove]);
     });
   });
 

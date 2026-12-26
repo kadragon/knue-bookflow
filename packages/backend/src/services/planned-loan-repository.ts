@@ -8,6 +8,11 @@
 
 import type { PlannedLoanRecord } from '../types';
 
+type NewPlannedLoan = Omit<
+  PlannedLoanRecord,
+  'id' | 'user_id' | 'created_at' | 'updated_at'
+>;
+
 /** Thrown when the user already has a planned loan for the library book */
 export class DuplicatePlannedLoanError extends Error {
   constructor() {
@@ -70,19 +75,39 @@ export class PlannedLoanRepository {
 
   async create(
     userId: number,
-    record: Omit<
-      PlannedLoanRecord,
-      'id' | 'user_id' | 'created_at' | 'updated_at'
-    >,
+    record: NewPlannedLoan,
   ): Promise<PlannedLoanRecord> {
-    const now = new Date().toISOString();
+    const created = await this.insert(userId, record, 'explicit');
+    if (!created) throw new Error('Failed to create planned loan');
+    return created;
+  }
 
-    const created = await this.db
+  createFromSync(
+    userId: number,
+    record: NewPlannedLoan,
+  ): Promise<PlannedLoanRecord | null> {
+    return this.insert(userId, record, 'sync');
+  }
+
+  private async insert(
+    userId: number,
+    record: NewPlannedLoan,
+    mode: 'explicit' | 'sync',
+  ): Promise<PlannedLoanRecord | null> {
+    const now = new Date().toISOString();
+    // A dismissal can arrive during metadata lookup. Recheck it in the write.
+    const condition =
+      mode === 'sync'
+        ? `WHERE NOT EXISTS (
+           SELECT 1 FROM planned_loan_dismissals WHERE user_id = ? AND library_biblio_id = ?
+         )`
+        : '';
+    return this.db
       .prepare(
         `INSERT INTO planned_loans (
           user_id, library_biblio_id, source, title, author, publisher, year, isbn,
           cover_url, material_type, branch_volumes, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+        ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${condition} RETURNING *`,
       )
       .bind(
         userId,
@@ -98,6 +123,7 @@ export class PlannedLoanRepository {
         record.branch_volumes,
         now,
         now,
+        ...(mode === 'sync' ? [userId, record.library_biblio_id] : []),
       )
       .first<PlannedLoanRecord>()
       .catch((error: unknown) => {
@@ -109,19 +135,19 @@ export class PlannedLoanRepository {
         }
         throw error;
       });
-
-    if (!created) {
-      throw new Error('Failed to create planned loan');
-    }
-
-    return created;
   }
 
   async deleteById(userId: number, id: number): Promise<boolean> {
-    const result = await this.db
-      .prepare('DELETE FROM planned_loans WHERE id = ? AND user_id = ?')
-      .bind(id, userId)
-      .run();
+    const [, result] = await this.db.batch([
+      this.db
+        .prepare(`INSERT OR IGNORE INTO planned_loan_dismissals (user_id, library_biblio_id)
+        SELECT user_id, library_biblio_id FROM planned_loans
+        WHERE id = ? AND user_id = ? AND source = 'request_book'`)
+        .bind(id, userId),
+      this.db
+        .prepare('DELETE FROM planned_loans WHERE id = ? AND user_id = ?')
+        .bind(id, userId),
+    ]);
 
     return result.meta.changes > 0;
   }
