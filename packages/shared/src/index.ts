@@ -96,11 +96,24 @@ export interface TriggerResponse {
   message: string;
 }
 
+export interface NoteCorrection {
+  before: string;
+  after: string;
+}
+
 /**
  * Note view model for frontend display
  * Trace: spec_id: SPEC-notes-002, task_id: TASK-023
  */
 export interface NoteViewModel {
+  proofread?:
+    | { status: 'pending' }
+    | {
+        status: 'ready';
+        version: string;
+        changes: NoteCorrection[];
+        suggested: string;
+      };
   id: number;
   bookId: number;
   pageNumber: number | null;
@@ -144,6 +157,8 @@ export interface CreateNoteRequest {
  * Update note request body
  */
 export interface UpdateNoteRequest {
+  /** Omit content to dismiss this revision. */
+  proofread_version?: string;
   page_number?: number | null;
   content?: string;
 }

@@ -13,6 +13,9 @@ directory = "../frontend/dist"
 binding = "ASSETS"
 # Trace: SPEC-frontend-001 / TASK-019
 
+[ai]
+binding = "AI"
+
 [placement]
 mode = "smart"
 # Trace: SPEC-observability-001 / TASK-018

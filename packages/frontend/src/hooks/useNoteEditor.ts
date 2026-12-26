@@ -4,8 +4,26 @@ import type {
 } from '@knue-bookflow/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { createNote, deleteNote, type NoteItem, updateNote } from '../api';
+import {
+  createNote,
+  deleteNote,
+  type NoteItem,
+  type NotesResponse,
+  updateNote,
+} from '../api';
 import { refreshQuery } from '../refreshQuery';
+
+// Both note queries include notes. The server expires pending checks after 30s.
+export function proofreadInterval({
+  state,
+}: {
+  state: { data?: NotesResponse; status: string };
+}) {
+  return state.status === 'success' &&
+    state.data?.notes.some((note) => note.proofread?.status === 'pending')
+    ? 1500
+    : false;
+}
 
 interface NoteFormData {
   pageNumber: string;
@@ -106,6 +124,44 @@ export function useNoteEditor(bookId: number) {
     },
   });
 
+  // Reviewing a saved note never opens, replaces or closes the main form.
+  const reviewMutation = useMutation({
+    ...reportError,
+    mutationFn: ({
+      noteId,
+      version,
+      content,
+    }: {
+      noteId: number;
+      version: string;
+      content?: string;
+    }) => updateNote(noteId, { proofread_version: version, content }),
+    onSuccess: ({ note }, { version }) => {
+      // Retire the reviewed version immediately, even if the next read fails.
+      for (const key of [
+        ['notes', bookId],
+        ['book', bookId],
+      ]) {
+        void queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData<NotesResponse>(
+          key,
+          (data) =>
+            data && {
+              ...data,
+              notes: data.notes.map((current) =>
+                current.id === note.id &&
+                current.proofread?.status === 'ready' &&
+                current.proofread.version === version
+                  ? note
+                  : current,
+              ),
+            },
+        );
+      }
+    },
+    onSettled: refreshNotes,
+  });
+
   const deleteMutation = useMutation({
     ...reportError,
     mutationFn: (noteId: number) => deleteNote(noteId),
@@ -130,7 +186,7 @@ export function useNoteEditor(bookId: number) {
     const { session, note } = form;
     const data = {
       page_number: form.data.pageNumber ? Number(form.data.pageNumber) : null,
-      content: form.data.content.trim(),
+      content: form.data.content,
     };
 
     if (note) {
@@ -160,6 +216,10 @@ export function useNoteEditor(bookId: number) {
     isDeleting: deleteMutation.isPending,
     deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
     error,
+    reviewingNoteId: reviewMutation.isPending
+      ? reviewMutation.variables.noteId
+      : null,
+    handleReview: reviewMutation.mutate,
     handleSubmit,
     handleEdit,
     isDiscardConfirmOpen: Boolean(form?.nextNote),

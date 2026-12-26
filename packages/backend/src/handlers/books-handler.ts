@@ -22,6 +22,8 @@ import { getTodayString } from '../utils/date';
 import { isReadStatus } from '../utils/read-status';
 import { jsonResponse } from '../utils/response';
 
+import { toNoteViewModel } from './notes-handler';
+
 export type { BookViewModel, DueStatus };
 
 type BookRepo = Pick<
@@ -162,14 +164,7 @@ export async function handleGetBook(
     }
 
     const notes = await noteRepo.findByBookId(userId, bookId);
-    const notesView = notes.map((note) => ({
-      id: note.id ?? 0,
-      bookId: note.book_id,
-      pageNumber: note.page_number,
-      content: note.content,
-      createdAt: note.created_at ?? '',
-      updatedAt: note.updated_at ?? '',
-    }));
+    const notesView = notes.map(toNoteViewModel);
 
     const bookView: BookViewModel & Partial<ReadingDates> = deriveBookViewModel(
       record,

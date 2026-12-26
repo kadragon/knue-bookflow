@@ -7,7 +7,9 @@
 
 import { z } from 'zod';
 import { createBookRepository, createNoteRepository } from '../services';
+import { proofread } from '../services/proofread';
 import type { Env, NoteRecord, NoteViewModel } from '../types';
+import { jsonResponse } from '../utils/response';
 
 const noteFields = z.object({
   page_number: z
@@ -16,14 +18,20 @@ const noteFields = z.object({
     .positive('must be a positive integer')
     .nullable()
     .optional(),
-  content: z.string().trim().min(1, 'must be a non-empty string'),
+  content: z
+    .string()
+    .refine((text) => text.trim().length > 0, 'must be a non-empty string'),
 });
 
 const updateNoteSchema = noteFields
   .partial()
+  .extend({ proofread_version: z.uuid().optional() })
   .refine(
-    (data) => data.page_number !== undefined || data.content !== undefined,
-    'page_number or content is required',
+    (data) =>
+      data.proofread_version
+        ? data.page_number === undefined
+        : data.page_number !== undefined || data.content !== undefined,
+    'expected a note edit or proofreading decision',
   );
 
 function invalidNote(error: z.ZodError): Response {
@@ -38,15 +46,94 @@ function invalidNote(error: z.ZodError): Response {
   );
 }
 
+async function fingerprint(content: string) {
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(content),
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(hash)));
+}
+
+type Background = Pick<ExecutionContext, 'waitUntil'>;
+
+async function checkNote(
+  ai: Ai,
+  repo: ReturnType<typeof createNoteRepository>,
+  userId: number,
+  id: number,
+  version: string,
+  content: string,
+) {
+  let result = null;
+  try {
+    if (!(await repo.wasDismissed(userId, id, await fingerprint(content)))) {
+      result = await proofread(ai, content);
+    }
+  } catch {
+    // Provider errors may include private text.
+    console.warn('[Notes] Proofreading unavailable');
+  }
+  try {
+    await repo.finishProofread(
+      userId,
+      id,
+      version,
+      result ? JSON.stringify(result) : null,
+    );
+  } catch {
+    // Pending entries expire even if this write fails.
+    console.warn('[Notes] Could not finish proofreading');
+  }
+}
+
+function scheduleProofread(
+  env: Env,
+  ctx: Background | undefined,
+  userId: number,
+  note: NoteRecord,
+  version: string | undefined,
+) {
+  if (ctx && env.AI && version && note.proof_version === version && note.id) {
+    ctx.waitUntil(
+      checkNote(
+        env.AI,
+        createNoteRepository(env.DB),
+        userId,
+        note.id,
+        version,
+        note.content,
+      ),
+    );
+  }
+}
+
+function proofreadView(record: NoteRecord): NoteViewModel['proofread'] {
+  if (!record.proof_version) return;
+  if (record.proof_result) {
+    return {
+      status: 'ready',
+      version: record.proof_version,
+      ...JSON.parse(record.proof_result),
+    };
+  }
+  if (
+    record.proof_started_at &&
+    Date.now() - Date.parse(record.proof_started_at) < 30_000
+  ) {
+    return { status: 'pending' };
+  }
+}
+
 /**
  * Convert NoteRecord to NoteViewModel
  */
-function toNoteViewModel(record: NoteRecord): NoteViewModel {
+export function toNoteViewModel(record: NoteRecord): NoteViewModel {
   return {
     id: record.id ?? 0,
     bookId: record.book_id,
     pageNumber: record.page_number,
     content: record.content,
+    proofread: proofreadView(record),
     createdAt: record.created_at || new Date().toISOString(),
     updatedAt: record.updated_at || new Date().toISOString(),
   };
@@ -96,6 +183,7 @@ export async function handleCreateNote(
   userId: number,
   bookId: number,
   body: unknown,
+  ctx?: Background,
 ): Promise<Response> {
   const parsed = noteFields.safeParse(body);
   if (!parsed.success) return invalidNote(parsed.error);
@@ -112,7 +200,9 @@ export async function handleCreateNote(
     });
   }
 
+  const version = ctx && env.AI ? crypto.randomUUID() : undefined;
   const note = await noteRepository.create(userId, {
+    ...(version && { proof_version: version }),
     book_id: bookId,
     page_number: parsed.data.page_number ?? null,
     content: parsed.data.content,
@@ -125,6 +215,7 @@ export async function handleCreateNote(
     });
   }
 
+  scheduleProofread(env, ctx, userId, note, version);
   return new Response(JSON.stringify({ note: toNoteViewModel(note) }), {
     status: 201,
     headers: { 'Content-Type': 'application/json' },
@@ -140,6 +231,7 @@ export async function handleUpdateNote(
   userId: number,
   noteId: number,
   body: unknown,
+  ctx?: Background,
 ): Promise<Response> {
   const parsed = updateNoteSchema.safeParse(body);
   if (!parsed.success) return invalidNote(parsed.error);
@@ -154,18 +246,40 @@ export async function handleUpdateNote(
     });
   }
 
-  const updated = await noteRepository.update(userId, noteId, parsed.data);
-
-  if (!updated) {
-    return new Response(JSON.stringify({ error: 'Failed to update note' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  const { content, proofread_version: expected } = parsed.data;
+  const stale = () => jsonResponse({ error: 'Note changed' }, { status: 409 });
+  if (expected) {
+    if (expected !== existing.proof_version || !existing.proof_result)
+      return stale();
+    if (content === undefined || content === existing.content) {
+      const dismissed = await noteRepository.dismissProofread(
+        userId,
+        noteId,
+        expected,
+        await fingerprint(existing.content),
+      );
+      if (!dismissed) return stale();
+      return jsonResponse({
+        note: toNoteViewModel({
+          ...existing,
+          proof_version: null,
+          proof_result: null,
+        }),
+      });
+    }
   }
 
-  return new Response(JSON.stringify({ note: toNoteViewModel(updated) }), {
-    headers: { 'Content-Type': 'application/json' },
+  const version =
+    ctx && env.AI && content !== undefined ? crypto.randomUUID() : undefined;
+  const updated = await noteRepository.update(userId, noteId, {
+    ...parsed.data,
+    ...(version && { proof_version: version }),
   });
+
+  if (!updated) return stale();
+
+  scheduleProofread(env, ctx, userId, updated, version);
+  return jsonResponse({ note: toNoteViewModel(updated) });
 }
 
 /**

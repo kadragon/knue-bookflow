@@ -16,6 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
+import { useState } from 'react';
 import type { NoteItem } from '../api';
 import type { useNoteEditor } from '../hooks/useNoteEditor';
 
@@ -58,6 +59,79 @@ function ConfirmDialog({
   );
 }
 
+function NoteReview({
+  noteId,
+  result,
+  editing,
+  disabled,
+  onReview,
+}: {
+  noteId: number;
+  result: Extract<NoteItem['proofread'], { status: 'ready' }>;
+  editing: boolean;
+  disabled: boolean;
+  onReview: ReturnType<typeof useNoteEditor>['handleReview'];
+}) {
+  const [text, setText] = useState(result.suggested);
+  return (
+    <Stack
+      id={`review-${noteId}`}
+      tabIndex={-1}
+      spacing={1.5}
+      sx={{ mt: 2, pt: 2, borderTop: 1, borderColor: 'divider' }}
+    >
+      <Typography variant="subtitle2" color="primary.dark">
+        AI 맞춤법 제안
+      </Typography>
+      <Box
+        component="ul"
+        sx={{ m: 0, pl: 2, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}
+      >
+        {result.changes.map(({ before, after }) => (
+          <Typography key={before} component="li" variant="body2">
+            {before} → <strong>{after}</strong>
+          </Typography>
+        ))}
+      </Box>
+      <TextField
+        fullWidth
+        multiline
+        minRows={2}
+        maxRows={6}
+        label="수정안"
+        value={text}
+        disabled={disabled || editing}
+        onChange={(event) => setText(event.target.value)}
+        helperText={
+          editing
+            ? '이 노트를 편집 중입니다. 편집을 마친 뒤 제안을 적용하세요.'
+            : '인용문은 원문과 대조해 주세요.'
+        }
+      />
+      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Button
+          size="small"
+          color="inherit"
+          disabled={disabled}
+          onClick={() => onReview({ noteId, version: result.version })}
+        >
+          제안 닫기
+        </Button>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={disabled || editing || !text.trim()}
+          onClick={() =>
+            onReview({ noteId, version: result.version, content: text })
+          }
+        >
+          수정안 저장
+        </Button>
+      </Stack>
+    </Stack>
+  );
+}
+
 interface NoteEditorProps {
   editor: ReturnType<typeof useNoteEditor>;
   notes: NoteItem[];
@@ -86,6 +160,8 @@ export function NoteEditor({
     isFormSaving,
     isDeleting,
     deletingNoteId,
+    handleReview,
+    reviewingNoteId,
     handleSubmit,
     handleEdit,
     handleCancel,
@@ -96,6 +172,9 @@ export function NoteEditor({
     handleDiscardConfirm,
     handleDiscardCancel,
   } = editor;
+  const suggestions = notes.filter(
+    (note) => note.proofread?.status === 'ready',
+  );
   const isFormDeleting = editingNote?.id === deletingNoteId;
 
   return (
@@ -157,6 +236,23 @@ export function NoteEditor({
           </Button>
         )}
 
+        {suggestions.length > 0 && (
+          <Box role="status">
+            <Button
+              size="small"
+              onClick={() => {
+                const review = document.getElementById(
+                  `review-${suggestions[0].id}`,
+                );
+                review?.focus({ preventScroll: true });
+                review?.scrollIntoView({ block: 'center' });
+              }}
+            >
+              맞춤법 제안이 있는 노트 {suggestions.length}개 보기
+            </Button>
+          </Box>
+        )}
+
         {isLoading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>
             <CircularProgress />
@@ -190,7 +286,10 @@ export function NoteEditor({
                     <IconButton
                       size="small"
                       onClick={() => handleEdit(note)}
-                      disabled={note.id === deletingNoteId}
+                      disabled={
+                        note.id === deletingNoteId ||
+                        note.id === reviewingNoteId
+                      }
                       aria-label="노트 수정"
                     >
                       <EditIcon fontSize="small" />
@@ -199,7 +298,7 @@ export function NoteEditor({
                       size="small"
                       onClick={() => handleDeleteClick(note.id)}
                       color="error"
-                      disabled={isDeleting}
+                      disabled={isDeleting || note.id === reviewingNoteId}
                       aria-label="노트 삭제"
                     >
                       <DeleteIcon fontSize="small" />
@@ -217,6 +316,20 @@ export function NoteEditor({
                 >
                   {note.content}
                 </Typography>
+                {note.proofread?.status === 'ready' && (
+                  <NoteReview
+                    key={note.proofread.version}
+                    noteId={note.id}
+                    result={note.proofread}
+                    disabled={
+                      reviewingNoteId !== null ||
+                      note.id === deletingNoteId ||
+                      isSaving
+                    }
+                    editing={editingNote?.id === note.id}
+                    onReview={handleReview}
+                  />
+                )}
               </Paper>
             ))}
           </Stack>
