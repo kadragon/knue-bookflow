@@ -22,4 +22,5 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run build
+      - run: bun run --cwd packages/backend cf deploy --dry-run --prebuilt
       - run: bun run test

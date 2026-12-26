@@ -22,7 +22,7 @@ The primary cycle. Delegation checkpoints are **named steps**, not optional refe
 
 - First edit of session in `packages/backend/src/`? → Explore agent.
 - Touches ≥3 directories or ≥5 files? → Explore + Plan.
-- Modifies `migrations/`, `wrangler.toml`, or `.github/workflows/`? → Plan agent (impact review).
+- Modifies `migrations/`, `cloudflare.config.ts`, `wrangler.config.ts`, or `.github/workflows/`? → Plan agent (impact review).
 - None match? → proceed directly.
 
 **Step 2 — Sprint contract.** Write the "done-when" criteria for this cycle as concrete bullets in `tasks.md` (or in the conversation if no sprint file). Each criterion must be testable. See `docs/eval-criteria.md` → "Sprint Contract".

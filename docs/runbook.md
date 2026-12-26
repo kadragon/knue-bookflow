@@ -7,7 +7,7 @@ Operational cheat sheet. Commands assume you are at the repo root unless noted.
 ### Prerequisites
 
 - Bun 1.2.20 (`bun --version`) — pinned via `packageManager` in `package.json`
-- Node toolchain available (Wrangler 4 spawns child processes)
+- Node.js 22.19.0 or newer for the backend's pinned `cf` CLI. Use `bun run --cwd packages/backend cf` from the root. Wrangler supplies the bundler and dev server.
 - A Cloudflare account with Workers + D1 access for deployment
 - macOS / Linux (Husky symlinks expected)
 
@@ -16,9 +16,12 @@ Operational cheat sheet. Commands assume you are at the repo root unless noted.
 ```bash
 git clone <repo>
 cd knue-bookflow
-bun install                 # workspaces resolve packages/* deps
-cp .dev.vars.example .dev.vars   # if a template exists; otherwise create with the secrets below
-bun run dev                 # starts wrangler dev for backend
+bun install --frozen-lockfile
+bun run build               # build shared types and frontend assets first
+bun run db:migrate:local    # initialize the local D1 database
+# Set a local identity in packages/backend/.dev.vars (see below).
+bun run dev                 # starts cf dev for the backend
+
 # In another terminal:
 bun run dev:frontend        # starts vite dev server
 ```
@@ -34,14 +37,14 @@ The Worker is at `http://localhost:8787` by default; the Vite dev server runs on
 
 | Command                                 | Purpose                                                         |
 | --------------------------------------- | --------------------------------------------------------------- |
-| `bun run build`                         | Full chain: shared → frontend → backend (`wrangler build`)      |
+| `bun run build`                         | Full chain: shared → frontend → backend (`cf build`)            |
 | `bun run --cwd packages/frontend build` | Frontend only (`tsc && vite build` → `packages/frontend/dist/`) |
-| `bun run --cwd packages/backend build`  | Worker only (`wrangler build`)                                  |
+| `bun run --cwd packages/backend build`  | Worker only (`cf build`)                                        |
 | `bun run typecheck`                     | `tsc --build` across project references                         |
 
-The Worker uses a [placement hint](https://developers.cloudflare.com/workers/configuration/placement/) to run `fetch()` near Seoul (`aws:ap-northeast-2`). Placement does not apply to `scheduled()`. The daily run awaits the same Worker's `SELF.fetch()` for each connected Sejong reader after KNUE sync and before reminders. Keep the service name aligned with the Worker name. The private URL accepts only a one-time pending Sejong lease, consumed atomically. A failed handoff does not retry login. Verify the Workers Build and the next noon sync separately.
+The Worker uses a [placement hint](https://developers.cloudflare.com/workers/configuration/placement/) to run `fetch()` near Seoul (`aws:ap-northeast-2`). Placement does not apply to `scheduled()`. The daily run awaits the same Worker's `SELF.fetch()` for each connected Sejong reader after KNUE sync and before reminders. Keep the service name aligned with the Worker name. The private URL accepts only a one-time pending Sejong lease, consumed atomically. A failed handoff does not retry login. Verify the Workers Build and the next noon sync separately. Refresh the Sejong card and report only the failure code, never page content. Leave the nullable column from 0030 in place on Worker rollback.
 
-The Worker serves frontend assets via the `[assets] ASSETS` binding — frontend must be built before deploying the backend.
+The `ASSETS` binding in `packages/backend/cloudflare.config.ts` serves `../frontend/dist` as configured in `packages/backend/wrangler.config.ts`. After a full build, check the deployment bundle without publishing it with `bun run --cwd packages/backend cf deploy --dry-run`.
 
 ## Test
 
@@ -71,14 +74,27 @@ The Worker serves frontend assets via the `[assets] ASSETS` binding — frontend
 
 ## Database (D1)
 
-| Command                                                                                               | Purpose                                    |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| `bun run --cwd packages/backend wrangler d1 migrations apply knue-bookflow-db --local`                | Apply migrations to local D1               |
-| `bun run db:migrate`                                                                                  | Apply migrations to remote D1 (production) |
-| `bun run --cwd packages/backend wrangler d1 execute knue-bookflow-db --remote --command "SELECT ..."` | Ad-hoc remote query                        |
-| `bun run --cwd packages/backend wrangler d1 execute knue-bookflow-db --local --command "SELECT ..."`  | Ad-hoc local query                         |
+D1 commands take the database UUID. **They target production by default.** Use `--local` on supported commands for development. The backend stores local state in `packages/backend/.cloudflare/state`. Previous local databases under `.wrangler/state` stay in place. The new path starts empty.
 
-Migrations are append-only — add a new numbered file under `packages/backend/migrations/` for any schema change.
+```bash
+DB=4f8f9103-6005-47ef-83fd-37977ca20ffd
+# Local only. The root script supplies --local.
+bun run db:migrate:local
+bun run --cwd packages/backend cf d1 raw "$DB" --local --sql "SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1"
+
+# Production, read-only. Keep the DB assignment above in this shell.
+bun run --cwd packages/backend cf d1 migrations list "$DB"
+bun run --cwd packages/backend cf d1 query "$DB" --sql "SELECT name FROM d1_migrations ORDER BY id DESC LIMIT 1"
+bun run --cwd packages/backend cf d1 time-travel get-bookmark "$DB"
+```
+
+Add numbered SQL files under `packages/backend/migrations/`. Never edit a committed migration. Both migration scripts run in the backend, where `cf` defaults to `./migrations` and the existing `d1_migrations` table.
+
+### Backup and recovery
+
+The pinned `cf` 1.4.0 has no `d1 export` command. Use the [D1 export API](https://developers.cloudflare.com/api/d1/methods/export/) with an authorized account. Set `output_format` to `polling` and poll the same endpoint, passing each response's `result.at_bookmark` as the next request's `current_bookmark`. On completion, download the SQL from `result.result.signed_url` to protected storage outside the repository. Keep the URL and data private. Verify the backup in an isolated environment. Record the Time Travel bookmark separately.
+
+Only with explicit recovery approval, `bun run --cwd packages/backend cf d1 time-travel restore "$DB" --bookmark "$BOOKMARK"` restores production to the saved Time Travel bookmark. Review intervening writes first. Restoring loses later changes.
 
 ## Deploy
 
@@ -89,18 +105,19 @@ Migrations are append-only — add a new numbered file under `packages/backend/m
 
 ### Deploy steps
 
-**Sejong loan sync (#318) requires a pre-merge migration.** From the reviewed branch, confirm that 0029 is applied and only `packages/backend/migrations/0030_library_sync_reason.sql` is pending. Apply 0030 to production D1 and verify its migration record **before merging**. The deployed Worker ignores the nullable column. Leave the column in place on Worker rollback. After deployment, check the Sejong card after a refresh. Report only the failure code, never page content.
-
-1. Merge the feature branch into `main` through a PR (CI must be green).
-2. Cloudflare's Git integration builds and deploys the Worker automatically — no manual `bun run deploy`.
-3. `bun run db:migrate` if any new migrations landed (not applied by the auto-deploy).
-4. Smoke: `curl https://book.kadragon.work/api/books` returns JSON; check Cloudflare dashboard logs.
-
-Manual fallback (only if the auto-deploy is unavailable): `git pull && bun install && bun run build && bun run deploy`.
+1. Before merging, compare pending files against production with the [read-only D1 checks](#database-d1). A migration must work with the **currently deployed Worker**, even if the next deployment fails. Before merging a risky change, [back up production](#backup-and-recovery) and rehearse the migration against a representative isolated copy. Check row counts and test both Worker versions.
+2. Merge a reviewed PR with green CI. Workers Builds runs `npm run build && npm run db:migrate` at `/` on `main`, then `npm run deploy`. This applies pending migrations to production before releasing the Worker. Do not run migrations or deploy manually after merge.
+3. Verify the build for the merge commit, the active Worker version, bindings, route and daily `0 3 * * *` cron. Check migration history even if deployment failed. Without credentials, expect Access protection on `/api/books` and 404 on `/api/calendar.ics` without a token. Verify the next scheduled sync separately.
 
 ### Rollback
 
-`wrangler deployments list --name knue-bookflow` → `wrangler rollback <id>`. Migrations are not auto-reverted; if a migration is the regression, write a new migration that undoes it.
+Inspect `bun run --cwd packages/backend cf workers deployments list --worker knue-bookflow`. Identify the previous good **version_id** and confirm its secrets and schema are still compatible. With rollback approval, replace `VERSION_UUID` below and direct traffic to that version. Keep the deployment checks enabled.
+
+```bash
+bun run --cwd packages/backend cf workers deployments create --worker knue-bookflow --strategy percentage --versions '[{"version_id":"VERSION_UUID","percentage":100}]'
+```
+
+Recheck the active version and site. Revert the faulty change through a PR and verify the next Workers Build. Worker rollback leaves D1 unchanged. Keep applied migrations and correct schema problems with a new migration.
 
 ## Secrets
 
@@ -108,7 +125,7 @@ Set secrets as Worker bindings. Never commit values.
 
 ### KNUE account rollout (operator only)
 
-For a new installation, apply the database migrations and configure the credential key before connecting accounts.
+For a new installation, verify that Workers Builds has applied the database migrations and configure the credential key before connecting accounts.
 
 1. Generate 32 cryptographically random bytes privately in a password manager. Encode them as exactly 64 hexadecimal characters, without a prefix or whitespace. Never put the value in a command, log, file, ticket or pull request.
 2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Add → Secret**. Enter `LIBRARY_CREDENTIAL_KEY_V1` and the generated value. Deploy the secret to the current Worker. Reopen the settings and verify the binding name and Secret type without exposing the value.
@@ -133,20 +150,21 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 | `ADMIN_EMAIL`               | Owner (admin) identity         |
 
 ```bash
-bun run --cwd packages/backend wrangler secret put TELEGRAM_BOT_TOKEN
+bun run --cwd packages/backend cf workers secrets update TELEGRAM_BOT_TOKEN --worker knue-bookflow --type secret_text
+bun run --cwd packages/backend cf workers secrets list --worker knue-bookflow
 ```
 
-For local development, place values in `.dev.vars` (gitignored).
+Enter values only at the masked interactive prompt. Updating a secret creates a Worker version. For local development, place development values in `packages/backend/.dev.vars` (gitignored).
 
 ### Private Telegram linking (#320)
 
-**Before merge (operator).** The retired webhook left a `TELEGRAM_WEBHOOK_SECRET` binding. Its presence does not establish a known or safe value. Do not recover or reuse it.
+**Webhook setup (operator).** Before merge, complete steps 1 and 2. The retired webhook left a `TELEGRAM_WEBHOOK_SECRET` binding. Its presence does not establish a known or safe value. Do not recover or reuse it.
 
 1. In a password manager, generate and save 32 cryptographically random bytes encoded as exactly 64 hex characters. Keep the value masked. Use the manager's paste action in a private session with clipboard history, screen sharing and terminal recording disabled.
 2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Edit**. Replace the existing `TELEGRAM_WEBHOOK_SECRET` as a **Secret** (if absent, **Add → Secret**). Paste the new value into the masked field and deploy the change to the current Worker. Verify only the name and Secret type. Keep the same saved value for activation. Leave the existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` unchanged.
-3. From the reviewed branch, inspect pending production D1 migrations. Apply only `0029_telegram_links.sql` before merging and verify its migration record. It adds an empty table and leaves the deployed Worker's tables and existing broadcasts intact.
+3. Verify the migration record for `0029_telegram_links.sql` before activation. Workers Builds applies it before deployment. It adds an empty table and leaves the deployed Worker's tables and existing broadcasts intact.
 
-**Merge can precede activation** once both prerequisites above are complete. Merge auto-deploys the Worker. Wait for that deployment before opening Access or calling Telegram. Until activation, readers can open links but Start cannot complete linking. Issue fresh links after activation.
+**Merge can precede activation.** Wait for deployment and verify the migration before opening Access or calling Telegram. Until activation, readers can open links but Start cannot complete linking. Issue fresh links after activation.
 
 **Activate after deployment (operator).** In Cloudflare Zero Trust → Access → Applications, keep the host-wide Access application and calendar exception. [Access paths can cover descendants](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/). Protect `book.kadragon.work/api/telegram/webhook/*` first with the host's normal sign-in policy. Then add a self-hosted application for `book.kadragon.work` with path exactly `/api/telegram/webhook` and **Bypass → Include → Everyone** only there. Never bypass `/api/telegram` or a wildcard. The Worker exempts only the exact POST and checks the secret header itself.
 
@@ -242,18 +260,18 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 4. **Secrets.** Set the three values:
 
    ```bash
-   bun run --cwd packages/backend wrangler secret put ACCESS_TEAM_DOMAIN   # e.g. myteam.cloudflareaccess.com
-   bun run --cwd packages/backend wrangler secret put ACCESS_AUD
-   bun run --cwd packages/backend wrangler secret put ADMIN_EMAIL          # the owner's Access login email
+   bun run --cwd packages/backend cf workers secrets update ACCESS_TEAM_DOMAIN --worker knue-bookflow --type secret_text   # e.g. myteam.cloudflareaccess.com
+   bun run --cwd packages/backend cf workers secrets update ACCESS_AUD --worker knue-bookflow --type secret_text
+   bun run --cwd packages/backend cf workers secrets update ADMIN_EMAIL --worker knue-bookflow --type secret_text          # the owner's Access login email
    ```
 
-   These are secrets, not `[vars]`. This keeps the admin email out of the repository, and Git-integration deploys keep them.
+   Use secret bindings to keep the admin email out of source control. Git-integration deploys preserve them.
 
 See [Cloudflare's JWT validation guide](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/).
 
 ### Local development identity
 
-`wrangler dev` has no Access in front of it. Add a local identity to `packages/backend/.dev.vars`:
+`cf dev` has no Access in front of it. Add a local identity to `packages/backend/.dev.vars`:
 
 ```bash
 ENVIRONMENT=development
@@ -261,24 +279,17 @@ DEV_AUTH_EMAIL=you@example.com
 ADMIN_EMAIL=you@example.com   # omit to act as a non-admin user
 ```
 
-The fallback works only when `ENVIRONMENT` is `development` **and** the request host is `localhost`, `127.0.0.1` or `[::1]`. Deployed Workers get `ENVIRONMENT = "production"` from `wrangler.toml`, so the fallback cannot turn on there. Apply migrations to the local D1 first with `wrangler d1 migrations apply knue-bookflow-db --local`.
+The fallback works only when `ENVIRONMENT` is `development` **and** the request host is `localhost`, `127.0.0.1` or `[::1]`. Deployed Workers get `ENVIRONMENT = "production"` from `cloudflare.config.ts`, so the fallback cannot turn on there. Apply migrations to the local D1 first with `bun run db:migrate:local`.
 
 ### Rollout of per-user separation (migrations 0016–0020)
 
-Merging to `main` deploys immediately, so finish these steps first:
+These migrations are historical. The `user_id` columns defaulted to 1 so the previous Worker kept working during rollout. When rehearsing this upgrade on an isolated copy, [back up first](#backup-and-recovery) and compare counts in `books`, `notes`, `note_send_stats`, `planned_loans`, `planned_loan_dismissals` and `book_requests` before and after migration. Before adding other users, verify `SELECT COUNT(*) FROM books WHERE user_id <> 1` returns 0. Complete Zero Trust configuration before admitting readers.
 
-1. Take a backup: `bun run --cwd packages/backend wrangler d1 export knue-bookflow-db --remote --output backup-before-0016.sql`. Also note the current Time Travel bookmark with `wrangler d1 time-travel info knue-bookflow-db`.
-2. Record the row counts. Run `SELECT (SELECT COUNT(*) FROM books), (SELECT COUNT(*) FROM notes), (SELECT COUNT(*) FROM note_send_stats), (SELECT COUNT(*) FROM planned_loans), (SELECT COUNT(*) FROM planned_loan_dismissals), (SELECT COUNT(*) FROM book_requests)` with `wrangler d1 execute knue-bookflow-db --remote --command "..."`.
-3. Complete the Zero Trust configuration and set the three secrets.
-4. Apply the migrations with `bun run db:migrate`. The new `user_id` columns default to 1, so the Worker that is still deployed keeps working.
-5. Re-run the count query and compare it with step 2. `SELECT COUNT(*) FROM books WHERE user_id <> 1` must return 0.
-6. Merge the PR. Then sign in as the admin and confirm that the shelf, notes and planned loans are unchanged. Sign in as another allowed user and confirm the shelf is empty. Check that an active personal calendar URL returns 200.
-
-Rollback: `wrangler rollback` restores the previous Worker without touching the schema. The old code ignores `user_id` and shows every user's rows to everyone signed in. Restore the D1 backup only if the migrations themselves are the problem.
+Confirm that the admin still sees the original shelf, notes and planned loans. A new reader should have an empty shelf. Check the personal calendar feed privately. **Never roll back to code that ignores `user_id` on a multi-user database.** It exposes every reader's rows to anyone signed in.
 
 ## Loan Due Date Calendar
 
-Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint) for the exact path `/api/calendar.ics`. Keep `/api/calendar-feed` behind Access and preserve `redact_query_string = true` in Worker observability. Never paste a subscription URL in logs, tickets or screenshots.
+Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint) for the exact path `/api/calendar.ics`. Keep `/api/calendar-feed` behind Access and preserve `redactQueryString: true` in Worker observability. Never paste a subscription URL in logs, tickets or screenshots.
 
 1. In **설정 → 도서관 계정 → 반납 일정 구독**, choose **구독 주소 발급**. Copy the URL before closing the dialog. Anyone with the URL can read the titles and due dates. D1 stores only a SHA-256 digest, so the app cannot show it again.
 2. Subscribe privately in your calendar app. In [Google Calendar](https://support.google.com/calendar/answer/37100?hl=en#zippy=%2Cuse-a-link-to-add-a-public-calendar), select **Other calendars → + → From URL**. Clients refresh on their own schedule and may take hours to reflect changes.
@@ -301,7 +312,7 @@ Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-o
 **Cause:** Real type error or stale `tsbuildinfo`.
 **Fix:** Read the error first. If it points to a stale build artifact, `rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo && bun run typecheck`. **Never** `--no-verify`.
 
-### `wrangler dev` returns 401 from Pyxis
+### `cf dev` returns 401 from Pyxis
 
 **Symptom:** Local dev calls fail at the LibraryClient login step.
 **Cause:** `.dev.vars` missing or wrong credentials.
@@ -311,7 +322,7 @@ Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-o
 
 **Symptom:** `db:migrate` errors on a fresh remote.
 **Cause:** Migration history desynced, or someone applied SQL out-of-band.
-**Fix:** Inspect with `wrangler d1 migrations list knue-bookflow-db`; if needed, mark the missing migration as applied via Wrangler — do NOT edit the .sql file.
+**Fix:** Compare [pending migrations and D1 history](#database-d1) to the actual schema before retrying the build. The pinned CLI has no command to mark a migration as applied. Never edit a committed SQL file or blindly modify migration history.
 
 ## Sweep Trigger Policy
 
@@ -324,9 +335,9 @@ bash tools/sweep.sh --quick # lint scan only
 
 ## Environment Variables (non-secret)
 
-| Variable      | Default      | Notes                                                                                                               |
-| ------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `ENVIRONMENT` | `production` | Set in `wrangler.toml [vars]`; `development` (in `.dev.vars`) enables the localhost-only `DEV_AUTH_EMAIL` identity. |
+| Variable      | Default      | Notes                                                                                                                                  |
+| ------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ENVIRONMENT` | `production` | Set in `cloudflare.config.ts` under `worker.env`; `development` (in `.dev.vars`) enables the localhost-only `DEV_AUTH_EMAIL` identity. |
 
 ## Trace IDs
 
