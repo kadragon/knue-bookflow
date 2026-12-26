@@ -11,7 +11,7 @@ Cloudflare Workers + D1 monorepo for KNUE library auto-renewal, Kakao book metad
 | `docs/workflows.md`     | At the start of every implementation cycle                                    |
 | `docs/delegation.md`    | Before spawning a sub-agent or splitting work                                 |
 | `docs/eval-criteria.md` | Before declaring a feature done                                               |
-| `docs/runbook.md`       | For build, test, deploy, secrets, and Wrangler commands                       |
+| `docs/runbook.md`       | For build, test, deploy, secrets, and pinned `cf` commands                    |
 
 ## Golden Principles
 
@@ -19,7 +19,7 @@ Invariants. Violations block commits or fail review.
 
 1. **D1 access only through `services/*-repository.ts`** — Handlers and clients call repositories; no raw `env.DB.prepare(...)` outside the repository layer. Enforced by code review + sweep grep.
 2. **D1 migrations are append-only** — Never edit a committed migration; add the next-numbered file under `packages/backend/migrations/`. Enforced by review.
-3. **Secrets only via Wrangler env binding** — `LIBRARY_CREDENTIAL_KEY_V1`, `KAKAO_REST_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` come from `wrangler secret put`. Hardcoded values rejected by review; `.dev.vars` is gitignored. Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
+3. **Secrets only via Worker bindings** — `LIBRARY_CREDENTIAL_KEY_V1`, `KAKAO_REST_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` come from `bun run --cwd packages/backend cf workers secrets update <NAME> --worker knue-bookflow`. Hardcoded values rejected by review; `.dev.vars` is gitignored. Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
 4. **Zod validation at API boundaries** — Every handler that parses JSON body or query params validates with a Zod schema before touching repositories. Enforced by review.
 5. **Pre-commit gate is non-negotiable** — `bunx lint-staged && bun run typecheck && bun run test` runs on every commit (simple-git-hooks). Never `--no-verify`. Enforced mechanically by hook.
 
@@ -29,13 +29,13 @@ The work queue is GitHub issues labeled `task-queue`. `tasks.md` holds only the 
 
 Single-maintainer project — most edits are direct. Delegate only when an objective trigger fires.
 
-| Trigger (objective)                                               | Delegate to                       | Model   |
-| ----------------------------------------------------------------- | --------------------------------- | ------- |
-| First edit of session in `packages/backend/src/`                  | Explore agent                     | opus    |
-| Change touches ≥3 directories or ≥5 files                         | Explore + Plan                    | opus    |
-| Modifying `migrations/`, `wrangler.toml`, or `.github/workflows/` | Plan agent (impact review first)  | opus    |
-| Same failure x2                                                   | `codex:rescue` for second opinion | (codex) |
-| Pre-merge sanity check on a diff                                  | `/codex:review`                   | (codex) |
+| Trigger (objective)                                                                            | Delegate to                       | Model   |
+| ---------------------------------------------------------------------------------------------- | --------------------------------- | ------- |
+| First edit of session in `packages/backend/src/`                                               | Explore agent                     | opus    |
+| Change touches ≥3 directories or ≥5 files                                                      | Explore + Plan                    | opus    |
+| Modifying `migrations/`, `cloudflare.config.ts`, `wrangler.config.ts`, or `.github/workflows/` | Plan agent (impact review first)  | opus    |
+| Same failure x2                                                                                | `codex:rescue` for second opinion | (codex) |
+| Pre-merge sanity check on a diff                                                               | `/codex:review`                   | (codex) |
 
 See `docs/delegation.md` for the Spawn Prompt Contract and full routing.
 
@@ -51,11 +51,11 @@ Prefer **context resets over compaction** for multi-session work. Write `handoff
 
 ## Working with Existing Code
 
-- D1 schema lives in numbered SQL migrations; apply remote with `bun run db:migrate`.
+- Test D1 migrations with `bun run db:migrate:local`. Before merging a risky migration, back up production and rehearse it. Keep the schema compatible with the currently deployed Worker.
 - Cron `0 3 * * *` UTC (12:00 KST) runs renewal, library sync and the Telegram due-soon alert, in that order. An admin can also start renewal and sync via `POST /trigger`.
 - `read_status`: `0` = unread, `1` = finished, `2` = abandoned (`packages/backend/src/utils/read-status.ts`, `ReadStatus` in `shared`).
-- Production deploys automatically via Cloudflare's Git integration when `main` changes; do not run `bun run deploy` after a merge. Remote D1 migrations are still applied manually (`bun run db:migrate`).
-- Frontend assets are served by the Worker via `[assets] binding = ASSETS` from `packages/frontend/dist/`; a manual deploy must run `bun run build` (full chain) first.
+- On `main`, Workers Builds runs `npm run build && npm run db:migrate` at the root, then `npm run deploy`. It applies pending production D1 migrations before deployment. Do not repeat either operation manually.
+- Frontend assets are served by the Worker via `ASSETS` from `packages/frontend/dist/`. Build the full chain with `bun run build` first.
 - Renewal eligibility: `renewCnt == 0` AND due within 2 days, KST defaults.
 
 ## Language Policy

@@ -16,15 +16,16 @@ Bun 워크스페이스 하나에서 세 패키지를 관리합니다.
 
 매일 한국 시각 정오(`0 3 * * *`, UTC)에 대출 연장, 대출 내역 동기화, Telegram 반납 알림을 차례로 실행합니다. 한국 날짜 기준으로 반납일이 어제부터 모레 사이이고 연장 이력이 없는 책(`renewCnt == 0`)에 한해 연장을 시도합니다. 로그인한 독자는 책장의 **갱신** 버튼(`POST /trigger`)으로 본인이 연결한 교원대 도서관 계정의 대출을 연장하고 동기화할 수 있습니다. 수동 갱신 때는 Telegram 알림을 보내지 않습니다.
 
-[Wrangler 설정](packages/backend/wrangler.toml)에서 호환 날짜(`compatibility_date`)는 `2024-11-01`, D1 바인딩은 `DB`, 서비스 경로는 `book.kadragon.work/*`입니다. 로그는 모두 수집하고 트레이스는 10%만 표본으로 남깁니다.
+[Worker 설정](packages/backend/cloudflare.config.ts)에서 호환 날짜(`compatibilityDate`)는 `2024-11-01`, D1 바인딩은 `DB`, 서비스 경로는 `book.kadragon.work/*`입니다. 로그는 모두 수집하고 트레이스는 10%만 표본으로 남깁니다.
 
-운영 환경에서는 다음 값을 Wrangler 시크릿으로 등록합니다.
+운영 환경에서는 다음 값을 [Worker 시크릿](docs/runbook.md#worker-bindings)으로 등록합니다.
 
 | 용도                                 | 변수                                              |
 | ------------------------------------ | ------------------------------------------------- |
 | 도서관 계정 암호화                   | `LIBRARY_CREDENTIAL_KEY_V1`                       |
 | 책 검색                              | `KAKAO_REST_API_KEY`                              |
 | Telegram 알림                        | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`          |
+| Telegram 연결                        | `TELEGRAM_WEBHOOK_SECRET`                         |
 | Cloudflare Access 인증과 관리자 지정 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAIL` |
 
 ## 반납 일정 구독
@@ -43,13 +44,14 @@ Bun 워크스페이스 하나에서 세 패키지를 관리합니다.
 
 ## 개발
 
-CI에서는 Bun 1.2.20과 Node.js 22를 사용합니다. [로컬 인증 설정](docs/runbook.md#local-development-identity)에 따라 `packages/backend/.dev.vars`에 `ENVIRONMENT=development`와 `DEV_AUTH_EMAIL`을 넣습니다. 관리자 기능을 확인하려면 `ADMIN_EMAIL`도 같은 주소로 설정합니다.
+CI에서는 Bun 1.2.20과 Node.js 22를 사용합니다. 백엔드에 버전을 고정한 Cloudflare CLI(`cf`)를 실행하려면 Node.js 22.19.0 이상이 필요합니다. [로컬 인증 설정](docs/runbook.md#local-development-identity)에 따라 `packages/backend/.dev.vars`에 `ENVIRONMENT=development`와 `DEV_AUTH_EMAIL`을 넣습니다. 관리자 기능을 확인하려면 `ADMIN_EMAIL`도 같은 주소로 설정합니다.
 
-저장소 루트에서 의존성을 설치하고 로컬 D1에 마이그레이션을 적용한 뒤 두 개발 서버를 각각 별도 터미널에서 실행하세요.
+저장소 루트에서 의존성을 설치하고 전체 패키지를 빌드하세요. 로컬 D1에 마이그레이션을 적용한 뒤 두 개발 서버를 각각 별도 터미널에서 실행하세요.
 
 ```bash
 bun install --frozen-lockfile
-bun run --cwd packages/backend wrangler d1 migrations apply knue-bookflow-db --local
+bun run build
+bun run db:migrate:local
 bun run dev            # 백엔드
 bun run dev:frontend   # 프런트엔드
 ```
@@ -65,4 +67,6 @@ bun run typecheck      # 타입 검사
 
 커밋 전 훅은 `bunx lint-staged`, `bun run typecheck`, `bun run test`를 순서대로 실행합니다.
 
-`main`이 바뀌면 Cloudflare Git 연동으로 자동으로 배포됩니다. 새 마이그레이션은 `bun run db:migrate`로 운영 D1에 별도 적용합니다. 수동 배포가 필요하면 `bun run build`로 전체를 빌드한 뒤 `bun run deploy`로 Worker를 배포합니다.
+`main`이 바뀌면 Cloudflare Workers Builds가 저장소 루트에서 `npm run build && npm run db:migrate`를 실행해 운영 D1에 남은 마이그레이션을 적용한 뒤 `npm run deploy`로 Worker를 배포합니다. 병합 후에는 마이그레이션이나 배포를 수동으로 실행하지 마세요.
+
+새 Worker 배포가 실패해도 기존 Worker가 변경된 스키마에서 계속 작동해야 합니다. 데이터 손실이나 서비스 중단 위험이 있다면 [병합 전에 운영 데이터를 백업하고 별도 환경에서 마이그레이션을 시험하세요](docs/runbook.md#deploy-steps).

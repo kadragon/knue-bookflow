@@ -4,12 +4,13 @@
   "private": true,
   "main": "src/index.ts",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "build": "wrangler build",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
+    "build": "cf build",
     "test": "vitest --run --configLoader runner",
-    "cf-typegen": "wrangler types",
-    "db:migrate": "wrangler d1 migrations apply knue-bookflow-db --remote"
+    "cf-typegen": "cf workers types",
+    "db:migrate": "cf d1 migrations apply 4f8f9103-6005-47ef-83fd-37977ca20ffd",
+    "db:migrate:local": "bun run db:migrate --local"
   },
   "dependencies": {
     "@knue-bookflow/shared": "*",
@@ -21,6 +22,7 @@
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26",
     "@vitest/coverage-v8": "^5.1.2",
+    "cf": "1.4.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.177.0"

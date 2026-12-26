@@ -87,7 +87,7 @@ JSON envelopes match the existing `/api/books`-style responses — keep `{ data,
 
 - One concern per file. Reversible-by-design when feasible (additive columns, new tables) — destructive ops require a follow-up migration, never in-place edits.
 - Index changes go in dedicated migrations (`0009_add_query_performance_indexes.sql` is the model).
-- Test locally with `wrangler d1 migrations apply knue-bookflow-db --local` before `bun run db:migrate`.
+- Test locally with `bun run db:migrate:local`. Workers Builds applies pending migrations before deployment. Keep the current Worker compatible and [back up and rehearse risky changes before merge](runbook.md#deploy-steps).
 
 ## Frontend
 

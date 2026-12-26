@@ -22,7 +22,7 @@ Does the feature do what the sprint contract says, end-to-end?
 | 2     | Happy path works only with specific inputs; obvious failure modes not handled.                                                                   |
 | 1     | Core flow does not work end-to-end.                                                                                                              |
 
-**How to test:** exercise the endpoint or scheduled trigger; inspect D1 state via `wrangler d1 execute`; check logs.
+**How to test:** exercise the endpoint or scheduled trigger; inspect local D1 via [`cf d1 raw --local`](runbook.md#database-d1); check logs.
 
 ### 2. Boundary Hygiene (25%)
 
@@ -56,13 +56,13 @@ Are the changes covered, and does the pre-commit / CI gate pass cleanly?
 
 Will this run safely in production?
 
-| Score | Description                                                                                                                           |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| 5     | Scheduled work uses `ctx.waitUntil`; structured logs; no new secret without a `wrangler secret put` note in the PR; rollback obvious. |
-| 4     | One operational concern noted with a follow-up GitHub issue labeled `task-queue`.                                                     |
-| 3     | Code runs but logs are sparse; rollback requires reading code.                                                                        |
-| 2     | New cron / external call without observability or backoff.                                                                            |
-| 1     | Could exhaust the Worker CPU budget, leak credentials, or corrupt D1 state.                                                           |
+| Score | Description                                                                                                                       |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 5     | Scheduled work uses `ctx.waitUntil`; structured logs; PR documents `cf workers secrets update` for new secrets; rollback obvious. |
+| 4     | One operational concern noted with a follow-up GitHub issue labeled `task-queue`.                                                 |
+| 3     | Code runs but logs are sparse; rollback requires reading code.                                                                    |
+| 2     | New cron / external call without observability or backoff.                                                                        |
+| 1     | Could exhaust the Worker CPU budget, leak credentials, or corrupt D1 state.                                                       |
 
 **How to test:** read `scheduled()` path; check logs/traces config; verify any new secret is documented.
 

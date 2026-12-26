@@ -45,14 +45,14 @@ Complex tier requires explicit team-size justification in the spawn prompt.
 
 All triggers are **objective and measurable** — no "unfamiliar module" or "if unsure" wording.
 
-| Trigger                                                                          | Delegate to                                          | Context to pass                                              | Model |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ | ----- |
-| First edit of session in `packages/backend/src/`                                 | Explore agent                                        | Target dir, `docs/architecture.md`                           | opus  |
-| Change touches ≥3 directories OR ≥5 files                                        | Explore agent + Plan                                 | Changed paths, `docs/architecture.md`, `docs/conventions.md` | opus  |
-| Edit in `packages/backend/migrations/`, `wrangler.toml`, or `.github/workflows/` | Plan agent (impact review before edit)               | Target file, recent neighbours, golden principles            | opus  |
-| Implementation task ≥3 files from a GitHub issue labeled `task-queue`            | Implementation subagent                              | Spec, `docs/conventions.md`, reference files                 | opus  |
-| After implementation (always, even if direct edit)                               | `pr-review-toolkit:code-reviewer` or `/codex:review` | Diff, `docs/conventions.md`, golden principles               | opus  |
-| Feature complete                                                                 | Product evaluator (or human)                         | Done-when criteria, `docs/eval-criteria.md`                  | opus  |
+| Trigger                                                                                                       | Delegate to                                          | Context to pass                                              | Model |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ | ----- |
+| First edit of session in `packages/backend/src/`                                                              | Explore agent                                        | Target dir, `docs/architecture.md`                           | opus  |
+| Change touches ≥3 directories OR ≥5 files                                                                     | Explore agent + Plan                                 | Changed paths, `docs/architecture.md`, `docs/conventions.md` | opus  |
+| Edit in `packages/backend/migrations/`, `cloudflare.config.ts`, `wrangler.config.ts`, or `.github/workflows/` | Plan agent (impact review before edit)               | Target file, recent neighbours, golden principles            | opus  |
+| Implementation task ≥3 files from a GitHub issue labeled `task-queue`                                         | Implementation subagent                              | Spec, `docs/conventions.md`, reference files                 | opus  |
+| After implementation (always, even if direct edit)                                                            | `pr-review-toolkit:code-reviewer` or `/codex:review` | Diff, `docs/conventions.md`, golden principles               | opus  |
+| Feature complete                                                                                              | Product evaluator (or human)                         | Done-when criteria, `docs/eval-criteria.md`                  | opus  |
 
 ### Background (non-blocking)
 
@@ -83,7 +83,7 @@ Pass context via **file paths**, not inline content. Sub-agents start with zero 
 
 ### Plan agent
 
-- Purpose: design changes before any code, especially for migrations / Wrangler config / CI.
+- Purpose: design changes before any code, especially for migrations / Cloudflare Worker or bundler config / CI.
 - Required context: target file, golden principles, `docs/architecture.md`, related design notes.
 - Expected output: stepwise plan with files to touch, ordering, rollback considerations.
 

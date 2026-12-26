@@ -30,6 +30,7 @@ bun.lock
 
 # Cloudflare / Wrangler / agent caches
 .wrangler/
+.cloudflare/
 .serena/
 .codex/
 

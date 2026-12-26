@@ -62,9 +62,9 @@ if [[ -n "$recent_files" ]]; then
                     drift_hits=$((drift_hits + 1))
                 fi
                 ;;
-            packages/backend/wrangler.toml)
+            packages/backend/cloudflare.config.ts|packages/backend/wrangler.config.ts)
                 if ! echo "$recent_files" | grep -q "^docs/runbook.md$"; then
-                    FINDINGS+=("[doc] wrangler.toml modified without docs/runbook.md update")
+                    FINDINGS+=("[doc] $f modified without docs/runbook.md update")
                     drift_hits=$((drift_hits + 1))
                 fi
                 ;;

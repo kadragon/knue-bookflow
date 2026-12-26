@@ -7,8 +7,8 @@
 | Language    | TypeScript 5.7 (strict, project references)                                |
 | Runtime     | Cloudflare Workers (compat date `2024-11-01`)                              |
 | Database    | Cloudflare D1 (binding `DB`)                                               |
-| Frontend    | React 19 + MUI 7 + Vite 7, served by the Worker via `[assets] ASSETS`      |
-| Build       | Bun 1.2.20 workspaces, Wrangler 4                                          |
+| Frontend    | React 19 + MUI 7 + Vite 7, served by the Worker via `ASSETS`               |
+| Build       | Bun 1.2.20 workspaces, pinned `cf` CLI with Wrangler bundler               |
 | Lint/Format | Biome 2.4                                                                  |
 | Test        | Vitest 4 (`--configLoader runner`)                                         |
 | CI          | GitHub Actions (`.github/workflows/ci.yml`)                                |
@@ -26,7 +26,8 @@ packages/
       services/                 # API clients + D1 repositories + business orchestration
       types/                    # env.ts, library.ts, kakao.ts, renewal.ts, database.ts
       utils/                    # date, pagination, response, branch-volumes
-    wrangler.toml               # bindings, route, cron, observability
+    cloudflare.config.ts        # bindings, route, cron, placement, observability
+    wrangler.config.ts          # bundler assets directory
   frontend/
     src/
       pages/                    # route-level views
@@ -76,7 +77,7 @@ services/user-repository.ts                  # users (Cloudflare Access identiti
 
 Each file exports a `create*Repository(db: D1Database)` factory. Handlers receive `env.DB`, build the repo, then call typed methods. **No raw `env.DB.prepare(...)` outside this layer.**
 
-Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied locally via `wrangler d1 migrations apply --local`, remotely via `bun run db:migrate`.
+Migrations live in `packages/backend/migrations/NNNN_description.sql`. Run `bun run db:migrate:local` for development. On `main`, Workers Builds applies pending production migrations with `npm run db:migrate` before deploying the Worker.
 
 ## Scheduled & External Surfaces
 
@@ -85,7 +86,7 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 | Cron `0 3 * * *` UTC (12:00 KST)                                                       | `scheduled()` in `index.ts` | Runs renewal → sync → due-soon alert in `ctx.waitUntil` |
 | `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/isbn/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`          |
 | `POST /trigger`                                                                        | `index.ts`                  | Personal renewal → sync for the verified reader         |
-| Static assets                                                                          | `[assets] ASSETS`           | Frontend dist served from Worker                        |
+| Static assets                                                                          | `ASSETS`                    | Frontend dist served from Worker                        |
 
 ## Key Abstractions
 
@@ -98,4 +99,4 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 
 ## Observability
 
-`wrangler.toml` enables logs (1.0 sample) and traces (0.1 sample). Use `console.log` / `console.warn` with structured prefixes (`[BookFlow]`, `[Renewal]`, etc.).
+`cloudflare.config.ts` redacts query strings and enables logs (1.0 sample) and traces (0.1 sample). Use `console.log` / `console.warn` with structured prefixes (`[BookFlow]`, `[Renewal]`, etc.).
