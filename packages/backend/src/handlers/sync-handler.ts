@@ -18,7 +18,10 @@ import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
-import type { PlannedLoanRepository } from '../services/planned-loan-repository';
+import {
+  DuplicatePlannedLoanError,
+  type PlannedLoanRepository,
+} from '../services/planned-loan-repository';
 import type {
   AcqRequest,
   BookInfo,
@@ -232,25 +235,32 @@ export async function syncRequestBooksToPlannedLoans(
     ),
   );
 
+  let added = 0;
   for (let i = 0; i < requestsToAdd.length; i++) {
     const request = requestsToAdd[i];
     const bookInfo = bookInfos[i];
     const { publisher, year } = parsePublication(request.biblio.publication);
-    await plannedLoanRepository.create(userId, {
-      library_biblio_id: request.biblio.id,
-      source: 'request_book',
-      title: request.biblio.titleStatement,
-      author: request.biblio.author?.trim() || '저자 미상',
-      publisher,
-      year,
-      isbn: request.biblio.isbn,
-      cover_url: bookInfo?.coverUrl ?? null,
-      material_type: request.materialType?.name ?? null,
-      branch_volumes: JSON.stringify(toBranchVolumes(request)),
-    });
+    try {
+      await plannedLoanRepository.create(userId, {
+        library_biblio_id: request.biblio.id,
+        source: 'request_book',
+        title: request.biblio.titleStatement,
+        author: request.biblio.author?.trim() || '저자 미상',
+        publisher,
+        year,
+        isbn: request.biblio.isbn,
+        cover_url: bookInfo?.coverUrl ?? null,
+        material_type: request.materialType?.name ?? null,
+        branch_volumes: JSON.stringify(toBranchVolumes(request)),
+      });
+      added++;
+    } catch (error) {
+      // A concurrent add may have claimed this book during metadata lookup.
+      if (!(error instanceof DuplicatePlannedLoanError)) throw error;
+    }
   }
 
-  return requestsToAdd.length;
+  return added;
 }
 
 /**
