@@ -4,6 +4,8 @@
  */
 
 export interface Env {
+  AI?: Ai;
+
   // D1 Database
   DB: D1Database;
 

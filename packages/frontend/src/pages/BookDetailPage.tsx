@@ -45,7 +45,7 @@ import { Header } from '../components/Header';
 import { NoteEditor } from '../components/NoteEditor';
 import { ReadStatusButtonGroup } from '../components/ReadStatusButtonGroup';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
-import { useNoteEditor } from '../hooks/useNoteEditor';
+import { proofreadInterval, useNoteEditor } from '../hooks/useNoteEditor';
 import { useReadStatusMutation } from '../hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
@@ -452,6 +452,7 @@ export default function BookDetailPage() {
   const { data, isLoading, isError, isSuccess } = useQuery({
     queryKey: ['book', bookId],
     queryFn: () => getBook(bookId),
+    refetchInterval: proofreadInterval,
     enabled: bookId > 0,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,

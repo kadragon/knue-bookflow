@@ -175,7 +175,7 @@ describe('App Component', () => {
       const created = [
         'POST',
         '/api/books/1/notes',
-        { page_number: null, content: 'new note' },
+        { page_number: null, content: '  new note  ' },
       ];
       expect(writes).toEqual([created, created]);
       expect(
@@ -414,6 +414,102 @@ describe('App Component', () => {
       renderApp();
       if (path === '/') fireEvent.click(await screen.findByText('작성'));
     };
+
+    it('polls for changes and saves an edited proposal without replacing a draft', async () => {
+      const original = '그렇게 하면 안되요. 잘할수 있어요.';
+      const suggested = '그렇게 하면 안 돼요. 잘할 수 있어요.';
+      const edited = '  그렇게 하면 안 돼요. 잘할 수 있어요!  ';
+      let reads = 0;
+      const writes: unknown[] = [];
+      const note = { id: 7, pageNumber: 1, content: original };
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (init?.method === 'PUT') {
+          const body = JSON.parse(String(init.body));
+          writes.push([url, body]);
+          note.content = body.content;
+          return Response.json({ note });
+        }
+        if (url === '/api/books/1' || url === '/api/books/1/notes') {
+          const proofread = writes.length
+            ? undefined
+            : ++reads === 1
+              ? { status: 'pending' }
+              : {
+                  status: 'ready',
+                  version: 'v1',
+                  suggested,
+                  changes: [
+                    { before: '안되요', after: '안 돼요' },
+                    { before: '잘할수', after: '잘할 수' },
+                  ],
+                };
+          return Response.json({
+            book: createBook(),
+            notes: [{ ...note, proofread }],
+          });
+        }
+        return Response.json({ items: [createBook()] });
+      });
+      await openNotes();
+      await screen.findByText(original);
+      fireEvent.click(screen.getByText('+ 노트 추가'));
+      typeContent('다른 노트를 쓰는 중');
+      const proposal = await screen.findByLabelText(
+        '수정안',
+        {},
+        { timeout: 3500 },
+      );
+      expect(proposal).toHaveProperty('value', suggested);
+      expect(screen.getByText(/안되요 →/).textContent).toBe('안되요 → 안 돼요');
+      expect(screen.getByText(/잘할수 →/).textContent).toBe('잘할수 → 잘할 수');
+      expect(writes).toEqual([]);
+      fireEvent.change(proposal, { target: { value: edited } });
+      fireEvent.click(screen.getByText('수정안 저장'));
+      await waitFor(() => expect(proposal.isConnected).toBe(false));
+      expect(writes).toEqual([
+        ['/api/notes/7', { proofread_version: 'v1', content: edited }],
+      ]);
+      expect(contentField()).toHaveProperty('value', '다른 노트를 쓰는 중');
+    });
+
+    it('dismisses the exact suggestion without sending content or overwriting an open edit', async () => {
+      const note = { id: 7, pageNumber: null, content: '안되요' };
+      const writes: unknown[] = [];
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (init?.method === 'PUT') {
+          writes.push(JSON.parse(String(init.body)));
+          return Response.json({ note });
+        }
+        if (url === '/api/books/1' || url === '/api/books/1/notes') {
+          const proofread = writes.length
+            ? undefined
+            : {
+                status: 'ready',
+                version: 'v2',
+                suggested: '안 돼요',
+                changes: [{ before: '안되요', after: '안 돼요' }],
+              };
+          return Response.json({
+            book: createBook(),
+            notes: [{ ...note, proofread }],
+          });
+        }
+        return Response.json({ items: [createBook()] });
+      });
+      await openNotes();
+      const saved = await screen.findByText('안되요');
+      const dialog = saved.closest('.MuiDialogContent-root');
+      if (dialog) dialog.scrollTo = vi.fn();
+      fireEvent.click(screen.getByLabelText('노트 수정'));
+      typeContent('편집 중');
+      expect(screen.getByText('수정안 저장')).toHaveProperty('disabled', true);
+      fireEvent.click(screen.getByText('제안 닫기'));
+      await waitFor(() => expect(screen.queryByLabelText('수정안')).toBeNull());
+      expect(writes).toEqual([{ proofread_version: 'v2' }]);
+      expect(contentField()).toHaveProperty('value', '편집 중');
+    });
 
     it('offers only the add button when there are no notes', async () => {
       mockNotes([]);

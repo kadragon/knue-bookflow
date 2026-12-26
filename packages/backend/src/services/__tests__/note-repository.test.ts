@@ -138,6 +138,8 @@ describe('NoteRepository', () => {
         'New Note',
         expect.any(String), // created_at
         expect.any(String), // updated_at
+        null, // proof version
+        null, // proof start
         1, // book id ownership check
         USER_ID,
       );
@@ -177,12 +179,17 @@ describe('NoteRepository', () => {
 
       expect(mockDb.prepare).toHaveBeenCalledWith(
         expect.stringContaining(
-          `UPDATE notes SET updated_at = ?, page_number = ?, content = ? WHERE id = ? AND ${OWNED_BY_USER}`,
+          `UPDATE notes SET updated_at = ?, page_number = ?, content = ?, proof_version = iif(content <> ?, ?, proof_version), proof_started_at = iif(content <> ?, ?, proof_started_at), proof_result = iif(content <> ?, NULL, proof_result) WHERE id = ? AND ${OWNED_BY_USER}`,
         ),
       );
       expect(mockBind).toHaveBeenCalledWith(
         expect.any(String), // updated_at
         20,
+        'Updated',
+        'Updated',
+        null,
+        'Updated',
+        null,
         'Updated',
         1, // id
         USER_ID,
@@ -201,7 +208,7 @@ describe('NoteRepository', () => {
 
       expect(mockDb.prepare).toHaveBeenCalledWith(
         expect.stringContaining(
-          `UPDATE notes SET updated_at = ?, content = ? WHERE id = ? AND ${OWNED_BY_USER}`,
+          `UPDATE notes SET updated_at = ?, content = ?, proof_version = iif(content <> ?, ?, proof_version), proof_started_at = iif(content <> ?, ?, proof_started_at), proof_result = iif(content <> ?, NULL, proof_result) WHERE id = ? AND ${OWNED_BY_USER}`,
         ),
       );
     });

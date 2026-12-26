@@ -194,6 +194,9 @@ export const updateNote = async (
   });
   if (!res.ok) {
     const error = await res.json().catch(() => ({ error: 'Unknown error' }));
+    if (data.proofread_version && (res.status === 404 || res.status === 409)) {
+      throw new Error('노트가 변경되거나 삭제되어 제안을 적용할 수 없습니다.');
+    }
     throw new Error(error.error || 'Failed to update note');
   }
   return res.json();

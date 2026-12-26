@@ -49,7 +49,7 @@ import {
   filterBooks,
   type StatFilter,
 } from './filterBooks';
-import { useNoteEditor } from './hooks/useNoteEditor';
+import { proofreadInterval, useNoteEditor } from './hooks/useNoteEditor';
 import { useReadStatusMutation } from './hooks/useReadStatusMutation';
 import {
   formatDdayLabel,
@@ -367,6 +367,7 @@ function NoteModal({ book, onClose }: NoteModalProps) {
   } = useQuery({
     queryKey: ['notes', book.dbId],
     queryFn: () => getNotes(book.dbId),
+    refetchInterval: proofreadInterval,
     staleTime: 15 * 1000,
     refetchOnWindowFocus: false,
   });

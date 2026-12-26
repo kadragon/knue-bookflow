@@ -56,6 +56,9 @@ export interface RenewalLog {
  * Trace: spec_id: SPEC-notes-002, task_id: TASK-023
  */
 export interface NoteRecord {
+  proof_version?: string | null;
+  proof_started_at?: string | null;
+  proof_result?: string | null;
   id?: number;
   book_id: number;
   page_number: number | null;

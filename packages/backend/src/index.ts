@@ -343,7 +343,7 @@ async function routeAuthenticatedRequest(
 
     if (request.method === 'POST') {
       const body = await request.json().catch(() => null);
-      return handleCreateNote(env, userId, bookId, body);
+      return handleCreateNote(env, userId, bookId, body, ctx);
     }
   }
 
@@ -355,7 +355,7 @@ async function routeAuthenticatedRequest(
 
     if (request.method === 'PUT') {
       const body = await request.json().catch(() => null);
-      return handleUpdateNote(env, userId, noteId, body);
+      return handleUpdateNote(env, userId, noteId, body, ctx);
     }
 
     if (request.method === 'DELETE') {
