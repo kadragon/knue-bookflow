@@ -118,6 +118,34 @@ export const updateKnueAccount = async (
   return (await response.json()).accounts;
 };
 
+export async function getTelegramLinkStatus(): Promise<boolean> {
+  const response = await fetch('/api/telegram/link', { cache: 'no-store' });
+  if (!response.ok) throw new ApiError('Failed to load Telegram status');
+  return (await response.json()).linked;
+}
+
+export async function createTelegramLink(): Promise<string> {
+  const response = await fetch('/api/telegram/link', {
+    method: 'POST',
+    cache: 'no-store',
+    redirect: 'error',
+  });
+  if (!response.ok) {
+    throw new ApiError(
+      'Failed to create Telegram link',
+      String(response.status),
+    );
+  }
+  const { url } = await response.json();
+  if (
+    typeof url !== 'string' ||
+    !/^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=[a-f0-9]{64}$/.test(url)
+  ) {
+    throw new ApiError('Invalid Telegram link');
+  }
+  return url;
+}
+
 export const getBooks = async (): Promise<ApiResponse> => {
   const res = await fetch('/api/books', {
     headers: { Accept: 'application/json' },

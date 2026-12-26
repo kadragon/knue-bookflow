@@ -23,6 +23,7 @@ import {
   updateKnueAccount,
 } from '../api';
 import { Header } from '../components/Header';
+import { TelegramLinkCard } from '../components/TelegramLinkCard';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 
 const queryKey = ['library-accounts'];
@@ -271,6 +272,7 @@ export default function LibraryAccountsPage() {
             ),
           )}
         </Box>
+        <TelegramLinkCard />
       </Container>
     </>
   );

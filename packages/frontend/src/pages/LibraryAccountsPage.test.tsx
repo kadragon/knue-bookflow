@@ -31,7 +31,11 @@ function accounts(state: LibraryAccount['state']) {
 
 async function openSettings(state: LibraryAccount['state']) {
   const request = vi.fn().mockResolvedValueOnce(accounts(state));
-  vi.stubGlobal('fetch', request);
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    url === '/api/telegram/link'
+      ? Promise.resolve(Response.json({ linked: false }))
+      : request(url, init),
+  );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -55,6 +59,9 @@ it('shows both libraries in settings and explains storage before submitting KNUE
   ).toBe('page');
   expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
   expect(screen.getByText('국립세종도서관')).toBeTruthy();
+  expect(
+    await screen.findByRole('button', { name: '텔레그램 연결' }),
+  ).toBeTruthy();
   expect(screen.getByText('준비 중')).toBeTruthy();
   expect(screen.getByText('미연결')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
