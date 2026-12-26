@@ -78,14 +78,19 @@ export class BookRepository {
         : existingRecord;
 
     if (existing) {
-      // Update existing record
+      // Keep a renewal committed after the read, but allow a later sync
+      // that read the higher count to apply a library correction.
+      const knownRenewals = Math.max(
+        existing.renew_count ?? 0,
+        record.renew_count,
+      );
       await this.db
         .prepare(
           `UPDATE books SET
-            due_date = ?,
+            due_date = CASE WHEN renew_count > ? THEN due_date ELSE ? END,
             discharge_date = COALESCE(?, discharge_date),
-            renew_count = ?,
-            is_renewable = ?,
+            renew_count = CASE WHEN renew_count > ? THEN renew_count ELSE ? END,
+            is_renewable = CASE WHEN renew_count > ? THEN is_renewable ELSE ? END,
             is_read = COALESCE(?, is_read),
             cover_url = COALESCE(?, cover_url),
             description = COALESCE(?, description),
@@ -97,9 +102,12 @@ export class BookRepository {
           WHERE user_id = ? AND charge_id = ?`,
         )
         .bind(
+          knownRenewals,
           record.due_date,
           record.discharge_date ?? null,
+          knownRenewals,
           record.renew_count,
+          knownRenewals,
           record.is_renewable ?? null,
           record.is_read ?? null,
           record.cover_url ?? null,

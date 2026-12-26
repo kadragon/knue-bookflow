@@ -210,9 +210,12 @@ describe('BookRepository', () => {
       );
 
       expect(mockBindUpdate).toHaveBeenCalledWith(
+        0,
         updatedRecord.due_date,
         updatedRecord.discharge_date ?? null,
+        0,
         updatedRecord.renew_count,
+        0,
         updatedRecord.is_renewable,
         updatedRecord.is_read ?? null,
         updatedRecord.cover_url ?? null,
@@ -252,9 +255,12 @@ describe('BookRepository', () => {
       await repository.saveBook(USER_ID, returnedRecord);
 
       expect(mockBindUpdate).toHaveBeenCalledWith(
+        0,
         returnedRecord.due_date,
         returnedRecord.discharge_date,
+        0,
         returnedRecord.renew_count,
+        0,
         returnedRecord.is_renewable,
         returnedRecord.is_read ?? null,
         returnedRecord.cover_url ?? null,
@@ -274,6 +280,7 @@ describe('BookRepository', () => {
       const updatedRecord = createMockBookRecord({
         charge_id: '123',
         due_date: '2025-01-22',
+        renew_count: 1,
         is_renewable: 0,
       });
 
@@ -290,9 +297,12 @@ describe('BookRepository', () => {
         expect.stringContaining('UPDATE books SET'),
       );
       expect(mockBindUpdate).toHaveBeenCalledWith(
+        1,
         updatedRecord.due_date,
         updatedRecord.discharge_date ?? null,
+        1,
         updatedRecord.renew_count,
+        1,
         updatedRecord.is_renewable,
         updatedRecord.is_read ?? null,
         updatedRecord.cover_url ?? null,
