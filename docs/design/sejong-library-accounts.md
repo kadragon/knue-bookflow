@@ -60,7 +60,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Successful registration MUST permanently disable fallback, even after disconnect, rejection or decryption failure.
 - The operator MUST confirm successful owner sync through the saved connection before retiring the fallback.
 - After confirmation, the operator MUST remove both bindings and the fallback code.
-- Removing the KNUE fallback MUST NOT disable the legacy calendar URL.
+- Removing the KNUE fallback MUST NOT affect personal calendar subscriptions.
 
 ### Personal jobs and library records
 
@@ -124,9 +124,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Reissue and revocation MUST invalidate the previous personal URL immediately.
 - The existing `/api/calendar.ics` endpoint MUST return only that user's due events and prevent shared caching.
 - The feed MUST preserve KNUE's return-due filter and include outstanding Sejong due dates without assuming KNUE renewability.
-- The Worker MUST honor the existing `CALENDAR_FEED_TOKEN` URL for the owner until the owner confirms switching subscriptions.
-- Issuing a new URL alone MUST NOT retire the legacy URL.
-- After confirmation, the operator MUST retire the legacy token without affecting personal feeds.
+- The Worker MUST reject any token without an active personal subscription.
 - Logs MUST NOT contain calendar URLs, bearer tokens or Telegram start tokens.
 
 ## Alternatives rejected
