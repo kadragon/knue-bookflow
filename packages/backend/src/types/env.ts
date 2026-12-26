@@ -20,7 +20,6 @@ export interface Env {
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_CHAT_ID: string;
-  CALENDAR_FEED_TOKEN?: string;
 
   // Cloudflare Access (per-user separation). Required outside local dev.
   // ACCESS_TEAM_DOMAIN: e.g. "myteam.cloudflareaccess.com"

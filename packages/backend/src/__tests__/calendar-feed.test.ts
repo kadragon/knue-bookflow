@@ -1,6 +1,6 @@
 /// <reference types="node" />
 
-import { timingSafeEqual } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { URL } from 'node:url';
@@ -9,9 +9,13 @@ import worker from '../index';
 import { createBookRecord } from '../services/book-repository';
 import { foldContentLine } from '../services/due-date-calendar';
 import type { Charge, Env } from '../types';
-import { applyMigrations, listMigrations } from './helpers/sqlite-d1';
+import {
+  applyMigrations,
+  createSqliteD1,
+  listMigrations,
+} from './helpers/sqlite-d1';
 
-const token = 'test-calendar-token';
+const token = `bf_${'a'.repeat(64)}`;
 const url = 'https://bookflow.test/api/calendar.ics';
 const ctx = {} as ExecutionContext;
 const readMigration = (name: string) =>
@@ -20,6 +24,7 @@ const renewalEligibilityMigration = readMigration(
   '0015_add_loan_renewal_eligibility.sql',
 );
 const bookSourceMigration = readMigration('0021_add_books_source.sql');
+const calendarFeedsMigration = readMigration('0028_calendar_feeds.sql');
 
 describe('loan due date calendar feed', () => {
   let db: DatabaseSync;
@@ -36,27 +41,19 @@ describe('loan due date calendar feed', () => {
     db.exec(
       "ALTER TABLE books ADD COLUMN library TEXT NOT NULL DEFAULT 'knue'",
     );
-    prepare = vi.fn((sql: string) => ({
-      all: async () => ({ results: db.prepare(sql).all() }),
-      bind: (...values: number[]) => ({
-        all: async () => ({ results: db.prepare(sql).all(...values) }),
-      }),
-    }));
-    env = { DB: { prepare }, CALENDAR_FEED_TOKEN: token } as unknown as Env;
-
-    // Vitest runs in Node, where timingSafeEqual lives on node:crypto.
-    vi.stubGlobal('crypto', {
-      subtle: {
-        digest: crypto.subtle.digest.bind(crypto.subtle),
-        timingSafeEqual: (a: ArrayBuffer, b: ArrayBuffer) =>
-          timingSafeEqual(new Uint8Array(a), new Uint8Array(b)),
-      },
-    });
+    db.exec('CREATE TABLE users (id INTEGER PRIMARY KEY)');
+    db.exec(calendarFeedsMigration);
+    db.exec('INSERT INTO users (id) VALUES (1), (2)');
+    db.prepare(
+      'INSERT INTO calendar_feeds (user_id, token_digest) VALUES (1, ?)',
+    ).run(createHash('sha256').update(token).digest('base64'));
+    prepare = vi.fn(createSqliteD1(db).prepare);
+    env = { DB: { prepare } } as unknown as Env;
   });
 
   afterEach(() => {
     db.close();
-    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   function addLoan(
@@ -192,13 +189,13 @@ describe('loan due date calendar feed', () => {
     expect(Buffer.byteLength(lines[0])).toBe(74);
   });
 
-  it("serves only the owner's loans", async () => {
-    addLoan('Owner title', '2026-11-30');
-    addLoan('Member title', '2026-11-30', 1, null, null, 2);
+  it("serves only the subscriber's loans", async () => {
+    addLoan('Subscriber title', '2026-11-30');
+    addLoan('Other title', '2026-11-30', 1, null, null, 2);
 
     const ics = await (await fetchFeed()).text();
-    expect(ics).toContain('DESCRIPTION:Owner title\r\n');
-    expect(ics).not.toContain('Member title');
+    expect(ics).toContain('DESCRIPTION:Subscriber title\r\n');
+    expect(ics).not.toContain('Other title');
   });
 
   it('returns calendar headers without a body on an authenticated HEAD', async () => {
@@ -214,17 +211,16 @@ describe('loan due date calendar feed', () => {
     expect(await response.text()).toBe('');
   });
 
-  it.each(['?token=wrong', '?token=', '', `?token=${token}&token=wrong`])(
-    'returns 404 before reading D1 for invalid credentials (%s)',
-    async (query) => {
-      expect((await fetchFeed(query)).status).toBe(404);
-      expect(prepare).not.toHaveBeenCalled();
-    },
-  );
-
-  it('returns 404 before reading D1 if the secret is unset', async () => {
-    delete env.CALENDAR_FEED_TOKEN;
-    expect((await fetchFeed()).status).toBe(404);
+  it.each([
+    ['old URL', '?token=test-calendar-token'],
+    ['malformed token', `?token=${token}a`],
+    ['empty token', '?token='],
+    ['missing token', ''],
+    ['repeated token', `?token=${token}&token=${token}`],
+  ])('returns 404 before hashing or reading D1 for %s', async (_, query) => {
+    const digest = vi.spyOn(crypto.subtle, 'digest');
+    expect((await fetchFeed(query)).status).toBe(404);
+    expect(digest).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
 });
