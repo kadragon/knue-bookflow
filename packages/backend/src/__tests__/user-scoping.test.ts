@@ -305,6 +305,9 @@ describe('personal calendar subscriptions', () => {
              (2, 'sejong', 'c-1', 'Member Sejong', '2026-11-01', '2026-11-30', NULL, 0, 1),
              (2, 'sejong', 'c-2', 'Returned', '2026-11-01', '2026-11-30', '2026-11-02', 0, NULL),
              (2, 'knue', 'c-2', 'Renewable', '2026-11-01', '2026-11-30', NULL, 0, 1)`);
+    db.exec(`INSERT INTO library_accounts
+      (user_id, library, state, ciphertext, iv, key_version, last_sync_result)
+      VALUES (2, 'sejong', 'connected', 'private', 'iv', 1, 'success')`);
     const owner = await issue(ADMIN);
     const member = await issue(MEMBER);
     for (const token of [owner, member]) {
@@ -312,8 +315,9 @@ describe('personal calendar subscriptions', () => {
       const response = await read(token);
       expect(response.headers.get('Cache-Control')).toBe('private, no-store');
       const ics = await response.text();
-      expect(ics).toContain(
-        `SUMMARY:2권 반납\r\nDESCRIPTION:${reader} Book\\n${reader} Sejong\r\n`,
+      const warning = token === member ? '' : ' [국립세종도서관 · 연결 해제]';
+      expect(ics.replaceAll('\r\n ', '')).toContain(
+        `SUMMARY:2권 반납\r\nDESCRIPTION:${reader} Book [한국교원대학교 도서관 · 연결 해제]\\n${reader} Sejong${warning}\r\n`,
       );
       expect(ics).not.toMatch(/Returned|Renewable/);
       expect(
@@ -640,7 +644,7 @@ describe('repositories scope every query by user', () => {
       ),
     ).toEqual([2]);
     expect(await repo.findLoansDueForReturn(OWNER_ID, 1)).toEqual([
-      { dueDate: '2026-11-30', title: 'Owner Book' },
+      { dueDate: '2026-11-30', title: 'Owner Book', library: 'knue' },
     ]);
   });
 

@@ -409,10 +409,10 @@ export class BookRepository {
   async findLoansDueForReturn(
     userId: number,
     renewalLimit: number,
-  ): Promise<{ dueDate: string; title: string }[]> {
+  ): Promise<{ dueDate: string; title: string; library: Library }[]> {
     const result = await this.db
       .prepare(
-        `SELECT due_date, title
+        `SELECT due_date, title, library
          FROM books
          WHERE user_id = ?
            AND source = 'library'
@@ -423,11 +423,12 @@ export class BookRepository {
          ORDER BY title`,
       )
       .bind(userId, renewalLimit)
-      .all<{ due_date: string; title: string }>();
+      .all<{ due_date: string; title: string; library: Library }>();
 
-    return result.results.map(({ due_date, title }) => ({
+    return result.results.map(({ due_date, title, library }) => ({
       dueDate: due_date,
       title,
+      library,
     }));
   }
 

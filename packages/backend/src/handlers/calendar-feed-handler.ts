@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { createBookRepository } from '../services/book-repository';
 import { createCalendarFeedRepository } from '../services/calendar-feed-repository';
 import { createDueDateCalendar } from '../services/due-date-calendar';
+import { createLibraryAccountRepository } from '../services/library-account-repository';
+import { libraryNames, staleReason } from '../services/loan-freshness';
 import type { Env } from '../types';
 import { MAX_RENEWALS_PER_LOAN } from '../utils/constants';
 import { jsonResponse } from '../utils/response';
@@ -84,6 +86,25 @@ export async function handleGetCalendarFeed(
       userId,
       MAX_RENEWALS_PER_LOAN,
     );
+    if (method === 'GET') {
+      const accounts = createLibraryAccountRepository(env.DB);
+      for (const library of new Set(loans.map((loan) => loan.library))) {
+        let reason: string | undefined;
+        try {
+          reason = staleReason(await accounts.get(userId, library));
+        } catch {
+          console.warn('[CalendarFeed] Failed to load library status');
+          reason = '연결 상태 확인 불가';
+        }
+        if (!reason) continue;
+        // One event can include books from multiple libraries on the same day.
+        for (const loan of loans) {
+          if (loan.library === library) {
+            loan.title += ` [${libraryNames[library]} · ${reason}]`;
+          }
+        }
+      }
+    }
     return new Response(
       method === 'HEAD' ? null : createDueDateCalendar(loans),
       {
