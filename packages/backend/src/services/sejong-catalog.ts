@@ -202,7 +202,7 @@ export async function fetchSejongCatalog(options: Options) {
   const response = await fetch(origin + path, {
     method: 'POST',
     body,
-    redirect: 'error',
+    redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error('Sejong catalog request failed');

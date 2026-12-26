@@ -63,7 +63,7 @@ describe('Sejong public catalog', () => {
       expect(mock).toHaveBeenCalledTimes(1);
       const [url, init] = mock.mock.calls[0];
       expect(url).toBe(`https://sejong.nl.go.kr/search/${path}`);
-      expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+      expect(init).toMatchObject({ method: 'POST', redirect: 'manual' });
       expect(
         Object.fromEntries(new URLSearchParams(String(init.body))),
       ).toEqual({ ...params, pageIndex: '2', pageUnit: '10' });
@@ -146,10 +146,13 @@ describe('Sejong public catalog', () => {
       }),
     ).rejects.toThrow();
   });
-  it('rejects a failed response even with an empty result body', async () => {
-    serve(empty, 503);
-    await expect(
-      fetchSejongCatalog({ query: '별', offset: 0 }),
-    ).rejects.toThrow();
-  });
+  it.each([302, 503])(
+    'rejects HTTP %i even with an empty result body',
+    async (status) => {
+      serve(empty, status);
+      await expect(
+        fetchSejongCatalog({ query: '별', offset: 0 }),
+      ).rejects.toThrow();
+    },
+  );
 });
