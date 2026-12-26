@@ -17,6 +17,7 @@ import {
   LibraryAccountActions,
   libraryAccountsKey,
 } from '../components/LibraryAccountActions';
+import { TelegramLinkCard } from '../components/TelegramLinkCard';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 
 const labels = {
@@ -114,6 +115,7 @@ export default function LibraryAccountsPage() {
             ),
           )}
         </Box>
+        <TelegramLinkCard />
         <CalendarFeedCard />
       </Container>
     </>

@@ -44,9 +44,11 @@ async function openSettings(
 ) {
   const request = vi.fn().mockResolvedValueOnce(accounts(state, sejong));
   vi.stubGlobal('fetch', (path: string, ...args: unknown[]) =>
-    path === '/api/calendar-feed'
-      ? Promise.resolve(Response.json({ active: false }))
-      : request(path, ...args),
+    path === '/api/telegram/link'
+      ? Promise.resolve(Response.json({ linked: false }))
+      : path === '/api/calendar-feed'
+        ? Promise.resolve(Response.json({ active: false }))
+        : request(path, ...args),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -72,6 +74,9 @@ it('shows both libraries in settings and explains storage before submitting KNUE
   expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
   expect(screen.getByText(/매일 낮 12시.*연장.*갱신/)).toBeTruthy();
   expect(screen.getByText('국립세종도서관')).toBeTruthy();
+  expect(
+    await screen.findByRole('button', { name: '텔레그램 연결' }),
+  ).toBeTruthy();
   expect(screen.getAllByText('미연결')).toHaveLength(2);
   fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[0]);
   expect(screen.getByText(/자동 로그인.*복호화/)).toBeTruthy();

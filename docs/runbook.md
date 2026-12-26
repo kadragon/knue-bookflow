@@ -122,7 +122,8 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 | `LIBRARY_USER_ID`           | Legacy owner login only        |
 | `LIBRARY_PASSWORD`          | Legacy owner login only        |
 | `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
-| `TELEGRAM_BOT_TOKEN`        | Telegram due-soon broadcast    |
+| `TELEGRAM_BOT_TOKEN`        | Telegram broadcast and getMe   |
+| `TELEGRAM_WEBHOOK_SECRET`   | Private chat linking webhook   |
 | `TELEGRAM_CHAT_ID`          | Default broadcast target       |
 | `ACCESS_TEAM_DOMAIN`        | Cloudflare Access JWT issuer   |
 | `ACCESS_AUD`                | Cloudflare Access JWT audience |
@@ -134,16 +135,95 @@ bun run --cwd packages/backend wrangler secret put TELEGRAM_BOT_TOKEN
 
 For local development, place values in `.dev.vars` (gitignored).
 
+### Private Telegram linking (#320)
+
+**Before merge (operator).** The retired webhook left a `TELEGRAM_WEBHOOK_SECRET` binding. Its presence does not establish a known or safe value. Do not recover or reuse it.
+
+1. In a password manager, generate and save 32 cryptographically random bytes encoded as exactly 64 hex characters. Keep the value masked. Use the manager's paste action in a private session with clipboard history, screen sharing and terminal recording disabled.
+2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Edit**. Replace the existing `TELEGRAM_WEBHOOK_SECRET` as a **Secret** (if absent, **Add → Secret**). Paste the new value into the masked field and deploy the change to the current Worker. Verify only the name and Secret type. Keep the same saved value for activation. Leave the existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` unchanged.
+3. From the reviewed branch, inspect pending production D1 migrations. Apply only `0029_telegram_links.sql` before merging and verify its migration record. It adds an empty table and leaves the deployed Worker's tables and existing broadcasts intact.
+
+**Merge can precede activation** once both prerequisites above are complete. Merge auto-deploys the Worker. Wait for that deployment before opening Access or calling Telegram. Until activation, readers can open links but Start cannot complete linking. Issue fresh links after activation. This change does not switch reminder delivery.
+
+**Activate after deployment (operator).** In Cloudflare Zero Trust → Access → Applications, keep the host-wide Access application and calendar exception. [Access paths can cover descendants](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/). Protect `book.kadragon.work/api/telegram/webhook/*` first with the host's normal sign-in policy. Then add a self-hosted application for `book.kadragon.work` with path exactly `/api/telegram/webhook` and **Bypass → Include → Everyone** only there. Never bypass `/api/telegram` or a wildcard. The Worker exempts only the exact POST and checks the secret header itself.
+
+Probe without cookies, credentials or redirect following. Expect HTTP 401 with `Invalid webhook secret` only on the first request. The others must require Access (sign-in redirect or edge denial). If any check fails, remove the bypass and investigate before proceeding.
+
+```sh
+base=https://book.kadragon.work
+curl -sS -X POST -w '\n%{http_code}\n' "$base/api/telegram/webhook"
+for probe_path in /api/telegram/link /api/telegram/webhooks /api/telegram/webhook/child /settings/library-accounts; do
+  curl -sS -o /dev/null -w "$probe_path %{http_code}\n" "$base$probe_path"
+done
+```
+
+Paste this entire block into a private interactive terminal with Python 3. Choose `activate`. If Telegram still points to the retired BookFlow endpoint `/webhook/telegram`, confirm that the old integration is retired before typing `replace`. This replaces it directly without opening another Access exception. At the hidden prompts paste the existing bot token from your vault and **the same newly saved webhook secret** used in Workers. The script refuses visible input fallback and an unrelated webhook. It sends JSON by HTTPS POST, never putting values in command arguments, files or output. Do not enable tracing or print raw responses. See [setWebhook, getWebhookInfo and deleteWebhook](https://core.telegram.org/bots/api#setwebhook).
+
+```sh
+python3 -I -c '
+import getpass, http.client, json, re, sys, warnings
+warnings.simplefilter("error", getpass.GetPassWarning)
+url = "https://book.kadragon.work/api/telegram/webhook"
+
+def post(method, **payload):
+    conn = http.client.HTTPSConnection("api.telegram.org", timeout=15)
+    try:
+        conn.request("POST", "/bot" + bot + "/" + method, json.dumps(payload),
+                     {"Content-Type": "application/json"})
+        response = conn.getresponse()
+        data = json.load(response)
+        if response.status != 200 or data.get("ok") is not True:
+            raise ValueError()
+        return data["result"]
+    finally:
+        conn.close()
+
+try:
+    if not sys.stdin.isatty():
+        raise SystemExit("Use a private terminal.")
+    action = input("activate / verify / rollback: ")
+    if action not in ("activate", "verify", "rollback"):
+        raise SystemExit("Unknown action.")
+    bot = getpass.getpass("Existing bot token: ")
+    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", bot):
+        raise SystemExit("Invalid bot token format.")
+    current = post("getWebhookInfo")["url"]
+    if current == "https://book.kadragon.work/webhook/telegram" and action == "activate":
+        if input("Replace the retired BookFlow webhook? Type replace: ") != "replace":
+            raise SystemExit("No changes made.")
+    elif current not in ("", url):
+        raise SystemExit("Another webhook is configured. Stopping.")
+    if action == "activate":
+        secret = getpass.getpass("New Worker webhook secret: ")
+        if not re.fullmatch(r"[0-9A-Fa-f]{64}", secret):
+            raise SystemExit("Expected exactly 64 hex characters.")
+        post("setWebhook", url=url, secret_token=secret, allowed_updates=["message"])
+    elif action == "rollback":
+        post("deleteWebhook")
+    info = post("getWebhookInfo")
+    if info["url"] != ("" if action == "rollback" else url):
+        raise SystemExit("Webhook URL check failed.")
+    print("Webhook URL checked. Pending updates:", int(info["pending_update_count"]))
+    print("Delivery error recorded:", bool(info.get("last_error_date")))
+except (Exception, KeyboardInterrupt):
+    raise SystemExit("Check the configuration privately. No response details shown.")
+'
+```
+
+`getWebhookInfo` cannot verify the secret. Sign in to BookFlow, open **설정 → 텔레그램 연결**, press **Start** once in the bot's private chat within five minutes, then return to settings and confirm **연결 완료**. Use **연결 상태 확인** if needed. Never share the Start URL. Run the block again with `verify` and check that updates drain. If linking fails, check Access and repeat activation with the saved value. Rotate again if that value is lost.
+
+**Rollback.** Run the block with `rollback` to delete the webhook and verify its URL is empty. Remove the exact bypass, then the descendant rule once host-wide protection applies. Check sign-in again. Roll back the Worker if needed. Keep the additive table and never restore the retired secret.
+
 ## Access and Per-User Data
 
-Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-Access-Jwt-Assertion` JWT on every `/api/*` request and on `/trigger`; `/api/calendar.ics` is the only exception and keeps its token check. Verification checks the RS256 signature against `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, the `aud` claim against `ACCESS_AUD`, the issuer and the expiry. The user is identified by the verified `email` claim. The `Cf-Access-Authenticated-User-Email` header is never trusted.
+Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-Access-Jwt-Assertion` JWT on every `/api/*` request and on `/trigger`; `/api/calendar.ics` checks its feed token and only `POST /api/telegram/webhook` checks the Telegram secret instead. Verification checks the RS256 signature against `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, the `aud` claim against `ACCESS_AUD`, the issuer and the expiry. The user is identified by the verified `email` claim. The `Cf-Access-Authenticated-User-Email` header is never trusted.
 
 - `ADMIN_EMAIL` maps to the owner, user id 1. Every row that existed before per-user separation belongs to that user.
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
 - Readers can manage their KNUE connection and request renewal and sync with an empty `POST /trigger`. A 200 response acknowledges the request. Check the account card for the last sync result. Manual requests never send reminders or failure alerts.
 - The daily job processes up to two readers at a time. Each reader shares one KNUE login between renewal and sync. A suspended account requires verified credentials before another login. Overlapping jobs cannot claim the same account.
 - Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table and Telegram destination remain owner-only. Personal calendar URLs select their own reader.
-- Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes every `/api/*` request fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
+- Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes Access-protected API requests fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration
 

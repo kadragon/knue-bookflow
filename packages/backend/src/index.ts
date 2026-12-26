@@ -44,6 +44,10 @@ import { handlePracticeDraw } from './handlers/practice-handler';
 import { handleSearchBooksApi } from './handlers/search-handler';
 import { handleSyncBooks, syncBooksCore } from './handlers/sync-handler';
 import {
+  handleTelegramLink,
+  handleTelegramWebhook,
+} from './handlers/telegram-link-handler';
+import {
   type AuthenticatedUser,
   authenticateRequest,
   broadcastDueSoonBooks,
@@ -104,7 +108,7 @@ export default {
 
   /**
    * HTTP Request Handler
-   * /api/* (except the token-authenticated calendar feed) and /trigger require
+   * /api/* (except the calendar feed and Telegram webhook POST) and /trigger require
    * a verified Cloudflare Access identity; data is scoped to that user.
    */
   async fetch(
@@ -117,6 +121,10 @@ export default {
     // Access-bypassed; the handler checks the feed token itself
     if (url.pathname === '/api/calendar.ics') {
       return handleGetCalendarFeed(request.method, url.searchParams, env);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/telegram/webhook') {
+      return handleTelegramWebhook(request, env);
     }
 
     // Health check endpoint
@@ -189,6 +197,10 @@ async function routeAuthenticatedRequest(
   user: AuthenticatedUser,
 ): Promise<Response | null> {
   const userId = user.id;
+
+  if (url.pathname === '/api/telegram/link') {
+    return handleTelegramLink(request, env, userId);
+  }
 
   if (url.pathname === '/api/calendar-feed') {
     return handleCalendarSettings(request, env, userId);

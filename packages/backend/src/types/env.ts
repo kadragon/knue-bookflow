@@ -18,6 +18,7 @@ export interface Env {
   [binding: `LIBRARY_CREDENTIAL_KEY_V${number}`]: string | undefined;
   KAKAO_REST_API_KEY: string;
   TELEGRAM_BOT_TOKEN: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
   TELEGRAM_CHAT_ID: string;
 
   // Cloudflare Access (per-user separation). Required outside local dev.
