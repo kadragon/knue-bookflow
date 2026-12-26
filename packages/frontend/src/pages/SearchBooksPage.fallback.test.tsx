@@ -6,16 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import theme from '../theme';
 import SearchBooksPage from './SearchBooksPage';
 
-function renderPage(query: string) {
+function renderPage(query: string, page?: string) {
+  const params = new URLSearchParams({ q: query });
+  if (page !== undefined) params.set('page', page);
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
-        <MemoryRouter
-          initialEntries={[`/search?q=${encodeURIComponent(query)}`]}
-        >
+        <MemoryRouter initialEntries={[`/search?${params}`]}>
           <SearchBooksPage />
         </MemoryRouter>
       </ThemeProvider>
@@ -63,12 +63,39 @@ function emptyKnue(): Response {
 
 let fetchMock: ReturnType<typeof vi.spyOn>;
 
-describe('SearchBooksPage external search fallback', () => {
+describe('SearchBooksPage', () => {
   beforeEach(() => {
     fetchMock = vi.spyOn(globalThis, 'fetch');
   });
   afterEach(() => {
     fetchMock.mockRestore();
+  });
+
+  it.each([
+    [undefined, 0],
+    ['', 0],
+    ['abc', 0],
+    ['not-a-number', 0],
+    ['0', 0],
+    ['-1', 0],
+    ['-999', 0],
+    ['1', 0],
+    ['2', 20],
+    ['10', 180],
+    ['999', 19960],
+    ['  5  ', 80],
+    ['1.5', 0],
+  ] as const)('requests page %j with offset %i', async (page, offset) => {
+    fetchMock.mockImplementation(async () => emptyKnue());
+    renderPage('books', page);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const url = new URL(
+      urlOf(fetchMock.mock.calls[0][0]),
+      'https://example.org',
+    );
+    expect(url.pathname).toBe('/api/search');
+    expect(url.searchParams.get('offset')).toBe(String(offset));
   });
 
   it('shows external results and records a request when KNUE has none', async () => {
