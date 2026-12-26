@@ -1,6 +1,6 @@
 /**
  * Library Search API Handler
- * Handles requests for searching books in KNUE library
+ * Handles requests for searching books in KNUE and Sejong
  *
  * Trace: spec_id: SPEC-search-001, SPEC-backend-refactor-001
  *        task_id: TASK-search, TASK-079
@@ -8,12 +8,14 @@
 
 import { createLibraryClient } from '../services';
 import { lookupAvailability } from '../services/availability';
+import { fetchSejongCatalog } from '../services/sejong-catalog';
 import type { PlannedLoanAvailability, SearchBook } from '../types';
 import {
+  jsonResponse,
   normalizeBranchVolumes,
-  parsePaginationParams,
   parsePublication,
 } from '../utils';
+import { searchQuery } from './catalog-query';
 
 /**
  * Transform SearchBook to simplified frontend format
@@ -40,95 +42,52 @@ function transformSearchBook(
   };
 }
 
-/**
- * Handle GET /api/search
- * Searches for books in the library
- *
- * Query parameters:
- * - query: Search query (title, author, ISBN, etc.)
- * - max: Maximum number of results (default: 20)
- * - offset: Offset for pagination (default: 0)
- */
+async function searchKnue(query: string, max: number, offset: number) {
+  const { data } = await createLibraryClient().searchBooks(query, max, offset);
+  const items = await Promise.all(
+    data.list.map(async (book) =>
+      transformSearchBook(book, await lookupAvailability(book.id)),
+    ),
+  );
+  return { items, totalCount: data.totalCount, isFuzzy: data.isFuzzy };
+}
+
 export async function handleSearchBooksApi(
   request: Request,
 ): Promise<Response> {
-  const url = new URL(request.url);
-  const query = url.searchParams.get('query');
-
-  // Validate query parameter
-  if (!query || query.trim() === '') {
-    return new Response(
-      JSON.stringify({ error: 'Query parameter is required' }),
-      {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      },
+  const parsed = searchQuery.safeParse(
+    Object.fromEntries(new URL(request.url).searchParams),
+  );
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0].message },
+      { status: 400 },
     );
   }
-
-  // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-077
-  const pagination = parsePaginationParams(url.searchParams, {
-    max: {
-      default: 20,
-      min: 1,
-      max: 100,
-      errorMessage: 'Invalid max parameter (1-100)',
-    },
-    offset: {
-      default: 0,
-      min: 0,
-      errorMessage: 'Invalid offset parameter (>= 0)',
-    },
-  });
-
-  if ('response' in pagination) {
-    return pagination.response;
-  }
-
-  const { max = 20, offset = 0 } = pagination.values;
+  const {
+    library,
+    query,
+    offset,
+    max = library === 'sejong' ? 10 : 20,
+  } = parsed.data;
 
   try {
-    const libraryClient = createLibraryClient();
-
-    const searchResult = await libraryClient.searchBooks(
-      query.trim(),
-      max,
-      offset,
-    );
-
-    // Fetch availability for all search results in parallel
-    const itemsWithAvailability = await Promise.all(
-      searchResult.data.list.map(async (book) =>
-        transformSearchBook(book, await lookupAvailability(book.id)),
-      ),
-    );
-
-    return new Response(
-      JSON.stringify({
-        items: itemsWithAvailability,
-        meta: {
-          count: itemsWithAvailability.length,
-          totalCount: searchResult.data.totalCount,
-          offset,
-          max,
-          query: query.trim(),
-          isFuzzy: searchResult.data.isFuzzy,
-        },
-      }),
+    const { items, totalCount, isFuzzy } =
+      library === 'sejong'
+        ? { ...(await fetchSejongCatalog({ query, offset })), isFuzzy: false }
+        : await searchKnue(query, max, offset);
+    return jsonResponse(
       {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=300', // Cache for 5 minutes
-        },
+        items,
+        meta: { count: items.length, totalCount, offset, max, query, isFuzzy },
       },
+      { headers: { 'Cache-Control': 'public, max-age=300' } },
     );
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error(`[SearchHandler] Failed to search books: ${message}`);
-
-    return new Response(JSON.stringify({ error: 'Failed to search books' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  } catch {
+    console.error('[SearchHandler] Failed to search books', { library });
+    return jsonResponse(
+      { error: 'Failed to search books' },
+      { status: library === 'sejong' ? 502 : 500 },
+    );
   }
 }

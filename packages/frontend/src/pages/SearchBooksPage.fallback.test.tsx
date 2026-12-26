@@ -68,7 +68,7 @@ describe('SearchBooksPage', () => {
     fetchMock = vi.spyOn(globalThis, 'fetch');
   });
   afterEach(() => {
-    fetchMock.mockRestore();
+    vi.restoreAllMocks();
   });
 
   it.each([
@@ -96,6 +96,121 @@ describe('SearchBooksPage', () => {
     );
     expect(url.pathname).toBe('/api/search');
     expect(url.searchParams.get('offset')).toBe(String(offset));
+  });
+
+  it('isolates paged Sejong results from a late KNUE page and saves the opaque ID', async () => {
+    const result = (library: string, offset: number) =>
+      Response.json({
+        items: [
+          {
+            id: `KMO00${offset}`,
+            library,
+            title: `${library} ${offset}`,
+            author: 'Author',
+            branchVolumes: [],
+          },
+        ],
+        meta: { offset, max: library === 'knue' ? 20 : 10, totalCount: 21 },
+      });
+    let release!: (response: Response) => void;
+    const pages: string[][] = [];
+    const plans: unknown[] = [];
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    fetchMock.mockImplementation(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(urlOf(input), 'https://example.org');
+        if (url.pathname === '/api/planned-loans') {
+          plans.push(JSON.parse(String(init?.body)));
+          return Response.json({ item: {} });
+        }
+        const { library, offset, max } = Object.fromEntries(url.searchParams);
+        pages.push([library, offset, max]);
+        if (library === 'knue' && offset === '20') {
+          return new Promise<Response>((resolve) => {
+            release = resolve;
+          });
+        }
+        return result(library, Number(offset));
+      },
+    );
+    renderPage('books', '2');
+    await waitFor(() => expect(pages).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: '국립세종도서관' }));
+    await screen.findByText('sejong 0');
+    expect(screen.getByText('대출 가능 여부 확인 불가')).toBeTruthy();
+    release(result('knue', 20));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    await screen.findByText('sejong 10');
+    expect(screen.queryByText(/knue /)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '대출 예정' }));
+    await screen.findByText('대출 예정에 추가했어요.');
+    expect(plans).toEqual([
+      expect.objectContaining({
+        library: 'sejong',
+        catalogId: 'KMO0010',
+        source: 'search',
+      }),
+    ]);
+    fireEvent.click(
+      screen.getByRole('button', { name: '한국교원대학교 도서관' }),
+    );
+    await screen.findByText('knue 0');
+    expect(screen.queryByText(/sejong /)).toBeNull();
+    expect(pages).toEqual([
+      ['knue', '20', '20'],
+      ['sejong', '0', '10'],
+      ['sejong', '10', '10'],
+      ['knue', '0', '20'],
+    ]);
+  });
+
+  it('does not restore a previous page as a placeholder after a quick round trip', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({
+          items: [
+            {
+              id: 42,
+              library: 'knue',
+              title: 'Page two',
+              author: 'Author',
+              branchVolumes: [],
+            },
+          ],
+          meta: { offset: 20, max: 20, totalCount: 21 },
+        }),
+      )
+      .mockImplementation(() => new Promise<Response>(() => {}));
+    renderPage('books', '2');
+    await screen.findByText('Page two');
+    fireEvent.click(screen.getByRole('button', { name: '국립세종도서관' }));
+    expect(screen.queryByText('Page two')).toBeNull();
+    fireEvent.click(
+      screen.getByRole('button', { name: '한국교원대학교 도서관' }),
+    );
+    expect(screen.queryByText('Page two')).toBeNull();
+  });
+
+  it('keeps cached KNUE fallback out of empty and failed Sejong searches', async () => {
+    fetchMock
+      .mockResolvedValueOnce(emptyKnue())
+      .mockResolvedValueOnce(Response.json({ items: [externalItem] }))
+      .mockResolvedValueOnce(emptyKnue())
+      .mockResolvedValueOnce(Response.json({}, { status: 502 }));
+    renderPage('books');
+    await screen.findByText(externalItem.title);
+    fireEvent.click(screen.getByRole('button', { name: '국립세종도서관' }));
+    await screen.findByText('국립세종도서관에 검색 결과가 없습니다.');
+    expect(screen.queryByText(externalItem.title)).toBeNull();
+    expect(screen.queryByRole('button', { name: '신청' })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'new query' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    await screen.findByText(/검색 중 오류가 발생했습니다/);
+    expect(screen.queryByText(/총 0건/)).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[3][0]).toContain('library=sejong');
   });
 
   it('shows external results and records a request when KNUE has none', async () => {

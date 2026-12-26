@@ -15,6 +15,11 @@ import type {
 import { parsePublication } from '../../utils';
 import { handleSearchBooksApi } from '../search-handler';
 
+const mockSejong = vi.hoisted(() => vi.fn());
+vi.mock('../../services/sejong-catalog', () => ({
+  fetchSejongCatalog: mockSejong,
+}));
+
 // Mock LibraryClient
 vi.mock('../../services', () => ({
   createLibraryClient: vi.fn(),
@@ -22,7 +27,7 @@ vi.mock('../../services', () => ({
 
 // Availability is covered in src/__tests__/catalog-availability.test.ts
 vi.mock('../../services/availability', () => ({
-  lookupAvailability: async () => null,
+  lookupAvailability: vi.fn(async () => null),
 }));
 
 describe('Search Handler', () => {
@@ -86,6 +91,73 @@ describe('Search Handler', () => {
       } as never);
     });
 
+    it('pages Sejong search without sending any IDs to KNUE', async () => {
+      const { lookupAvailability } = await import(
+        '../../services/availability'
+      );
+      const items = [
+        { library: 'sejong', id: 'KMO000000001', availability: null },
+      ];
+      mockSejong.mockResolvedValueOnce({ items, totalCount: 21 });
+      const response = await handleSearchBooksApi(
+        new Request(
+          'http://localhost/api/search?query=+test+&library=sejong&offset=20',
+        ),
+      );
+      expect(response.status).toBe(200);
+      expect(mockSejong).toHaveBeenCalledWith({ query: 'test', offset: 20 });
+      expect(mockSearchBooks).not.toHaveBeenCalled();
+      expect(lookupAvailability).not.toHaveBeenCalled();
+      expect(await response.json()).toEqual({
+        items,
+        meta: {
+          query: 'test',
+          count: 1,
+          totalCount: 21,
+          offset: 20,
+          max: 10,
+          isFuzzy: false,
+        },
+      });
+    });
+
+    it('returns 502 on a Sejong error and never falls back to KNUE', async () => {
+      const request = new Request(
+        'http://localhost/api/search?library=sejong&query=test',
+      );
+      mockSejong
+        .mockResolvedValueOnce({ items: [], totalCount: 0 })
+        .mockRejectedValueOnce(new Error('raw upstream details'));
+      const empty = await handleSearchBooksApi(request);
+      expect(empty.status).toBe(200);
+      expect(await empty.json()).toMatchObject({
+        items: [],
+        meta: { totalCount: 0 },
+      });
+      const failure = await handleSearchBooksApi(request);
+      expect(failure.status).toBe(502);
+      expect(await failure.json()).toEqual({ error: 'Failed to search books' });
+      expect(mockSearchBooks).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'library=unknown&query=test',
+      'library=sejong&query=+',
+      'library=sejong&query=test&max=20',
+      'library=sejong&query=test&offset=1',
+      'library=sejong&query=test&offset=10.5',
+    ])(
+      'rejects invalid catalog parameters (%s) before fetching',
+      async (params) => {
+        const response = await handleSearchBooksApi(
+          new Request(`http://localhost/api/search?${params}`),
+        );
+        expect(response.status).toBe(400);
+        expect(mockSejong).not.toHaveBeenCalled();
+        expect(mockSearchBooks).not.toHaveBeenCalled();
+      },
+    );
+
     // TEST-search-001: Valid search returns transformed results with correct metadata
     it('should return transformed search results with metadata', async () => {
       const mockBooks: SearchBook[] = [
@@ -121,7 +193,7 @@ describe('Search Handler', () => {
       });
 
       const request = new Request(
-        'http://localhost/api/search?query=해리포터&max=20&offset=0',
+        'http://localhost/api/search?library=knue&query=해리포터&max=20&offset=0',
       );
       const response = await handleSearchBooksApi(request);
 

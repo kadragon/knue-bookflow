@@ -135,3 +135,86 @@ it('keeps a single retry pending and allows another after failure', async () => 
   await screen.findByText('Book 50');
   expect(fetchPage).toHaveBeenCalledTimes(4);
 });
+
+function sejongPage(offset: number) {
+  return Response.json({
+    items: [
+      {
+        library: 'sejong',
+        id: `KMO00${offset}`,
+        title: `Sejong ${offset}`,
+        author: 'Author',
+        branchVolumes: [],
+      },
+    ],
+    meta: { offset, max: 10, totalCount: 11, hasMore: offset === 0 },
+  });
+}
+
+it('isolates late arrivals and starts each catalog at its first page on return', async () => {
+  const { fetchPage, scrollToEnd } = renderPage();
+  let release!: (response: Response) => void;
+  fetchPage
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        release = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(sejongPage(0))
+    .mockResolvedValueOnce(sejongPage(10))
+    .mockResolvedValueOnce(page(0))
+    .mockResolvedValueOnce(sejongPage(0));
+  await screen.findByText('Book 0');
+  scrollToEnd();
+  await waitFor(() => expect(fetchPage).toHaveBeenCalledTimes(2));
+  const sejong = screen.getByRole('button', { name: '국립세종도서관' });
+  fireEvent.click(sejong);
+  await screen.findByText('Sejong 0');
+  expect(screen.getByText('대출 가능 여부 확인 불가')).toBeTruthy();
+  release(page(50));
+  scrollToEnd();
+  await screen.findByText('Sejong 10');
+  expect(screen.queryByText(/Book /)).toBeNull();
+  const params = new URL(fetchPage.mock.calls[3][0], 'https://example.org')
+    .searchParams;
+  expect(Object.fromEntries(params)).toMatchObject({
+    library: 'sejong',
+    max: '10',
+    offset: '10',
+  });
+  fireEvent.click(
+    screen.getByRole('button', { name: '한국교원대학교 도서관' }),
+  );
+  await screen.findByText('Book 0');
+  expect(screen.queryByText('Book 50')).toBeNull();
+  fireEvent.click(sejong);
+  await screen.findByText('Sejong 0');
+  expect(screen.queryByText('Sejong 10')).toBeNull();
+  fetchPage.mockResolvedValueOnce(Response.json({ item: {} }));
+  fireEvent.click(screen.getByRole('button', { name: '대출 예정' }));
+  await screen.findByText('대출 예정에 추가했어요.');
+  const [url, request] = fetchPage.mock.lastCall ?? [];
+  expect(url).toBe('/api/planned-loans');
+  expect(JSON.parse(request.body)).toMatchObject({
+    library: 'sejong',
+    catalogId: 'KMO000',
+    source: 'new_books',
+  });
+});
+
+it('distinguishes an empty Sejong catalog from an upstream failure', async () => {
+  const { fetchPage } = renderPage();
+  fetchPage
+    .mockResolvedValueOnce(Response.json({}, { status: 502 }))
+    .mockResolvedValueOnce(
+      Response.json({ items: [], meta: { totalCount: 0, hasMore: false } }),
+    );
+  await screen.findByText('Book 0');
+  fireEvent.click(screen.getByRole('button', { name: '국립세종도서관' }));
+  const empty = '해당 기간에 신착 도서가 없습니다.';
+  await screen.findByText('신착 도서 목록을 불러오지 못했습니다.');
+  expect(screen.queryByText(empty)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '신착 도서 새로고침' }));
+  await screen.findByText(empty);
+  expect(screen.queryByRole('alert')).toBeNull();
+});

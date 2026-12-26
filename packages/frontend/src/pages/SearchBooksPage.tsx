@@ -22,11 +22,12 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { ExternalSearchResultItem, SearchBookItem } from '../api';
+import { useSearchParams } from 'react-router-dom';
+import type { ExternalSearchResultItem, Library, SearchBookItem } from '../api';
 import { searchBooks, searchExternalBooks } from '../api';
 import { buildFromExternalItem } from '../bookRequestPayload';
 import { BookDetailModal } from '../components/BookDetailModal';
+import { CatalogSelector } from '../components/CatalogSelector';
 import { ExternalBookCard } from '../components/ExternalBookCard';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
@@ -36,8 +37,6 @@ import { usePlannedLoanMutation } from '../hooks/usePlannedLoanMutation';
 import { buildFromSearch } from '../plannedLoanPayload';
 
 // Trace: spec_id: SPEC-search-001, SPEC-loan-plan-001, task_id: TASK-042, TASK-043
-
-const MAX_RESULTS_PER_PAGE = 20;
 
 function SearchBookCard({
   book,
@@ -80,7 +79,11 @@ function SearchBookCard({
   const renderAvailability = () => {
     const availability = book.availability;
     if (!availability) {
-      return null;
+      return book.library === 'sejong' ? (
+        <Typography variant="caption" color="text.secondary">
+          대출 가능 여부 확인 불가
+        </Typography>
+      ) : null;
     }
 
     if (availability.status === 'available') {
@@ -203,12 +206,14 @@ function SearchBookCard({
           {book.materialType && (
             <Chip label={book.materialType} size="small" variant="outlined" />
           )}
-          <Chip
-            label={branchInfo}
-            size="small"
-            color="primary"
-            variant="outlined"
-          />
+          {book.library !== 'sejong' && (
+            <Chip
+              label={branchInfo}
+              size="small"
+              color="primary"
+              variant="outlined"
+            />
+          )}
         </Stack>
 
         <Box sx={{ mt: 0.5 }}>{renderAvailability()}</Box>
@@ -237,9 +242,11 @@ function validatePageParam(pageStr: string | null): number {
 }
 
 export default function SearchBooksPage() {
-  const _navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const library: Library =
+    searchParams.get('library') === 'sejong' ? 'sejong' : 'knue';
+  const pageSize = library === 'sejong' ? 10 : 20;
   const queryParam = searchParams.get('q') || '';
   const pageParam = validatePageParam(searchParams.get('page'));
   const [searchInput, setSearchInput] = useState(queryParam);
@@ -250,21 +257,19 @@ export default function SearchBooksPage() {
     setSearchInput(queryParam);
   }, [queryParam]);
 
-  const offset = (pageParam - 1) * MAX_RESULTS_PER_PAGE;
+  const offset = (pageParam - 1) * pageSize;
 
   const { data, isLoading, isError, isSuccess, refetch } = useQuery({
-    queryKey: ['search', queryParam, offset],
-    queryFn: () => searchBooks(queryParam, MAX_RESULTS_PER_PAGE, offset),
+    queryKey: ['search', library, queryParam, offset],
+    queryFn: () => searchBooks(queryParam, pageSize, offset, library),
     enabled: !!queryParam.trim(),
-    placeholderData: (previousData, previousQuery) => {
-      const previousQueryParam = previousQuery?.queryKey[1];
-      // 새 검색어인 경우 placeholderData를 사용하지 않아 isLoading 상태가 되도록 함
-      if (queryParam !== previousQueryParam) {
-        return undefined;
-      }
-      // 페이지네이션인 경우 이전 데이터를 유지
-      return previousData;
-    },
+    // A quick catalog round trip can leave the last successful page in memory.
+    placeholderData: (previousData, previousQuery) =>
+      pageParam > 1 &&
+      previousQuery?.queryKey[1] === library &&
+      previousQuery.queryKey[2] === queryParam
+        ? previousData
+        : undefined,
   });
 
   const {
@@ -278,7 +283,11 @@ export default function SearchBooksPage() {
   // request a book the library does not hold. Gate on the total match count,
   // not the current page — an out-of-range page (e.g. ?page=999) has an empty
   // items array even when the library does hold the book.
-  const knueEmpty = !!data && data.meta.totalCount === 0 && !!queryParam.trim();
+  const knueEmpty =
+    library === 'knue' &&
+    isSuccess &&
+    data.meta.totalCount === 0 &&
+    !!queryParam.trim();
 
   const {
     data: externalData,
@@ -309,14 +318,14 @@ export default function SearchBooksPage() {
       if (isError) void refetch();
       else if (knueEmpty && externalIsError) void refetchExternal();
     }
-    setSearchParams({ q: query, page: '1' });
+    setSearchParams({ library, q: query, page: '1' });
   };
 
   const handlePageChange = (
     _event: React.ChangeEvent<unknown>,
     page: number,
   ) => {
-    setSearchParams({ q: queryParam, page: page.toString() });
+    setSearchParams({ library, q: queryParam, page: page.toString() });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -336,7 +345,7 @@ export default function SearchBooksPage() {
     : closeFeedback;
 
   const totalPages = data?.meta.totalCount
-    ? Math.ceil(data.meta.totalCount / MAX_RESULTS_PER_PAGE)
+    ? Math.ceil(data.meta.totalCount / pageSize)
     : 0;
 
   return (
@@ -344,6 +353,12 @@ export default function SearchBooksPage() {
       <Header title="도서 검색" />
 
       <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
+        <CatalogSelector
+          library={library}
+          onChange={(next) =>
+            setSearchParams({ library: next, q: queryParam, page: '1' })
+          }
+        />
         <Box component="form" onSubmit={handleSearch} sx={{ mb: 4, mt: 3 }}>
           <TextField
             fullWidth
@@ -413,15 +428,21 @@ export default function SearchBooksPage() {
               </Box>
             )}
 
-            {data.meta.totalCount === 0 ? (
+            {data.meta.totalCount === 0 &&
+              library === 'sejong' &&
+              isSuccess && (
+                <Typography align="center" color="text.secondary">
+                  국립세종도서관에 검색 결과가 없습니다.
+                </Typography>
+              )}
+
+            {knueEmpty && (
               <Box>
-                {isSuccess && (
-                  <Box
-                    sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}
-                  >
-                    <Typography>학교 도서관에 없는 책이에요.</Typography>
-                  </Box>
-                )}
+                <Box
+                  sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}
+                >
+                  <Typography>학교 도서관에 없는 책이에요.</Typography>
+                </Box>
 
                 {externalLoading && (
                   <Box
@@ -460,23 +481,22 @@ export default function SearchBooksPage() {
                   </>
                 )}
 
-                {isSuccess &&
-                  externalSuccess &&
-                  externalData.items.length === 0 && (
-                    <Box
-                      sx={{
-                        textAlign: 'center',
-                        py: 4,
-                        color: 'text.secondary',
-                      }}
-                    >
-                      <Typography>
-                        외부 검색에서도 결과를 찾지 못했어요.
-                      </Typography>
-                    </Box>
-                  )}
+                {externalSuccess && externalData.items.length === 0 && (
+                  <Box
+                    sx={{
+                      textAlign: 'center',
+                      py: 4,
+                      color: 'text.secondary',
+                    }}
+                  >
+                    <Typography>
+                      외부 검색에서도 결과를 찾지 못했어요.
+                    </Typography>
+                  </Box>
+                )}
               </Box>
-            ) : (
+            )}
+            {data.meta.totalCount > 0 && (
               <>
                 <Stack spacing={2} sx={{ mb: 4 }}>
                   {data.items.map((book) => (

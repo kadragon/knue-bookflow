@@ -23,10 +23,16 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
-import { getNewBooks, type NewBookItem, type NewBooksResponse } from '../api';
+import {
+  getNewBooks,
+  type Library,
+  type NewBookItem,
+  type NewBooksResponse,
+} from '../api';
 import { BookDetailModal } from '../components/BookDetailModal';
+import { CatalogSelector } from '../components/CatalogSelector';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
@@ -35,11 +41,12 @@ import { buildFromNewBook, summarizeBranches } from '../plannedLoanPayload';
 
 // Trace: spec_id: SPEC-new-books-001, SPEC-loan-plan-001, task_id: TASK-new-books, TASK-043, TASK-066
 
-function useNewBooks(days: number, max: number) {
+function useNewBooks(library: Library, days: number) {
+  const max = library === 'sejong' ? 10 : 50;
   return useInfiniteQuery({
-    queryKey: ['newBooks', days, max],
+    queryKey: ['newBooks', library, days, max],
     queryFn: ({ pageParam }: { pageParam: number }) =>
-      getNewBooks(days, max, pageParam),
+      getNewBooks(days, max, pageParam, library),
     staleTime: 1000 * 60 * 5, // 5 minutes
     getNextPageParam: (lastPage: NewBooksResponse) => {
       return lastPage.meta.hasMore
@@ -86,7 +93,10 @@ function NewBookCard({
   isSaving,
   onImageClick,
 }: NewBookCardProps) {
-  const branchSummary = summarizeBranches(book.branchVolumes);
+  const branchSummary =
+    book.library === 'sejong'
+      ? '대출 가능 여부 확인 불가'
+      : summarizeBranches(book.branchVolumes);
 
   return (
     <Card
@@ -231,6 +241,8 @@ function EmptyState({ filtered }: { filtered: boolean }) {
 }
 
 export default function NewBooksPage() {
+  const queryClient = useQueryClient();
+  const [library, setLibrary] = useState<Library>('knue');
   const [days, setDays] = useState(30);
   const [search, setSearch] = useState('');
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
@@ -245,7 +257,7 @@ export default function NewBooksPage() {
     hasNextPage,
     isFetching,
     isFetchingNextPage,
-  } = useNewBooks(days, 50);
+  } = useNewBooks(library, days);
   const {
     mutate: planMutate,
     isPending: isPlanPending,
@@ -310,6 +322,15 @@ export default function NewBooksPage() {
       />
 
       <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
+        <CatalogSelector
+          library={library}
+          onChange={(next) => {
+            // A cached infinite query would restore every previously loaded page.
+            queryClient.removeQueries({ queryKey: ['newBooks', next] });
+            if (next === 'sejong' && days === 180) setDays(30);
+            setLibrary(next);
+          }}
+        />
         {/* Filters */}
         <Box
           sx={{
@@ -340,7 +361,9 @@ export default function NewBooksPage() {
               <MenuItem value={30}>최근 30일</MenuItem>
               <MenuItem value={60}>최근 60일</MenuItem>
               <MenuItem value={90}>최근 90일</MenuItem>
-              <MenuItem value={180}>최근 180일</MenuItem>
+              {library === 'knue' && (
+                <MenuItem value={180}>최근 180일</MenuItem>
+              )}
             </Select>
           </FormControl>
         </Box>

@@ -17,6 +17,7 @@ import type {
   DueStatus,
   ExternalSearchResponse,
   ExternalSearchResultItem,
+  Library,
   LoanState,
   NewBookItem,
   NewBooksResponse,
@@ -61,6 +62,7 @@ export type {
   DueStatus,
   ExternalSearchResponse,
   ExternalSearchResultItem,
+  Library,
   LoanState,
   NewBookItem,
   NewBooksResponse,
@@ -220,9 +222,10 @@ export const getNewBooks = async (
   days: number = 30,
   max: number = 50,
   offset: number = 0,
+  library: Library = 'knue',
 ): Promise<NewBooksResponse> => {
   const res = await fetch(
-    `/api/new-books?days=${days}&max=${max}&offset=${offset}`,
+    `/api/new-books?library=${library}&days=${days}&max=${max}&offset=${offset}`,
     {
       headers: { Accept: 'application/json' },
     },
@@ -257,8 +260,10 @@ export const searchBooks = async (
   query: string,
   max: number = 20,
   offset: number = 0,
+  library: Library = 'knue',
 ): Promise<SearchBooksResponse> => {
   const params = new URLSearchParams({
+    library,
     query,
     max: max.toString(),
     offset: offset.toString(),
