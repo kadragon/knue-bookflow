@@ -411,6 +411,7 @@ async function handleRenewalThenNotify(
   cronExpr: string,
   env: Env,
 ): Promise<void> {
+  const syncStartedAt = Date.now();
   const ownerSyncFailed = await runDailyReaders(env, repo, (userId) =>
     runLibraryPhases(env, userId, cronExpr),
   );
@@ -420,7 +421,7 @@ async function handleRenewalThenNotify(
   await recordPhases(
     repo,
     await measurePhase('due_soon_broadcast', cronExpr, () =>
-      handleDueSoonBroadcast(env),
+      handleDueSoonBroadcast(env, syncStartedAt),
     ),
   );
 }
@@ -437,13 +438,16 @@ const DUE_SOON_PHASE_RESULTS: Record<DueSoonBroadcastOutcome, PhaseResult> = {
 /**
  * Due-soon books broadcast handler (Telegram)
  */
-async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
+async function handleDueSoonBroadcast(
+  env: Env,
+  syncStartedAt: number,
+): Promise<PhaseResult> {
   console.log(
     `[DueSoonBroadcast] Starting due-soon broadcast at ${new Date().toISOString()}`,
   );
 
   try {
-    const outcome = await broadcastDueSoonBooks(env);
+    const outcome = await broadcastDueSoonBooks(env, { syncStartedAt });
     const result = DUE_SOON_PHASE_RESULTS[outcome];
     console.log(`[DueSoonBroadcast] ${result.status}: ${result.detail}`);
     return result;

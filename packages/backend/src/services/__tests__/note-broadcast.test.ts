@@ -239,8 +239,17 @@ describe('formatDueSoonMessage', () => {
 });
 
 describe('broadcastDueSoonBooks', () => {
-  const linksDb = (results: { userId: number; chatId: number }[]) => {
+  const linksDb = (
+    results: { userId: number; chatId: number }[],
+    account = (_userId: number, _library: string): unknown => ({
+      state: 'connected',
+      lastSyncResult: 'success',
+    }),
+  ) => {
     const prepare = vi.fn(() => ({
+      bind: (userId: number, library: string) => ({
+        first: async () => account(userId, library),
+      }),
       all: async () => ({ results: [...results] }),
     }));
     return { prepare } as unknown as D1Database;
@@ -396,7 +405,8 @@ describe('broadcastDueSoonBooks', () => {
   });
 
   describe('recipients', () => {
-    const accepted = async () => Response.json({ result: { message_id: 1 } });
+    const accepted = async (_url?: unknown, _init?: RequestInit) =>
+      Response.json({ result: { message_id: 1 } });
 
     // Each reader has one loan titled after their user id.
     const findDueSoonBooks = async (userId: number): Promise<BookRecord[]> => [
@@ -423,6 +433,76 @@ describe('broadcastDueSoonBooks', () => {
         return [body.chat_id, body.text.match(/loan\d+/)[0]];
       });
 
+    it.each([
+      ['disconnected', null, '연결 해제'],
+      ['suspended', 'failure', '로그인 확인 필요'],
+      ['connected', 'failure', '최근 동기화 실패'],
+      ['connected', null, '동기화 기록 없음'],
+      [
+        'connected',
+        'success',
+        '이번 동기화 미확인 · 마지막 확인 2025\\-01\\-16',
+      ],
+      ['suspended', 'success', '로그인 확인 필요 · 마지막 확인 2025\\-01\\-16'],
+    ])(
+      'marks only the stale library for one reader (%s, %s)',
+      async (state, lastSyncResult, reason) => {
+        const DB = linksDb([{ userId: 2, chatId: 20 }], (id, library) =>
+          id === OWNER_USER_ID && library === 'sejong'
+            ? {
+                state,
+                lastSyncResult,
+                lastSyncAt: lastSyncResult ? '2025-01-15T16:00:00Z' : null,
+              }
+            : {
+                state: 'connected',
+                lastSyncResult: 'success',
+                lastSyncAt: '2025-01-16T03:00:01Z',
+              },
+        );
+        const fetchFn = vi.fn(accepted);
+        const booksFor = async (id: number): Promise<BookRecord[]> => {
+          const [book] = await findDueSoonBooks(id);
+          return [book, { ...book, library: 'sejong', title: 'A_B' }];
+        };
+        await broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          {
+            fetchFn,
+            syncStartedAt: Date.parse('2025-01-16T03:00:00Z'),
+            bookRepository: { findDueSoonBooks: booksFor },
+          },
+        );
+        const messages = fetchFn.mock.calls.map((call) =>
+          JSON.parse(call[1]?.body as string),
+        );
+        expect(messages.map((m) => m.chat_id)).toEqual(['chat', 20]);
+        expect(messages[0].parse_mode).toBe('MarkdownV2');
+        expect(messages[0].text).toBe(
+          formatDueSoonMessage(await booksFor(1)) +
+            `\n\n⚠️ 국립세종도서관 · ${reason}\n대출 정보가 달라졌을 수 있어요\\. 도서관에서 확인해 주세요\\.`,
+        );
+        expect(messages[1].text).toBe(formatDueSoonMessage(await booksFor(2)));
+      },
+    );
+
+    it('sends stored loans before reporting an account lookup failure', async () => {
+      const DB = linksDb([], () => {
+        throw new Error('status unavailable');
+      });
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow('status unavailable');
+      expect(deliveries(fetchFn)).toEqual([['chat', 'loan1']]);
+      expect(
+        JSON.parse(fetchFn.mock.calls[0][1]?.body as string).text,
+      ).toContain('⚠️ 한국교원대학교 도서관 · 연결 상태 확인 불가');
+    });
+
     it.each(['', '20'])(
       'keeps a member chat private when the legacy value is "%s"',
       async (legacy) => {
@@ -434,7 +514,10 @@ describe('broadcastDueSoonBooks', () => {
         );
         expect(outcome).toBe('sent');
         expect(deliveries(fetchFn)).toEqual([[20, 'loan2']]);
-        expect(DB.prepare).toHaveBeenCalledTimes(1);
+        expect(DB.prepare).toHaveBeenCalledTimes(2);
+        expect(DB.prepare).toHaveBeenCalledWith(
+          expect.stringContaining('FROM library_accounts'),
+        );
       },
     );
 
