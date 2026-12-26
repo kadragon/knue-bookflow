@@ -109,6 +109,12 @@ Only with explicit recovery approval, `bun run --cwd packages/backend cf d1 time
 2. Merge a reviewed PR with green CI. Workers Builds runs `npm run build && npm run db:migrate` at `/` on `main`, then `npm run deploy`. This applies pending migrations to production before releasing the Worker. Do not run migrations or deploy manually after merge.
 3. Verify the build for the merge commit, the active Worker version, bindings, route and daily `0 3 * * *` cron. Check migration history even if deployment failed. Without credentials, expect Access protection on `/api/books` and 404 on `/api/calendar.ics` without a token. Verify the next scheduled sync separately.
 
+### Deployment conflicts
+
+After a dashboard or API change, including secret maintenance, check the active version and compare the live settings with the reviewed configuration before merging. In unattended builds, `cf deploy` can refuse an upload after a script API deployment or a conflicting dashboard edit. The migration step may already have completed.
+
+If the upload stops with a conflict, check the build log, applied migrations and active traffic before retrying. Keep the compatible Worker serving. Compare the reported differences with the intended routes, cron, placement, bindings and observability. Check secret names only. Preserve intentional changes in a reviewed PR. If a remote correction or override is needed, stop for owner approval. Never add `--force` to the automatic deploy script. Once the conflict is resolved, verify the next Workers Build and repeat the production checks above.
+
 ### Rollback
 
 Inspect `bun run --cwd packages/backend cf workers deployments list --worker knue-bookflow`. Identify the previous good **version_id** and confirm its secrets and schema are still compatible. With rollback approval, replace `VERSION_UUID` below and direct traffic to that version. Keep the deployment checks enabled.
