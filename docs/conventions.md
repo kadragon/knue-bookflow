@@ -15,7 +15,7 @@ Only what Biome / TypeScript / Vitest don't already enforce.
 | D1 columns            | `snake_case`                                   | `read_status`, `discharge_date`, `isbn13` |
 | TypeScript fields     | `camelCase`; map at the repo boundary          | `readStatus`, `dischargeDate`             |
 | Env vars / secrets    | `SCREAMING_SNAKE_CASE`                         | `TELEGRAM_BOT_TOKEN`                      |
-| Cron handler branches | switch on `event.cron === NOTE_BROADCAST_CRON` | constants in `services/note-broadcast.ts` |
+| Cron handler branches | switch on `event.cron === DAILY_CRON`          | constants in `services/note-broadcast.ts` |
 
 ## Code Style
 
@@ -56,7 +56,7 @@ export function createBookRepository(db: D1Database) {
 ### Scheduled pipelines
 
 - All durable work goes inside `ctx.waitUntil(...)`.
-- One `waitUntil` per logical task (e.g. broadcast vs. renewal). Keep them independent.
+- The daily cron uses one `waitUntil` whose phases run in order: renewal, sync, due-soon alert. A failed phase is recorded and does not stop the next one.
 - Top-level `scheduled()` switches on `event.cron`; unknown cron logs and returns.
 
 ### Error handling

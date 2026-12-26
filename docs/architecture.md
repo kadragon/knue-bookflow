@@ -80,12 +80,12 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 
 ## Scheduled & External Surfaces
 
-| Surface                                                                                | Entry                       | Notes                                                         |
-| -------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
-| Cron `0 3 * * *` UTC (12:00 KST)                                                       | `scheduled()` in `index.ts` | Runs due-soon broadcast + renewal pipeline in `ctx.waitUntil` |
-| `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/isbn/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`                |
-| `POST /trigger`                                                                        | sync-handler                | Manual sync entrypoint (admin only)                           |
-| Static assets                                                                          | `[assets] ASSETS`           | Frontend dist served from Worker                              |
+| Surface                                                                                | Entry                       | Notes                                                   |
+| -------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------- |
+| Cron `0 3 * * *` UTC (12:00 KST)                                                       | `scheduled()` in `index.ts` | Runs renewal → sync → due-soon alert in `ctx.waitUntil` |
+| `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/isbn/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`          |
+| `POST /trigger`                                                                        | sync-handler                | Manual renewal → sync (admin only)                      |
+| Static assets                                                                          | `[assets] ASSETS`           | Frontend dist served from Worker                        |
 
 ## Key Abstractions
 
