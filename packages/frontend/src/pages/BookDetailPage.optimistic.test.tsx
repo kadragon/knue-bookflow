@@ -1,7 +1,7 @@
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookItem } from '../api';
 import theme from '../theme';
@@ -93,6 +93,39 @@ describe('BookDetailPage optimistic read-status', () => {
       },
     );
   }
+
+  it('clears the note draft on a direct switch to another cached book', () => {
+    const client = new QueryClient();
+    for (const dbId of [1, 2]) {
+      client.setQueryData(['book', dbId], {
+        book: makeBook({ dbId, title: `Book ${dbId}` }),
+        notes: [],
+      });
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <ThemeProvider theme={theme}>
+          <MemoryRouter initialEntries={['/books/1']}>
+            <Link to="/books/2">Switch books</Link>
+            <Routes>
+              <Route path="/books/:id" element={<BookDetailPage />} />
+            </Routes>
+          </MemoryRouter>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByText('+ 노트 추가'));
+    fireEvent.change(screen.getByLabelText(/내용/), {
+      target: { value: 'First book only' },
+    });
+    expect(screen.getByDisplayValue('First book only')).toBeDefined();
+
+    fireEvent.click(screen.getByText('Switch books'));
+    expect(screen.getByText('Book 2')).toBeDefined();
+    expect(screen.queryByDisplayValue('First book only')).toBeNull();
+    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+  });
 
   it('hides the download action when there are no notes', async () => {
     mockDetail(Promise.resolve(new Response()));
