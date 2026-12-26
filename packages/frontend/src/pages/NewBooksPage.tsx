@@ -233,6 +233,7 @@ export default function NewBooksPage() {
   const {
     data,
     isLoading,
+    isSuccess,
     isError,
     refetch,
     fetchNextPage,
@@ -362,7 +363,7 @@ export default function NewBooksPage() {
         )}
 
         {/* Empty state */}
-        {!isLoading && filteredBooks.length === 0 && <EmptyState />}
+        {isSuccess && filteredBooks.length === 0 && <EmptyState />}
 
         {/* Book grid */}
         {!isLoading && filteredBooks.length > 0 && (

@@ -62,6 +62,7 @@ interface NoteEditorProps {
   editor: ReturnType<typeof useNoteEditor>;
   notes: NoteItem[];
   isLoading?: boolean;
+  showEmptyState?: boolean;
 }
 
 /**
@@ -72,6 +73,7 @@ export function NoteEditor({
   editor,
   notes,
   isLoading = false,
+  showEmptyState = true,
 }: NoteEditorProps) {
   const {
     isFormOpen,
@@ -160,9 +162,11 @@ export function NoteEditor({
             <CircularProgress />
           </Box>
         ) : notes.length === 0 ? (
-          <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-            <Typography>아직 작성된 노트가 없습니다.</Typography>
-          </Box>
+          showEmptyState && (
+            <Box sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+              <Typography>아직 작성된 노트가 없습니다.</Typography>
+            </Box>
+          )
         ) : (
           <Stack spacing={2} sx={NOTES_LIST_SX}>
             {notes.map((note) => (

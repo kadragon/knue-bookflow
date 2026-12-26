@@ -135,7 +135,7 @@ export default function BookRequestsPage() {
     removedMessage: '신청 목록에서 제거했습니다.',
   });
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, isSuccess } = useQuery({
     queryKey: ['book-requests'],
     queryFn: getBookRequests,
     staleTime: 30 * 1000,
@@ -174,7 +174,7 @@ export default function BookRequestsPage() {
           </Alert>
         )}
 
-        {!isLoading && items.length === 0 && (
+        {isSuccess && items.length === 0 && (
           <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
             <LibraryAddIcon sx={{ fontSize: 64, opacity: 0.3, mb: 2 }} />
             <Typography variant="h6" gutterBottom>

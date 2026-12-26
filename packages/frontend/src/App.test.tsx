@@ -1309,26 +1309,62 @@ describe('App Component', () => {
     },
   );
 
-  it('keeps the add form available when shelf notes fail to load', async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url === '/api/me') return Response.json({ isAdmin: false });
-      if (url === '/api/books/1/notes') {
-        return Response.json({ error: 'Load failed' }, { status: 500 });
-      }
-      return Response.json({ items: [createBook()] });
+  describe.each([
+    ['/', '책장이 비어 있어요. 새로 대출된 책이 여기에 나타납니다.'],
+    ['/new-books', '해당 기간에 신착 도서가 없습니다.'],
+    ['/planned', '대출 예정인 책이 없습니다.'],
+    ['/requests', '신청한 책이 없습니다.'],
+  ])('list at %s', (path, emptyMessage) => {
+    function openList(status: number) {
+      window.history.replaceState(null, '', path);
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (status !== 200)
+          return Response.json({ error: 'offline' }, { status });
+        return Response.json({
+          items: [],
+          meta: { totalCount: 0, hasMore: false },
+        });
+      });
+      renderApp();
+    }
+
+    it('shows the error without claiming the list is empty', async () => {
+      openList(500);
+      await screen.findByRole('alert');
+      expect(screen.queryByText(emptyMessage)).toBeNull();
     });
-    renderApp();
-    fireEvent.click(await screen.findByText('작성'));
 
-    expect(screen.getByRole('progressbar')).toBeDefined();
-    expect(screen.getByText('+ 노트 추가')).toBeDefined();
-    expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
-
-    expect(await screen.findByText('Load failed')).toBeDefined();
-    expect(screen.queryByRole('progressbar')).toBeNull();
-    expect(screen.getByText('+ 노트 추가')).toBeDefined();
-    expect(screen.getByText('아직 작성된 노트가 없습니다.')).toBeDefined();
+    it('shows the empty message after a successful empty response', async () => {
+      openList(200);
+      await screen.findByText(emptyMessage);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
   });
+
+  it.each([0, 1])(
+    'keeps the add form available when shelf notes fail to load (count %i)',
+    async (noteCount) => {
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (url === '/api/books/1/notes') {
+          return Response.json({ error: 'Load failed' }, { status: 500 });
+        }
+        return Response.json({ items: [createBook({ noteCount })] });
+      });
+      renderApp();
+      fireEvent.click(await screen.findByText(noteCount ? '보기' : '작성'));
+
+      expect(screen.getByRole('progressbar')).toBeDefined();
+      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
+
+      expect(await screen.findByText('Load failed')).toBeDefined();
+      expect(screen.queryByRole('progressbar')).toBeNull();
+      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
+    },
+  );
 
   it('renders without crashing', () => {
     renderApp();
