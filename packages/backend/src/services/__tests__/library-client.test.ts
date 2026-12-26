@@ -53,6 +53,23 @@ describe('LibraryClient', () => {
       );
     });
 
+    it('does not follow a login redirect with credentials', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { Location: 'https://synthetic.invalid/' },
+        }),
+      );
+      await expect(
+        client.login({ loginId: 'user', password: 'pass' }),
+      ).rejects.toMatchObject({ statusCode: 307 });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ redirect: 'manual' }),
+      );
+    });
+
     it('should throw error on invalid credentials', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
@@ -71,11 +88,6 @@ describe('LibraryClient', () => {
     });
 
     it('should throw error on network failure', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: false,
-        status: 500,
-      });
-      // retry attempt
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 500,
@@ -936,7 +948,7 @@ describe('LibraryClient', () => {
     );
 
     it.each([
-      { name: 'login', attempts: 2, run: operations[0].run },
+      { name: 'login', attempts: 1, run: operations[0].run },
       { name: 'getBiblioItems', attempts: 3, run: operations[7].run },
     ])('$name stops after $attempts attempts on 5xx', async (operation) => {
       mockFetch.mockResolvedValue({ ok: false, status: 503 });
@@ -957,7 +969,7 @@ describe('LibraryClient', () => {
       });
 
       it.each([
-        { operation: operations[0], attempts: 2 },
+        { operation: operations[0], attempts: 1 },
         { operation: operations[4], attempts: 1 },
         { operation: operations[7], attempts: 3 },
       ])(

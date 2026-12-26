@@ -7,6 +7,7 @@
  */
 
 import type { Library, PlannedLoanRecord } from '../types';
+import { jobGuard } from './library-account-repository';
 
 type NewPlannedLoan = Omit<
   PlannedLoanRecord,
@@ -25,7 +26,13 @@ const PLANNED_LOAN_CONFLICT =
   /UNIQUE constraint failed: planned_loans\.user_id, planned_loans\.library, planned_loans\.catalog_id/;
 
 export class PlannedLoanRepository {
-  constructor(private db: D1Database) {}
+  private readonly guard: ReturnType<typeof jobGuard>;
+  constructor(
+    private db: D1Database,
+    jobId?: string,
+  ) {
+    this.guard = jobGuard(jobId);
+  }
 
   async findAll(userId: number): Promise<PlannedLoanRecord[]> {
     const result = await this.db
@@ -103,7 +110,7 @@ export class PlannedLoanRepository {
       mode === 'sync'
         ? `WHERE NOT EXISTS (
            SELECT 1 FROM planned_loan_dismissals WHERE user_id = ? AND library = ? AND catalog_id = ?
-         )`
+         ) AND ${this.guard.sql}`
         : '';
     return this.db
       .prepare(
@@ -127,7 +134,9 @@ export class PlannedLoanRepository {
         record.branch_volumes,
         now,
         now,
-        ...(mode === 'sync' ? [userId, record.library, record.catalog_id] : []),
+        ...(mode === 'sync'
+          ? [userId, record.library, record.catalog_id, ...this.guard.values]
+          : []),
       )
       .first<PlannedLoanRecord>()
       .catch((error: unknown) => {
@@ -174,7 +183,7 @@ export class PlannedLoanRepository {
       return 0;
     }
 
-    const BATCH_SIZE = 98; // Reserve two of the 100 D1 parameters for user and library.
+    const BATCH_SIZE = 98 - this.guard.values.length; // Reserve two of the 100 D1 parameters for user and library.
     const statements: D1PreparedStatement[] = [];
 
     for (let i = 0; i < catalogIds.length; i += BATCH_SIZE) {
@@ -183,9 +192,9 @@ export class PlannedLoanRepository {
       statements.push(
         this.db
           .prepare(
-            `DELETE FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id IN (${placeholders})`,
+            `DELETE FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id IN (${placeholders})${this.guard.values.length ? ` AND ${this.guard.sql}` : ''}`,
           )
-          .bind(userId, library, ...chunk),
+          .bind(userId, library, ...chunk, ...this.guard.values),
       );
     }
 
@@ -196,6 +205,7 @@ export class PlannedLoanRepository {
 
 export function createPlannedLoanRepository(
   db: D1Database,
+  jobId?: string,
 ): PlannedLoanRepository {
-  return new PlannedLoanRepository(db);
+  return new PlannedLoanRepository(db, jobId);
 }

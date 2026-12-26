@@ -1,0 +1,102 @@
+import type { LibraryAccount } from '@knue-bookflow/shared';
+import { OWNER_USER_ID } from '../utils';
+import type { EncryptedCredentials } from './library-credentials';
+
+type Account = Pick<
+  LibraryAccount,
+  'state' | 'lastSyncAt' | 'lastSyncResult'
+> & { revision: number };
+
+const leaseSeconds = 60;
+const currentJob =
+  "library = 'knue' AND job_id = ? AND job_expires_at > unixepoch()";
+
+// Include the lease in the write itself so an edit cannot race a prior check.
+export function jobGuard(jobId?: string) {
+  return jobId
+    ? {
+        sql: `EXISTS (SELECT 1 FROM library_accounts WHERE user_id = ? AND ${currentJob})`,
+        values: [OWNER_USER_ID, jobId],
+      }
+    : { sql: '1', values: [] };
+}
+
+export function createLibraryAccountRepository(db: D1Database) {
+  return {
+    get(userId: number) {
+      return db
+        .prepare(`SELECT state, revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult
+         FROM library_accounts WHERE user_id = ? AND library = 'knue'`)
+        .bind(userId)
+        .first<Account>();
+    },
+    async save(userId: number, revision: number, value: EncryptedCredentials) {
+      // A first registration can race a second registration or a disconnect.
+      const result = await db
+        .prepare(`INSERT INTO library_accounts
+        (user_id, library, state, ciphertext, iv, key_version)
+        VALUES (?, 'knue', 'connected', ?, ?, ?)
+        ON CONFLICT(user_id, library) DO UPDATE SET
+          state = 'connected', revision = revision + 1, ciphertext = excluded.ciphertext,
+          iv = excluded.iv, key_version = excluded.key_version, job_id = NULL, job_expires_at = NULL,
+          last_sync_at = NULL, last_sync_result = NULL
+        WHERE revision = ?`)
+        .bind(userId, value.ciphertext, value.iv, value.keyVersion, revision)
+        .run();
+      return result.meta.changes === 1;
+    },
+    async disconnect(userId: number) {
+      await db
+        .prepare(`INSERT INTO library_accounts (user_id, library, state)
+        VALUES (?, 'knue', 'disconnected')
+        ON CONFLICT(user_id, library) DO UPDATE SET
+          state = 'disconnected', revision = revision + 1, ciphertext = NULL, iv = NULL,
+          key_version = NULL, job_id = NULL, job_expires_at = NULL,
+          last_sync_at = NULL, last_sync_result = NULL
+        WHERE state <> 'legacy'`)
+        .bind(userId)
+        .run();
+    },
+    // A cancelled HTTP request may never release its lease. Active jobs
+    // extend it before library requests and bounded metadata batches.
+    claim(jobId: string) {
+      return db
+        .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + ${leaseSeconds}
+         WHERE user_id = ? AND library = 'knue' AND state IN ('connected','legacy')
+           AND (job_id IS NULL OR job_expires_at <= unixepoch())
+         RETURNING state, ciphertext, iv, key_version AS keyVersion`)
+        .bind(jobId, OWNER_USER_ID)
+        .first<
+          ({ state: 'connected' } & EncryptedCredentials) | { state: 'legacy' }
+        >();
+    },
+    async extend(jobId: string) {
+      return !!(await db
+        .prepare(
+          `UPDATE library_accounts SET job_expires_at = unixepoch() + ${leaseSeconds} WHERE user_id = ? AND ${currentJob} RETURNING 1`,
+        )
+        .bind(OWNER_USER_ID, jobId)
+        .first());
+    },
+    async finish(
+      jobId: string,
+      result: 'success' | 'failure',
+      rejected = false,
+    ) {
+      const update = await db
+        .prepare(`UPDATE library_accounts SET job_id = NULL, job_expires_at = NULL,
+        state = CASE WHEN ? THEN 'suspended' ELSE state END,
+        last_sync_at = ?, last_sync_result = ?
+        WHERE user_id = ? AND ${currentJob}`)
+        .bind(
+          Number(rejected),
+          new Date().toISOString(),
+          result,
+          OWNER_USER_ID,
+          jobId,
+        )
+        .run();
+      return update.meta.changes === 1;
+    },
+  };
+}

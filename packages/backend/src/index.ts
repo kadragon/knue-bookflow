@@ -24,6 +24,7 @@ import {
   handleGetLatestCronRuns,
 } from './handlers/cron-runs-handler';
 import { handleExternalSearch } from './handlers/external-search-handler';
+import { handleLibraryAccounts } from './handlers/library-accounts-handler';
 import { handleNewBooksApi } from './handlers/new-books-handler';
 import {
   handleCreateNote,
@@ -46,14 +47,17 @@ import {
   checkAndRenewBooks,
   createBookRepository,
   createCronRunRepository,
-  createKakaoClient,
-  createLibraryClient,
   DAILY_CRON,
   type DueSoonBroadcastOutcome,
   type ICronRunRepository,
+  LibraryApiError,
   logRenewalResults,
   type RenewalConfig,
 } from './services';
+import {
+  createOwnerLibraryJob,
+  InactiveLibraryJob,
+} from './services/owner-library-job';
 import type { CronPhase, Env } from './types';
 import {
   DEFAULT_RENEWAL_DAYS_BEFORE_DUE,
@@ -88,10 +92,10 @@ async function runPhase(
   let result: PhaseResult;
   try {
     result = await fn();
-  } catch (e) {
+  } catch {
     result = {
       status: 'failure',
-      detail: e instanceof Error ? e.message : String(e),
+      detail: 'Phase failed',
     };
   }
   const finishedAt = new Date().toISOString();
@@ -218,6 +222,11 @@ async function routeAuthenticatedRequest(
   user: AuthenticatedUser,
 ): Promise<Response | null> {
   const userId = user.id;
+
+  const accounts = url.pathname.match(
+    /^\/api\/library-accounts(?:\/([^/]+))?$/,
+  );
+  if (accounts) return handleLibraryAccounts(request, env, userId, accounts[1]);
 
   if (url.pathname === '/api/me' && request.method === 'GET') {
     return jsonResponse(
@@ -372,14 +381,7 @@ async function routeAuthenticatedRequest(
   // POST only - triggering task has side effects, violates REST if GET allowed
   if (url.pathname === '/trigger' && request.method === 'POST') {
     const repo = createCronRunRepository(env.DB as D1Database);
-    ctx.waitUntil(
-      (async () => {
-        await runPhase(repo, 'renewal', 'manual', () =>
-          handleScheduledRenewal(env),
-        );
-        await runPhase(repo, 'sync', 'manual', () => handleScheduledSync(env));
-      })(),
-    );
+    ctx.waitUntil(runLibraryPhases(repo, 'manual', env));
     return new Response(JSON.stringify({ message: 'Task triggered' }), {
       headers: { 'Content-Type': 'application/json' },
     });
@@ -397,11 +399,24 @@ async function handleRenewalThenNotify(
   cronExpr: string,
   env: Env,
 ): Promise<void> {
-  await runPhase(repo, 'renewal', cronExpr, () => handleScheduledRenewal(env));
-  await runPhase(repo, 'sync', cronExpr, () => handleScheduledSync(env));
+  await runLibraryPhases(repo, cronExpr, env);
   await runPhase(repo, 'due_soon_broadcast', cronExpr, () =>
     handleDueSoonBroadcast(env),
   );
+}
+
+type OwnerJob = ReturnType<typeof createOwnerLibraryJob>;
+
+async function runLibraryPhases(
+  repo: ICronRunRepository,
+  cronExpr: string,
+  env: Env,
+) {
+  const job = createOwnerLibraryJob(env);
+  await runPhase(repo, 'renewal', cronExpr, () =>
+    handleScheduledRenewal(env, job),
+  );
+  await runPhase(repo, 'sync', cronExpr, () => handleScheduledSync(env, job));
 }
 
 const DUE_SOON_PHASE_RESULTS: Record<DueSoonBroadcastOutcome, PhaseResult> = {
@@ -436,22 +451,27 @@ async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
 /**
  * Scheduled sync handler - syncs books from library to DB
  */
-async function handleScheduledSync(env: Env): Promise<PhaseResult> {
+async function handleScheduledSync(
+  env: Env,
+  job: OwnerJob,
+): Promise<PhaseResult> {
   console.log(
     `[ScheduledSync] Starting scheduled sync at ${new Date().toISOString()}`,
   );
 
   try {
-    const summary = await syncBooksCore(env);
+    const summary = await syncBooksCore(env, job);
     const detail = `added=${summary.added} updated=${summary.updated} unchanged=${summary.unchanged} returned=${summary.returned}`;
     console.log(
       `[ScheduledSync] Summary total=${summary.total_charges} ${detail}`,
     );
     return { status: 'success', detail };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[ScheduledSync] Sync failed:', error);
-    await sendScheduledSyncAlert(env, error);
+    if (error instanceof InactiveLibraryJob)
+      return { status: 'skipped', detail: 'Account unavailable' };
+    const message = 'Library sync failed';
+    console.error('[ScheduledSync]', message);
+    await sendScheduledSyncAlert(env);
     return { status: 'failure', detail: message };
   }
 }
@@ -459,20 +479,18 @@ async function handleScheduledSync(env: Env): Promise<PhaseResult> {
 /**
  * Scheduled renewal handler - checks for overdue/due-soon books and renews them
  */
-async function handleScheduledRenewal(env: Env): Promise<PhaseResult> {
+async function handleScheduledRenewal(
+  env: Env,
+  job: OwnerJob,
+): Promise<PhaseResult> {
   console.log(
     `[ScheduledRenewal] Starting scheduled renewal at ${new Date().toISOString()}`,
   );
 
   try {
-    const libraryClient = createLibraryClient();
-    await libraryClient.login({
-      loginId: env.LIBRARY_USER_ID,
-      password: env.LIBRARY_PASSWORD,
-    });
-
+    const libraryClient = await job.client();
     const charges = await libraryClient.getCharges();
-    const bookRepository = createBookRepository(env.DB);
+    const bookRepository = createBookRepository(env.DB, job.id);
 
     const config: RenewalConfig = {
       maxRenewCount: DEFAULT_RENEWAL_MAX_COUNT,
@@ -491,13 +509,19 @@ async function handleScheduledRenewal(env: Env): Promise<PhaseResult> {
       results.length === 0 ? 'skipped' : failCount > 0 ? 'failure' : 'success';
     return { status, detail };
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
+    if (error instanceof InactiveLibraryJob)
+      return { status: 'skipped', detail: 'Account unavailable' };
+    const message =
+      error instanceof LibraryApiError &&
+      error.message === 'Incomplete current charge list'
+        ? error.message
+        : 'Library renewal failed';
     console.error(`[ScheduledRenewal] Failed: ${message}`);
     return { status: 'failure', detail: message };
   }
 }
 
-async function sendScheduledSyncAlert(env: Env, error: unknown): Promise<void> {
+async function sendScheduledSyncAlert(env: Env): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) {
     console.warn(
       '[ScheduledSync] Telegram credentials missing; skipping alert',
@@ -505,8 +529,6 @@ async function sendScheduledSyncAlert(env: Env, error: unknown): Promise<void> {
     return;
   }
 
-  const message =
-    error instanceof Error ? error.message : 'Unknown scheduled sync error';
   const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
 
   try {
@@ -515,20 +537,17 @@ async function sendScheduledSyncAlert(env: Env, error: unknown): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: env.TELEGRAM_CHAT_ID,
-        text: `[ScheduledSync] Sync failed: ${message}`,
+        text: '[ScheduledSync] Library sync failed',
         disable_web_page_preview: true,
       }),
     });
 
     if (!response.ok) {
-      const details = await response.text().catch(() => '');
       console.error(
-        `[ScheduledSync] Telegram alert failed: ${response.status} ${response.statusText} ${details}`,
+        `[ScheduledSync] Telegram alert failed: ${response.status}`,
       );
     }
-  } catch (alertError) {
-    const alertMessage =
-      alertError instanceof Error ? alertError.message : 'Unknown error';
-    console.error(`[ScheduledSync] Telegram alert failed: ${alertMessage}`);
+  } catch {
+    console.error('[ScheduledSync] Telegram alert failed');
   }
 }

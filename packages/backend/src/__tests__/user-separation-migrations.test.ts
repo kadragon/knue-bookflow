@@ -296,3 +296,39 @@ it('preserves existing notes, draw history, and note ID allocation when making p
     db.close();
   }
 });
+
+it('adds only owner legacy access to a populated pre-account database', () => {
+  const db = new DatabaseSync(':memory:');
+  applyMigrations(db, before);
+  seedSingleUserData(db);
+  const migration = all.find((name) => name.endsWith('_library_accounts.sql'));
+  if (!migration) throw new Error('Missing account migration');
+  applyMigrations(
+    db,
+    all.filter((name) => name >= '0016' && name < migration),
+  );
+  db.exec("INSERT INTO users (id,email) VALUES (2,'reader@example.com')");
+  const existing = snapshot(db);
+  applyMigrations(db, [migration]);
+  expect(snapshot(db)).toEqual(existing);
+  expect(
+    rows(
+      db,
+      'SELECT user_id, library, state, ciphertext FROM library_accounts',
+    ),
+  ).toEqual([
+    { user_id: 1, library: 'knue', state: 'legacy', ciphertext: null },
+  ]);
+  expect(() =>
+    db.exec(
+      "INSERT INTO library_accounts(user_id,library,state) VALUES (2,'knue','legacy')",
+    ),
+  ).toThrow();
+  expect(() =>
+    db.exec(
+      "INSERT INTO library_accounts(user_id,library,state) VALUES (1,'knue','disconnected')",
+    ),
+  ).toThrow();
+  expect(rows(db, 'PRAGMA foreign_key_check')).toEqual([]);
+  db.close();
+});

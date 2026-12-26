@@ -44,6 +44,8 @@ interface PyxisRequest {
 }
 
 export class LibraryClient {
+  constructor(private readonly checkAccount?: () => Promise<void>) {}
+
   private session: SessionData | null = null;
 
   /**
@@ -56,15 +58,20 @@ export class LibraryClient {
       failure: 'Login failed',
       json: credentials,
       rejectedStatus: 401,
-      retries: 1,
+      retries: 0,
     });
 
+    if (
+      typeof body.data?.accessToken !== 'string' ||
+      !body.data.accessToken.trim()
+    ) {
+      throw new LibraryApiError('Unconfirmed login', 502);
+    }
     this.session = {
       accessToken: body.data.accessToken,
       cookies: this.extractCookies(headers),
     };
 
-    console.log(`[LibraryClient] Login successful for user: ${body.data.name}`);
     return this.session;
   }
 
@@ -167,9 +174,6 @@ export class LibraryClient {
       },
     );
 
-    console.log(
-      `[LibraryClient] Renewed charge ${chargeId}, new due date: ${body.data.dueDate}`,
-    );
     return body;
   }
 
@@ -318,7 +322,19 @@ export class LibraryClient {
 
     const body = received as T;
 
-    if (!body.success) {
+    if (body?.success !== true) {
+      // A structured negative login result must stop unattended attempts,
+      // even if Pyxis changes the rejection code. Do not infer a bad password
+      // from a maintenance notice, an invalid envelope or a failed transport.
+      if (
+        path === '/api/login' &&
+        (body?.success !== false ||
+          typeof body.code !== 'string' ||
+          !body.code.trim() ||
+          body.code === 'MAINTENANCE')
+      ) {
+        throw new LibraryApiError('Unconfirmed login', 502);
+      }
       throw new LibraryApiError(
         `${failure}: ${body.message}`,
         rejectedStatus,
@@ -390,6 +406,7 @@ export class LibraryClient {
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= retries; attempt++) {
+      await this.checkAccount?.();
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -398,6 +415,7 @@ export class LibraryClient {
           headers: rest.headers,
           body: rest.body,
           signal: controller.signal,
+          redirect: 'manual',
         });
 
         // Retry on 5xx only if attempts remain
@@ -459,6 +477,13 @@ export class LibraryApiError extends Error {
 /**
  * Create a new library client instance
  */
-export function createLibraryClient(): LibraryClient {
-  return new LibraryClient();
+export function createLibraryClient(
+  checkAccount?: () => Promise<void>,
+): LibraryClient {
+  return new LibraryClient(checkAccount);
+}
+
+// Only classify errors at the login boundary. A later 401 can mean session expiry.
+export function isLoginRejection(error: unknown) {
+  return error instanceof LibraryApiError && error.statusCode === 401;
 }

@@ -16,6 +16,7 @@ import {
   DEFAULT_RENEWAL_MAX_COUNT,
   isDueWithinRange,
 } from '../utils';
+import { normalizeKstDate } from '../utils/date';
 import type { BookRepository } from './book-repository';
 import { LibraryApiError, type LibraryClient } from './library-client';
 
@@ -103,13 +104,9 @@ async function renewLoan(
         current = (await client.getCharges()).find(
           ({ id }) => id === charge.id,
         );
-      } catch (readError) {
-        console.error(
-          `[RenewalService] Could not check charge ${charge.id} after a lost renewal response:`,
-          readError,
-        );
+      } catch {
+        console.error('[RenewalService] Could not confirm renewal');
       }
-
       if (current && current.renewCnt > charge.renewCnt) return current;
       if (!current || !outcomeUnknown || resent) throw error;
     }
@@ -142,8 +139,6 @@ export async function processRenewals(
         newDueDate: renewed.dueDate,
         newRenewCount: renewed.renewCnt,
       });
-
-      console.log(`[RenewalService] Successfully renewed: ${title}`);
     } catch (error) {
       const errorMessage =
         error instanceof LibraryApiError ? error.message : 'Unknown error';
@@ -155,9 +150,7 @@ export async function processRenewals(
         errorMessage,
       });
 
-      console.error(
-        `[RenewalService] Failed to renew "${title}": ${errorMessage}`,
-      );
+      console.error('[RenewalService] Renewal failed');
     }
   }
 
@@ -179,13 +172,19 @@ export async function logRenewalResults(
 ): Promise<void> {
   // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-078
   for (const result of results) {
+    const dueDate =
+      typeof result.newDueDate === 'string'
+        ? normalizeKstDate(result.newDueDate)
+        : undefined;
     await bookRepository.logRenewal({
       charge_id: String(result.chargeId),
       action: 'renewal_attempt',
       status: result.success ? 'success' : 'failure',
       message: result.success
-        ? `Renewed until ${result.newDueDate}`
-        : result.errorMessage || 'Unknown error',
+        ? dueDate
+          ? `Renewed until ${dueDate}`
+          : 'Renewed'
+        : 'Renewal failed',
     });
   }
 }

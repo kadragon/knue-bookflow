@@ -9,7 +9,6 @@ import {
   createBookRecord,
   createBookRepository,
   createKakaoClient,
-  createLibraryClient,
   createPlannedLoanDismissalRepository,
   createPlannedLoanRepository,
 } from '../services';
@@ -20,6 +19,7 @@ import {
 import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
+import { createOwnerLibraryJob } from '../services/owner-library-job';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   DuplicatePlannedLoanError,
@@ -65,17 +65,23 @@ function classifySyncError(error: unknown): {
   message: string;
 } {
   if (error instanceof LibraryApiError) {
+    if (error.statusCode === 409)
+      return {
+        code: 'LIBRARY_ERROR',
+        statusCode: 409,
+        message: 'Account unavailable',
+      };
     if (error.statusCode === 401) {
-      return { code: 'AUTH_FAILED', statusCode: 401, message: error.message };
+      return { code: 'AUTH_FAILED', statusCode: 401, message: 'Unauthorized' };
     }
     if (error.statusCode >= 500) {
       return {
         code: 'LIBRARY_UNAVAILABLE',
         statusCode: 503,
-        message: error.message,
+        message: 'Service down',
       };
     }
-    return { code: 'LIBRARY_ERROR', statusCode: 502, message: error.message };
+    return { code: 'LIBRARY_ERROR', statusCode: 502, message: 'Bad request' };
   }
 
   if (error instanceof DOMException && error.name === 'AbortError') {
@@ -86,7 +92,7 @@ function classifySyncError(error: unknown): {
     };
   }
 
-  const message = error instanceof Error ? error.message : 'Unknown error';
+  const message = 'Library sync failed';
   return { code: 'UNKNOWN', statusCode: 500, message };
 }
 
@@ -94,12 +100,31 @@ function classifySyncError(error: unknown): {
  * Core sync logic - can be called from HTTP handler or cron.
  * The library credentials are the owner's, so every write lands on the owner.
  */
-export async function syncBooksCore(env: Env): Promise<SyncSummary> {
+export async function syncBooksCore(
+  env: Env,
+  job = createOwnerLibraryJob(env),
+): Promise<SyncSummary> {
+  const client = await job.client();
+  let success = false;
+  try {
+    const summary = await syncOwnerBooks(env, client, job);
+    success = true;
+    return summary;
+  } finally {
+    await job.finish(success);
+  }
+}
+
+async function syncOwnerBooks(
+  env: Env,
+  libraryClient: LibraryClient,
+  job: ReturnType<typeof createOwnerLibraryJob>,
+): Promise<SyncSummary> {
   const userId = OWNER_USER_ID;
-  const libraryClient = createLibraryClient();
+
   const kakaoClient = createKakaoClient(env.KAKAO_REST_API_KEY);
-  const bookRepository = createBookRepository(env.DB);
-  const plannedLoanRepository = createPlannedLoanRepository(env.DB);
+  const bookRepository = createBookRepository(env.DB, job.id);
+  const plannedLoanRepository = createPlannedLoanRepository(env.DB, job.id);
   const plannedLoanDismissalRepository = createPlannedLoanDismissalRepository(
     env.DB,
   );
@@ -111,13 +136,6 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     unchanged: 0,
     returned: 0,
   };
-
-  // Step 1: Authenticate with library API
-  console.log('[SyncHandler] Authenticating with library...');
-  await libraryClient.login({
-    loginId: env.LIBRARY_USER_ID,
-    password: env.LIBRARY_PASSWORD,
-  });
 
   // Step 2: Fetch all current charges
   console.log('[SyncHandler] Fetching all charges...');
@@ -137,11 +155,8 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
         `[SyncHandler] Added ${added} request books to planned loans`,
       );
     }
-  } catch (error) {
-    console.warn(
-      '[SyncHandler] Failed to sync request books to planned loans; continuing:',
-      error,
-    );
+  } catch {
+    console.warn('[SyncHandler] Request book import failed');
   }
 
   // Step 3: Compare with DB and sync each charge in parallel
@@ -153,6 +168,7 @@ export async function syncBooksCore(env: Env): Promise<SyncSummary> {
     bookRepository,
     kakaoClient,
     plannedLoanRepository,
+    { checkAccount: job.check },
   );
 
   // Aggregate results
@@ -290,7 +306,7 @@ export async function handleSyncBooks(env: Env): Promise<Response> {
     });
   } catch (error) {
     const { code, statusCode, message } = classifySyncError(error);
-    console.error(`[SyncHandler] Sync failed (${code}):`, error);
+    console.error(`[SyncHandler] Sync failed (${code})`);
 
     return new Response(JSON.stringify({ error: code, message }), {
       status: statusCode,
@@ -312,14 +328,9 @@ async function fetchBookInfo(
   }
 
   try {
-    console.log(`[SyncHandler] Looking up ISBN: ${isbn} (${context})`);
     return await kakaoClient.lookupByIsbn(isbn);
-  } catch (error) {
-    const errorMessage =
-      error instanceof Error ? error.message : 'Unknown error';
-    console.error(
-      `[SyncHandler] Kakao lookup failed for ${isbn}: ${errorMessage}`,
-    );
+  } catch {
+    console.error(`[SyncHandler] Kakao lookup failed (${context})`);
     return null;
   }
 }
@@ -343,9 +354,6 @@ export async function processCharge(
 
   if (!existing) {
     // Book not in DB - add with Kakao metadata
-    console.log(
-      `[SyncHandler] New book found: ${charge.biblio.titleStatement}`,
-    );
 
     const bookInfo = await fetchBookInfo(isbn, kakaoClient, 'new book');
     const record = createBookRecord(charge, bookInfo);
@@ -365,9 +373,6 @@ export async function processCharge(
   let bookInfo: BookInfo | null = null;
 
   if (needsMetadataRecovery) {
-    console.log(
-      `[SyncHandler] Metadata missing for ${charge.biblio.titleStatement}, fetching from Kakao`,
-    );
     bookInfo = await fetchBookInfo(isbn, kakaoClient, 'metadata recovery');
   }
 
@@ -389,8 +394,6 @@ export async function processCharge(
     (existing.is_renewable ?? null) !== record.is_renewable;
 
   if (needsUpdate) {
-    console.log(`[SyncHandler] Updating book: ${charge.biblio.titleStatement}`);
-
     // Preserve existing metadata when Kakao lookup was not attempted or failed
     if (!bookInfo) {
       record.publisher = existing.publisher;
@@ -420,7 +423,7 @@ export async function processChargesWithPlanningCleanup(
   bookRepository: BookRepository,
   kakaoClient: KakaoClient,
   plannedLoanRepository?: PlannedLoanRepository,
-  options?: { concurrency?: number },
+  options?: { concurrency?: number; checkAccount?: () => Promise<void> },
 ): Promise<SyncStatus[]> {
   const batchSize = Math.max(
     1,
@@ -429,6 +432,7 @@ export async function processChargesWithPlanningCleanup(
   const results: SyncStatus[] = [];
 
   for (let i = 0; i < charges.length; i += batchSize) {
+    await options?.checkAccount?.();
     const batch = charges.slice(i, i + batchSize);
     const batchResults = await Promise.all(
       batch.map((charge) =>

@@ -58,6 +58,7 @@ import {
 } from './loanStatusPresentation';
 import BookDetailPage from './pages/BookDetailPage';
 import BookRequestsPage from './pages/BookRequestsPage';
+import LibraryAccountsPage from './pages/LibraryAccountsPage';
 import NewBooksPage from './pages/NewBooksPage';
 import PlannedLoansPage from './pages/PlannedLoansPage';
 import PracticePage from './pages/PracticePage';
@@ -757,6 +758,10 @@ export default function App() {
         <Route path="/new-books" element={<NewBooksPage />} />
         <Route path="/search" element={<SearchBooksPage />} />
         <Route path="/requests" element={<BookRequestsPage />} />
+        <Route
+          path="/settings/library-accounts"
+          element={<LibraryAccountsPage />}
+        />
         <Route path="/practice" element={<PracticePage />} />
       </Routes>
       <BottomNavigation />
