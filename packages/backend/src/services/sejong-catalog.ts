@@ -2,6 +2,7 @@ import { type DefaultTreeAdapterTypes, parse } from 'parse5';
 import type { CatalogBookItem } from '../types';
 
 import { attr, children, descendants, label, text } from './sejong-html';
+import { sejongUserAgent } from './sejong-http';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type Options = { offset: number } & ({ query: string } | { days: number });
@@ -175,10 +176,14 @@ export async function fetchSejongCatalog(options: Options) {
   const path = search ? '/search/searchStorage.do' : arrivalsPath;
   const response = await fetch(origin + path, {
     method: 'POST',
+    headers: { 'User-Agent': sejongUserAgent },
     body,
     redirect: 'manual',
     signal: AbortSignal.timeout(15_000),
   });
-  if (!response.ok) throw new Error('Sejong catalog request failed');
+  if (!response.ok) {
+    console.error('Sejong catalog request failed', { status: response.status });
+    throw new Error('Sejong catalog request failed');
+  }
   return parseCatalog(await response.text(), options, page);
 }

@@ -206,6 +206,7 @@ it('connects and disconnects Sejong without claiming that loans have synced', as
 });
 
 it.each([
+  ['LOGIN_UNCONFIRMED', 'blocked', /국립세종도서관에서 요청을 차단했어요/],
   ['LOGIN_UNCONFIRMED', 'script', /스크립트/],
   ['SESSION_EXPIRED', 'alert', /로그인 상태.*알림/],
   ['LOGIN_UNCONFIRMED', 'private-response', /로그인 여부를 확인하지 못했어요/],

@@ -30,7 +30,10 @@ function serve(html: string, status = 200) {
   return mock;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('Sejong public catalog', () => {
   it.each([
@@ -62,6 +65,9 @@ describe('Sejong public catalog', () => {
       });
       expect(mock).toHaveBeenCalledTimes(1);
       const [url, init] = mock.mock.calls[0];
+      expect(new Headers(init.headers).get('user-agent')).toBe(
+        'library-client/1.0',
+      );
       expect(url).toBe(`https://sejong.nl.go.kr/search/${path}`);
       expect(init).toMatchObject({ method: 'POST', redirect: 'manual' });
       expect(
@@ -149,10 +155,14 @@ describe('Sejong public catalog', () => {
   it.each([302, 503])(
     'rejects HTTP %i even with an empty result body',
     async (status) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       serve(empty, status);
       await expect(
         fetchSejongCatalog({ query: '별', offset: 0 }),
       ).rejects.toThrow();
+      expect(log.mock.calls).toEqual([
+        ['Sejong catalog request failed', { status }],
+      ]);
     },
   );
 });

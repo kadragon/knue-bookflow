@@ -75,6 +75,12 @@ export function LibraryAccountActions({
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       if (e instanceof SejongLoginError) {
+        if (e.responseKind === 'blocked') {
+          setError(
+            '국립세종도서관에서 요청을 차단했어요. 잠시 후 다시 시도해 주세요.',
+          );
+          return;
+        }
         const reason = e.expired
           ? '로그인 상태가 유지되지 않았어요.'
           : '로그인 여부를 확인하지 못했어요.';

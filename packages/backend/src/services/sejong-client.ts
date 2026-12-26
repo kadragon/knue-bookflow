@@ -2,6 +2,7 @@ import { parse } from 'parse5';
 import { CookieJar } from 'tough-cookie';
 import type { LoginRequest } from '../types';
 import { attr, descendants, label, text } from './sejong-html';
+import { sejongUserAgent } from './sejong-http';
 
 const origin = 'https://sejong.nl.go.kr';
 const loginURL = `${origin}/lgn/actionLogin2.do`;
@@ -53,6 +54,16 @@ async function loginForm({ loginId, password }: LoginRequest) {
     password: await encode(password),
     message: '',
   });
+}
+
+function isBlocked(response: Response) {
+  if (response.status < 300 || response.status >= 400) return false;
+  const location = response.headers.get('location');
+  if (!location) return false;
+  const target = new URL(location, origin);
+  return (
+    target.origin === origin && target.pathname === '/html/error/block_web.jsp'
+  );
 }
 
 function classify(response: Response, body: string) {
@@ -147,7 +158,8 @@ function authenticated({ elements }: ReturnType<typeof inspectPage>) {
 }
 
 export async function verifySejongLogin(input: LoginRequest) {
-  let responseKind: ReturnType<typeof classify> | 'network' = 'network';
+  let responseKind: ReturnType<typeof classify> | 'blocked' | 'network' =
+    'network';
   function failure(
     error:
       | 'LOGIN_UNCONFIRMED'
@@ -163,8 +175,16 @@ export async function verifySejongLogin(input: LoginRequest) {
       body: form,
       redirect: 'manual',
       signal: AbortSignal.timeout(10000),
-      headers: { Origin: origin, Referer: origin + loginPage },
+      headers: {
+        'User-Agent': sejongUserAgent,
+        Origin: origin,
+        Referer: origin + loginPage,
+      },
     });
+    if (isBlocked(response)) {
+      responseKind = 'blocked';
+      return failure();
+    }
     const body = await response.text();
     responseKind = classify(response, body);
     const result = responseKind === 'json' ? null : inspectPage(body);
@@ -187,9 +207,17 @@ export async function verifySejongLogin(input: LoginRequest) {
     const probe = await fetch(origin + loans, {
       redirect: 'manual',
       // This Worker's compatibility date predates RequestInit.cache.
-      headers: { Cookie: cookie, 'Cache-Control': 'no-cache, no-store' },
+      headers: {
+        'User-Agent': sejongUserAgent,
+        Cookie: cookie,
+        'Cache-Control': 'no-cache, no-store',
+      },
       signal: AbortSignal.timeout(10000),
     });
+    if (isBlocked(probe)) {
+      responseKind = 'blocked';
+      return failure();
+    }
     if (probe.status === 401 || (probe.status >= 300 && probe.status < 400))
       return failure('SESSION_EXPIRED');
     if (probe.status !== 200) return failure();
