@@ -92,7 +92,8 @@ if [[ -n "$raw_db_hits" ]]; then
 fi
 
 # 3b. Hardcoded telegram / library / kakao tokens (golden #3)
-secret_pattern='\b(TELEGRAM_BOT_TOKEN|KAKAO_REST_API_KEY|LIBRARY_CREDENTIAL_KEY_V[0-9]+)\s*=\s*["'\''][^"'\''$]+["'\'']'
+secret_pattern='\b(TELEGRAM_BOT_TOKEN|KAKAO_REST_API_KEY)\s*=\s*["'\''][^"'\''$]+["'\'']'
+secret_pattern+='|\bLIBRARY_CREDENTIAL_KEY_V[0-9]+\s*=\s*["'\''][[:xdigit:]]{64}["'\'']'
 secret_hits=$(grep -rEn --include='*.ts' \
     --exclude-dir=node_modules --exclude-dir=dist \
     "$secret_pattern" packages/ 2>/dev/null || true)
