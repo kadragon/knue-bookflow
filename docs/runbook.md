@@ -125,7 +125,7 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 | `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
 | `TELEGRAM_BOT_TOKEN`        | Telegram broadcast and getMe   |
 | `TELEGRAM_WEBHOOK_SECRET`   | Private chat linking webhook   |
-| `TELEGRAM_CHAT_ID`          | Default broadcast target       |
+| `TELEGRAM_CHAT_ID`          | Owner alerts and transition    |
 | `ACCESS_TEAM_DOMAIN`        | Cloudflare Access JWT issuer   |
 | `ACCESS_AUD`                | Cloudflare Access JWT audience |
 | `ADMIN_EMAIL`               | Owner (admin) identity         |
@@ -144,7 +144,7 @@ For local development, place values in `.dev.vars` (gitignored).
 2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Edit**. Replace the existing `TELEGRAM_WEBHOOK_SECRET` as a **Secret** (if absent, **Add → Secret**). Paste the new value into the masked field and deploy the change to the current Worker. Verify only the name and Secret type. Keep the same saved value for activation. Leave the existing `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` unchanged.
 3. From the reviewed branch, inspect pending production D1 migrations. Apply only `0029_telegram_links.sql` before merging and verify its migration record. It adds an empty table and leaves the deployed Worker's tables and existing broadcasts intact.
 
-**Merge can precede activation** once both prerequisites above are complete. Merge auto-deploys the Worker. Wait for that deployment before opening Access or calling Telegram. Until activation, readers can open links but Start cannot complete linking. Issue fresh links after activation. This change does not switch reminder delivery.
+**Merge can precede activation** once both prerequisites above are complete. Merge auto-deploys the Worker. Wait for that deployment before opening Access or calling Telegram. Until activation, readers can open links but Start cannot complete linking. Issue fresh links after activation.
 
 **Activate after deployment (operator).** In Cloudflare Zero Trust → Access → Applications, keep the host-wide Access application and calendar exception. [Access paths can cover descendants](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/). Protect `book.kadragon.work/api/telegram/webhook/*` first with the host's normal sign-in policy. Then add a self-hosted application for `book.kadragon.work` with path exactly `/api/telegram/webhook` and **Bypass → Include → Everyone** only there. Never bypass `/api/telegram` or a wildcard. The Worker exempts only the exact POST and checks the secret header itself.
 
@@ -215,6 +215,12 @@ except (Exception, KeyboardInterrupt):
 
 **Rollback.** Run the block with `rollback` to delete the webhook and verify its URL is empty. Remove the exact bypass, then the descendant rule once host-wide protection applies. Check sign-in again. Roll back the Worker if needed. Keep the additive table and never restore the retired secret.
 
+### Personal due reminders (#321)
+
+Complete [private Telegram linking](#private-telegram-linking-320), including webhook activation and the private Start check, before verifying linked delivery. After daily sync, each linked reader gets one message for outstanding KNUE and Sejong loans due today through five days ahead (KST). Only KNUE entries show remaining renewals. No matching loans means no message.
+
+Keep `TELEGRAM_CHAT_ID` in place. The owner continues receiving reminders there while unlinked or waiting for Start. All other unlinked readers are skipped. If another reader has linked the legacy chat, that chat receives only that reader's loans. Each run reads the links once. The first run that sees the owner's completed link uses only that link, even on delivery failure. Verify the next scheduled reminder privately. Owner sync-failure alerts still use the existing binding.
+
 ## Access and Per-User Data
 
 Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-Access-Jwt-Assertion` JWT on every `/api/*` request and on `/trigger`; `/api/calendar.ics` checks its feed token and only `POST /api/telegram/webhook` checks the Telegram secret instead. Verification checks the RS256 signature against `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`, the `aud` claim against `ACCESS_AUD`, the issuer and the expiry. The user is identified by the verified `email` claim. The `Cf-Access-Authenticated-User-Email` header is never trusted.
@@ -223,7 +229,7 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
 - Readers can manage their KNUE connection and request renewal and sync with an empty `POST /trigger`. A 200 response acknowledges the request. Check the account card for the last sync result. Manual requests never send reminders or failure alerts.
 - The daily job processes up to two readers at a time. Each reader shares one KNUE login between renewal and sync. A suspended account requires verified credentials before another login. Overlapping jobs cannot claim the same account.
-- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table and Telegram destination remain owner-only. Personal calendar URLs select their own reader.
+- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table remains owner-only. Personal calendar URLs select their own reader.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes Access-protected API requests fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration

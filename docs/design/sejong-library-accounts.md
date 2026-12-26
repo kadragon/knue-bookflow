@@ -109,8 +109,9 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Cloudflare Access MUST bypass only the exact webhook path for this integration, leaving settings behind Access.
 - The Worker MUST verify [Telegram's secret header](https://core.telegram.org/bots/api#setwebhook) `X-Telegram-Bot-Api-Secret-Token` against `TELEGRAM_WEBHOOK_SECRET` before processing POST updates.
 - The handler MUST validate the update with Zod before changing any link.
-- Due alerts MUST use only the recipient's linked chat and their own outstanding loans from both libraries.
-- The sender MUST skip unlinked users, including the owner, without falling back to `TELEGRAM_CHAT_ID`.
+- Due alerts MUST contain only the recipient's own outstanding loans from both libraries.
+- Each linked reader MUST receive alerts only in their linked chat. A failed delivery MUST NOT trigger a fallback.
+- Until the owner links, the sender MUST keep using `TELEGRAM_CHAT_ID` for the owner alone, provided no other reader has linked that chat. The sender MUST skip all other unlinked readers.
 - Messages MUST identify the library and avoid suggesting KNUE renewal eligibility for Sejong loans.
 
 ### Calendar
