@@ -25,7 +25,12 @@ import {
 } from '@mui/material';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Route, Routes, useLocation } from 'react-router-dom';
+import {
+  Route,
+  Link as RouterLink,
+  Routes,
+  useLocation,
+} from 'react-router-dom';
 import {
   type ApiResponse,
   type BookItem,
@@ -419,6 +424,19 @@ export default function App() {
         element={<LibraryAccountsPage />}
       />
       <Route path="/practice" element={<PracticePage />} />
+      <Route
+        path="*"
+        element={
+          <>
+            <Header title="페이지를 찾을 수 없습니다" />
+            <Container maxWidth="lg" sx={{ py: 3 }}>
+              <Button component={RouterLink} to="/" variant="contained">
+                책장으로 돌아가기
+              </Button>
+            </Container>
+          </>
+        }
+      />
     </Routes>
   );
 }

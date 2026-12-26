@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1652,6 +1653,59 @@ describe('App Component', () => {
     },
   );
 
+  it('carries the library, period and draft into the arrivals filter', async () => {
+    window.history.replaceState(null, '', '/search?library=sejong');
+    fetchMock.mockImplementation(async () =>
+      Response.json({ items: [], meta: { totalCount: 0, hasMore: false } }),
+    );
+    renderApp();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '기간' }));
+    fireEvent.click(await screen.findByRole('option', { name: '최근 90일' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '도서 검색' }), {
+      target: { value: '소설' },
+    });
+    fireEvent.click(screen.getByRole('link', { name: '새로 들어온 책' }));
+
+    await screen.findByText(/입력하면 불러온 신착 도서에서 찾아요/);
+    expect(
+      screen.getByRole('button', { name: '국립세종도서관', pressed: true }),
+    ).toBeDefined();
+    expect(screen.getByRole('combobox', { name: '기간' }).textContent).toBe(
+      '최근 90일',
+    );
+    expect(screen.getByRole('textbox', { name: '도서 검색' })).toHaveProperty(
+      'value',
+      '소설',
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: '도서 검색' }), {
+      target: { value: '' },
+    });
+    cleanup();
+    renderApp();
+    await screen.findByText(/입력하면 불러온 신착 도서에서 찾아요/);
+    expect(screen.getByRole('textbox', { name: '도서 검색' })).toHaveProperty(
+      'value',
+      '',
+    );
+    expect(screen.getByRole('combobox', { name: '기간' }).textContent).toBe(
+      '최근 30일',
+    );
+  });
+
+  it('keeps navigation and a way back to the shelf on unmatched URLs', async () => {
+    window.history.replaceState(null, '', '/settings');
+    renderApp();
+    expect(screen.getByRole('navigation')).toBeDefined();
+    expect(
+      screen.getByRole('heading', { name: '페이지를 찾을 수 없습니다' }),
+    ).toBeDefined();
+    expect(document.title).toBe('페이지를 찾을 수 없습니다 · BookFlow');
+    fireEvent.click(screen.getByRole('link', { name: '책장으로 돌아가기' }));
+    await screen.findByRole('heading', { name: '책장' });
+    expect(window.location.pathname).toBe('/');
+  });
+
   it('renders without crashing', () => {
     renderApp();
 
@@ -1797,7 +1851,8 @@ describe('App Component', () => {
     ]);
     renderApp();
 
-    expect(await screen.findByText('등록 2025-02-01')).toBeDefined();
+    const date = await screen.findByText('2025-02-01');
+    expect(date.parentElement?.textContent).toBe('등록 2025-02-01');
     expect(screen.queryByText('한국교원대학교 도서관')).toBeNull();
     expect(screen.getByText('직접 등록')).toBeDefined();
     expect(screen.queryByText(/^반납 /)).toBeNull();

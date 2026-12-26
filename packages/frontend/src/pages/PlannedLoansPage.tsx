@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { deletePlannedLoan, type PlannedLoanItem } from '../api';
 import { BookCover } from '../components/BookCover';
 import { BookDetailModal } from '../components/BookDetailModal';
+import { DateLabel } from '../components/DateLabel';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { LoanListRow, loanListGrid } from '../components/LoanListRow';
@@ -65,13 +66,17 @@ function PlannedLoanCard({
           wordBreak: 'keep-all',
         }}
       >
-        {!availability
-          ? '대출 가능 여부 확인 불가'
-          : availability.status === 'available'
-            ? `대출 가능 (${availability.availableItems}/${availability.totalItems}권)`
-            : due
-              ? `대출 중 · 반납예정 ${due}`
-              : '대출 중'}
+        {!availability ? (
+          '대출 가능 여부 확인 불가'
+        ) : availability.status === 'available' ? (
+          `대출 가능 (${availability.availableItems}/${availability.totalItems}권)`
+        ) : due ? (
+          <>
+            대출 중 · 반납예정 <DateLabel>{due}</DateLabel>
+          </>
+        ) : (
+          '대출 중'
+        )}
       </Typography>
       {calls && (
         <Typography variant="body2" color="text.secondary">
@@ -94,7 +99,9 @@ function PlannedLoanCard({
             .filter(Boolean)
             .join(' · ')}
         </Box>
-        <Box>추가일: {formatAddedDate(item.createdAt)}</Box>
+        <Box>
+          추가일: <DateLabel>{formatAddedDate(item.createdAt)}</DateLabel>
+        </Box>
       </Box>
     </LoanListRow>
   );

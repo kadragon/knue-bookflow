@@ -113,7 +113,9 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
     );
 
     expect(await screen.findByText('대출 가능 (2/3권)')).toBeTruthy();
-    expect(screen.getByText('대출 중 · 반납예정 2025-12-20')).toBeTruthy();
+    expect(screen.getByText('2025-12-20').parentElement?.textContent).toBe(
+      '대출 중 · 반납예정 2025-12-20',
+    );
     const available = within(
       screen.getByRole('region', { name: '지금 빌릴 수 있는 책' }),
     );

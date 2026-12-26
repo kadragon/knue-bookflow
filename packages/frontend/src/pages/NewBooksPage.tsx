@@ -16,10 +16,12 @@ import {
   Typography,
 } from '@mui/material';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Link as RouterLink,
+  useLocation,
   useMatch,
+  useNavigate,
   useSearchParams,
 } from 'react-router-dom';
 import {
@@ -73,9 +75,19 @@ export default function NewBooksPage() {
   const [params, setParams] = useSearchParams();
   const library = params.get('library') === 'sejong' ? 'sejong' : 'knue';
   const filterArrivals = !!useMatch('/new-books');
-  const [period, setDays] = useState(30);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const draft: { days: number; search: string } | null = filterArrivals
+    ? location.state
+    : null;
+  const [period, setDays] = useState(draft?.days ?? 30);
   const days = library === 'sejong' && period === 180 ? 30 : period;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(draft?.search ?? '');
+  useEffect(() => {
+    // Consume the draft once so a reload or Back cannot restore discarded text.
+    if (draft) navigate(location, { replace: true, state: null });
+  }, [draft, location, navigate]);
+
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
   const {
     data,
@@ -182,6 +194,7 @@ export default function NewBooksPage() {
             ) : (
               <Link
                 component={RouterLink}
+                state={{ days, search }}
                 to={
                   library === 'sejong'
                     ? '/new-books?library=sejong'

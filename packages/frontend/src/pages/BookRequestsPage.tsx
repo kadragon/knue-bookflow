@@ -13,6 +13,7 @@ import {
 } from '@mui/material';
 import { type BookRequestViewModel, deleteBookRequest } from '../api';
 import { BookCover } from '../components/BookCover';
+import { DateLabel } from '../components/DateLabel';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { LoanListRow, loanListGrid } from '../components/LoanListRow';
@@ -41,9 +42,13 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
         variant="body2"
         sx={{ color: 'text.secondary', wordBreak: 'keep-all' }}
       >
-        {[item.author, item.publisher, item.pubDate]
-          .filter(Boolean)
-          .join(' · ')}
+        {[item.author, item.publisher].filter(Boolean).join(' · ')}
+        {item.pubDate && (
+          <>
+            {(item.author || item.publisher) && ' · '}
+            <DateLabel>{item.pubDate}</DateLabel>
+          </>
+        )}
       </Typography>
       <Typography
         variant="caption"
@@ -73,7 +78,7 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
         color="text.secondary"
         sx={{ display: 'block' }}
       >
-        추가일: {formatAddedDate(item.createdAt)}
+        추가일: <DateLabel>{formatAddedDate(item.createdAt)}</DateLabel>
       </Typography>
     </LoanListRow>
   );
