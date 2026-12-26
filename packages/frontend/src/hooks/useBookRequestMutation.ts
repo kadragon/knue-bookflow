@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   ApiError,
@@ -7,6 +11,8 @@ import {
 } from '../api';
 import type { FeedbackState } from '../components/FeedbackSnackbar';
 import { refreshQuery } from '../refreshQuery';
+
+const MUTATION_KEY = ['create-book-request'];
 
 interface UseBookRequestMutationOptions {
   successMessage?: string;
@@ -24,7 +30,13 @@ export function useBookRequestMutation(
     severity: 'success',
   });
 
+  const pendingIsbns = useMutationState({
+    filters: { mutationKey: MUTATION_KEY, status: 'pending' },
+    select: ({ state }) => (state.variables as CreateBookRequestPayload).isbn13,
+  });
+
   const mutation = useMutation({
+    mutationKey: MUTATION_KEY,
     mutationFn: (payload: CreateBookRequestPayload) =>
       createBookRequest(payload),
     onSuccess: () => {
@@ -48,7 +60,7 @@ export function useBookRequestMutation(
 
   return {
     mutate: mutation.mutate,
-    isPending: mutation.isPending,
+    pendingIsbns,
     feedback,
     closeFeedback,
   };

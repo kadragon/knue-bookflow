@@ -244,11 +244,6 @@ export default function SearchBooksPage() {
   const pageParam = validatePageParam(searchParams.get('page'));
   const [searchInput, setSearchInput] = useState(queryParam);
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
-  // Which external result card is currently being requested, so a pending 신청 only
-  // disables that card's button instead of every card on the page.
-  const [pendingRequestIsbn, setPendingRequestIsbn] = useState<string | null>(
-    null,
-  );
 
   // Sync input when URL changes (e.g. back button)
   useEffect(() => {
@@ -297,7 +292,7 @@ export default function SearchBooksPage() {
 
   const {
     mutate: requestMutate,
-    isPending: isRequestPending,
+    pendingIsbns,
     feedback: requestFeedback,
     closeFeedback: closeRequestFeedback,
   } = useBookRequestMutation();
@@ -322,7 +317,6 @@ export default function SearchBooksPage() {
   };
 
   const handleRequest = (item: ExternalSearchResultItem) => {
-    setPendingRequestIsbn(item.isbn13);
     requestMutate(buildFromExternalItem(item));
   };
 
@@ -447,10 +441,7 @@ export default function SearchBooksPage() {
                           actionLabel="신청"
                           actionIcon={<LibraryAddIcon />}
                           onAction={handleRequest}
-                          isSaving={
-                            isRequestPending &&
-                            pendingRequestIsbn === item.isbn13
-                          }
+                          isSaving={pendingIsbns.includes(item.isbn13)}
                         />
                       ))}
                     </Stack>
