@@ -8,7 +8,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  CardMedia,
   Chip,
   CircularProgress,
   Container,
@@ -23,6 +22,7 @@ import {
   getPlannedLoans,
   type PlannedLoanItem,
 } from '../api';
+import { BookCover } from '../components/BookCover';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
@@ -134,16 +134,7 @@ function PlannedLoanCard({
         aria-label={`${item.title} 상세 보기`}
         disabled={!item.isbn}
       >
-        {item.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={item.coverUrl}
-            alt={item.title}
-            sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
-          <BookmarkAddIcon sx={{ color: 'text.disabled', fontSize: 32 }} />
-        )}
+        <BookCover book={item} height="100%" />
       </ButtonBase>
 
       <CardContent

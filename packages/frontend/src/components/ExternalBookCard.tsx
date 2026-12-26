@@ -1,13 +1,7 @@
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  CardMedia,
-  Typography,
-} from '@mui/material';
+import { Box, Button, Card, CardContent, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { ExternalSearchResultItem } from '../api';
+import { BookCover } from './BookCover';
 
 /**
  * One keyword-search result with a single action button: 신청 on the
@@ -39,35 +33,7 @@ export function ExternalBookCard({
           p: 2,
         }}
       >
-        {item.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={item.coverUrl}
-            alt={item.title}
-            sx={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              borderRadius: 1,
-            }}
-          />
-        ) : (
-          <Box
-            sx={{
-              width: '100%',
-              height: '100%',
-              borderRadius: 1,
-              bgcolor: 'action.hover',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary" align="center">
-              No Cover
-            </Typography>
-          </Box>
-        )}
+        <BookCover book={item} fit="contain" />
       </Box>
       <CardContent
         sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}

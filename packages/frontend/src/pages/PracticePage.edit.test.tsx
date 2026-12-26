@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshQuery } from '../refreshQuery';
 import theme from '../theme';
@@ -43,7 +44,9 @@ function renderPractice() {
   const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
-        <PracticePage />
+        <MemoryRouter initialEntries={['/practice']}>
+          <PracticePage />
+        </MemoryRouter>
       </ThemeProvider>
     </QueryClientProvider>,
   );

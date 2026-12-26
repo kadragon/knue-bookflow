@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DueStatus } from './api';
 import {
   formatDdayLabel,
+  getDdayChipColor,
   getLoanStatusChip,
   shouldShowDdayChip,
 } from './loanStatusPresentation';
@@ -33,6 +34,18 @@ describe('loanStatusPresentation', () => {
           color: 'default',
         });
       },
+    );
+  });
+
+  it('highlights D-day for Sejong and already renewed KNUE loans', () => {
+    expect(getDdayChipColor({ library: 'sejong', renewCount: 0 })).toBe(
+      'primary',
+    );
+    expect(getDdayChipColor({ library: 'knue', renewCount: 1 })).toBe(
+      'primary',
+    );
+    expect(getDdayChipColor({ library: 'knue', renewCount: 0 })).toBe(
+      'default',
     );
   });
 

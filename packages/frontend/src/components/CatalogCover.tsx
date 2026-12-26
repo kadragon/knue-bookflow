@@ -1,8 +1,8 @@
-import { AutoStories } from '@mui/icons-material';
-import { Box, CardMedia, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { type CatalogBookItem, getBookByIsbn } from '../api';
+import { BookCover } from './BookCover';
 
 // Share four slots across both lists. Hand a released slot directly to the
 // next waiter so a new card cannot jump ahead of an already queued one.
@@ -23,14 +23,13 @@ async function lookup(isbn: string, signal: AbortSignal) {
 }
 
 type Props = {
-  book: Pick<CatalogBookItem, 'title' | 'coverUrl' | 'isbn'>;
+  book: Pick<CatalogBookItem, 'title' | 'author' | 'coverUrl' | 'isbn'>;
   layout: 'new' | 'search';
 };
 
 export function CatalogCover({ book, layout }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const [failed, setFailed] = useState<string>();
   const isbn = book.isbn?.replace(/[\s-]/g, '').toUpperCase();
   const libraryCover = book.coverUrl?.trim();
 
@@ -61,45 +60,21 @@ export function CatalogCover({ book, layout }: Props) {
     retry: false,
   });
   const src = libraryCover || data?.book.coverUrl;
-  const showImage = src && src !== failed;
   const isNew = layout === 'new';
-
   return (
     <Box
       ref={ref}
       sx={{
         width: isNew ? 100 : '100%',
-        height: isNew ? 140 : '100%',
-        borderRadius: 1,
-        bgcolor: showImage ? undefined : 'action.hover',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
+        transition: 'transform 0.2s',
+        '&:hover': book.isbn ? { transform: 'scale(1.05)' } : {},
       }}
     >
-      {showImage ? (
-        <CardMedia
-          component="img"
-          loading="lazy"
-          image={src}
-          alt={book.title}
-          onError={() => setFailed(src)}
-          sx={{
-            width: '100%',
-            height: '100%',
-            objectFit: isNew ? 'cover' : 'contain',
-            borderRadius: 1,
-            transition: 'transform 0.2s',
-            '&:hover': book.isbn ? { transform: 'scale(1.05)' } : {},
-          }}
-        />
-      ) : isNew ? (
-        <AutoStories sx={{ fontSize: 40, color: 'text.disabled' }} />
-      ) : (
-        <Typography variant="caption" color="text.secondary" align="center">
-          No Cover
-        </Typography>
-      )}
+      <BookCover
+        book={{ ...book, coverUrl: src ?? null }}
+        fit={isNew ? 'cover' : 'contain'}
+      />
     </Box>
   );
 }

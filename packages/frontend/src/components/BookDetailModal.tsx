@@ -12,6 +12,7 @@ import {
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
 import { getBookByIsbn } from '../api';
+import { BookCover } from './BookCover';
 
 interface BookDetailModalProps {
   isbn: string | null;
@@ -118,19 +119,7 @@ export function BookDetailModal({ isbn, onClose }: BookDetailModalProps) {
           <Box>
             {/* Book cover and basic info */}
             <Box sx={{ display: 'flex', gap: 3, mb: 3 }}>
-              {book.coverUrl && (
-                <Box
-                  component="img"
-                  src={book.coverUrl}
-                  alt={book.title}
-                  sx={{
-                    width: 150,
-                    height: 'auto',
-                    borderRadius: 1,
-                    boxShadow: 2,
-                  }}
-                />
-              )}
+              <BookCover book={book} width="min(40%, 150px)" fit="contain" />
               <Box sx={{ flex: 1 }}>
                 <Typography variant="h6" gutterBottom>
                   {book.title}

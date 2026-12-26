@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardMedia,
   CircularProgress,
   Container,
   IconButton,
@@ -22,6 +21,7 @@ import {
   deleteBookRequest,
   getBookRequests,
 } from '../api';
+import { BookCover } from '../components/BookCover';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
@@ -50,30 +50,7 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
         height: '100%',
       }}
     >
-      <Box
-        sx={{
-          width: 100,
-          height: 140,
-          borderRadius: 1,
-          bgcolor: 'background.paper',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          flexShrink: 0,
-        }}
-      >
-        {item.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={item.coverUrl}
-            alt={item.title}
-            sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
-          <LibraryAddIcon sx={{ color: 'text.disabled', fontSize: 32 }} />
-        )}
-      </Box>
+      <BookCover book={item} width={100} />
 
       <CardContent sx={{ flex: 1, p: 0, '&:last-child': { pb: 0 } }}>
         <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 700 }}>
