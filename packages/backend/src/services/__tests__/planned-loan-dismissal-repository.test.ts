@@ -38,7 +38,7 @@ describe('PlannedLoanDismissalRepository', () => {
     repository = new PlannedLoanDismissalRepository(mockDb);
   });
 
-  it('marks library biblio id as dismissed via INSERT OR IGNORE', async () => {
+  it('marks catalog id as dismissed via INSERT OR IGNORE', async () => {
     const mockBind = vi.fn().mockReturnValue({
       run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
     });
@@ -46,31 +46,31 @@ describe('PlannedLoanDismissalRepository', () => {
       bind: mockBind,
     });
 
-    await repository.markDismissed(USER_ID, 123);
+    await repository.markDismissed(USER_ID, 'knue', '123');
 
     expect(mockDb.prepare).toHaveBeenCalledWith(
       expect.stringContaining('INSERT OR IGNORE INTO planned_loan_dismissals'),
     );
-    expect(mockBind).toHaveBeenCalledWith(USER_ID, 123);
+    expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue', '123');
   });
 
-  it('returns all dismissed library biblio ids', async () => {
+  it('returns all dismissed catalog ids', async () => {
     const mockBind = vi.fn().mockReturnValue({
       all: vi.fn().mockResolvedValue({
-        results: [{ library_biblio_id: 123 }, { library_biblio_id: 456 }],
+        results: [{ catalog_id: '123' }, { catalog_id: '456' }],
       }),
     });
     (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
       bind: mockBind,
     });
 
-    const ids = await repository.findAllLibraryBiblioIds(USER_ID);
+    const ids = await repository.findAllCatalogIds(USER_ID, 'knue');
 
-    expect(ids).toEqual([123, 456]);
+    expect(ids).toEqual(['123', '456']);
     expect(mockDb.prepare).toHaveBeenCalledWith(
-      'SELECT library_biblio_id FROM planned_loan_dismissals WHERE user_id = ?',
+      'SELECT catalog_id FROM planned_loan_dismissals WHERE user_id = ? AND library = ?',
     );
-    expect(mockBind).toHaveBeenCalledWith(USER_ID);
+    expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue');
   });
 });
 

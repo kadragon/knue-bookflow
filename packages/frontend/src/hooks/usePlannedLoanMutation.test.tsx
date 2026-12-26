@@ -6,7 +6,8 @@ import type { PlannedLoanPayload } from '../api';
 import { usePlannedLoanMutation } from './usePlannedLoanMutation';
 
 const payload: PlannedLoanPayload = {
-  libraryId: 1,
+  library: 'knue',
+  catalogId: '1',
   source: 'search',
   title: '추가한 책',
   author: '저자',

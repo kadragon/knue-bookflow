@@ -43,6 +43,7 @@ const createBook = (overrides: Partial<BookItem> = {}): BookItem => ({
   noteState: 'not_started',
   readStatus: 'unread',
   source: 'library',
+  library: overrides.source === 'manual' ? null : 'knue',
   loanOrdinal: 1,
   ...overrides,
 });
@@ -1346,6 +1347,7 @@ describe('App Component', () => {
         },
       );
       const catalogBook = {
+        library: 'knue',
         id: 100,
         title: '추가한 책',
         author: '저자',
@@ -1356,10 +1358,15 @@ describe('App Component', () => {
       fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
         if (url === '/api/planned-loans') {
           if (init?.method === 'POST') {
+            expect(JSON.parse(String(init.body))).toMatchObject({
+              library: 'knue',
+              catalogId: '100',
+            });
             planned.push({
               ...catalogBook,
               id: 1,
-              libraryId: 100,
+              library: 'knue',
+              catalogId: '100',
               source: 'search',
               availability: null,
               createdAt: '2026-12-01T00:00:00.000Z',
@@ -1568,6 +1575,17 @@ describe('App Component', () => {
     expect(screen.queryByRole('button', { name: '권한 다시 확인' })).toBeNull();
   });
 
+  it('labels both libraries without reusing a React key for the same upstream charge', async () => {
+    const errors = vi.spyOn(console, 'error');
+    mockBooks([createBook(), createBook({ dbId: 2, library: 'sejong' })]);
+    renderApp();
+    expect(await screen.findByText('한국교원대학교 도서관')).toBeDefined();
+    expect(screen.getByText('국립세종도서관')).toBeDefined();
+    expect(screen.getAllByText('테스트책')).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
+    errors.mockRestore();
+  });
+
   it('renders N번째 대여 when loanOrdinal is greater than 1', async () => {
     mockBooks([createBook({ loanOrdinal: 3 })]);
     renderApp();
@@ -1587,6 +1605,7 @@ describe('App Component', () => {
     renderApp();
 
     expect(await screen.findByText('등록 2025-02-01')).toBeDefined();
+    expect(screen.queryByText('한국교원대학교 도서관')).toBeNull();
     expect(screen.getAllByText('직접 등록')).toHaveLength(2);
     expect(screen.queryByText(/^반납 /)).toBeNull();
     expect(screen.queryByText('D-0')).toBeNull();

@@ -3,7 +3,7 @@
  * Trace: spec_id: SPEC-storage-001, task_id: TASK-008
  */
 
-import type { BookSource } from '@knue-bookflow/shared';
+import type { BookSource, Library } from '@knue-bookflow/shared';
 
 export interface UserRecord {
   id: number;
@@ -34,6 +34,7 @@ export interface BookRecord {
   is_renewable?: 0 | 1 | null;
   is_read?: number;
   source?: BookSource;
+  library?: Library;
   created_at?: string;
   updated_at?: string;
 }
@@ -74,7 +75,8 @@ export interface NoteRecord {
 export interface PlannedLoanRecord {
   id?: number;
   user_id?: number;
-  library_biblio_id: number;
+  library: Library;
+  catalog_id: string;
   source: 'new_books' | 'search' | 'request_book';
   title: string;
   author: string;

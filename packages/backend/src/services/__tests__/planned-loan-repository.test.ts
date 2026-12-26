@@ -59,21 +59,21 @@ describe('PlannedLoanRepository', () => {
     });
   });
 
-  describe('findByLibraryBiblioId', () => {
+  describe('findByCatalogId', () => {
     it('should return record when found', async () => {
       const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue({ id: 1, library_biblio_id: 123 }),
+        first: vi.fn().mockResolvedValue({ id: 1, catalog_id: '123' }),
       });
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
       });
 
-      const result = await repository.findByLibraryBiblioId(USER_ID, 123);
-      expect(result).toEqual({ id: 1, library_biblio_id: 123 });
+      const result = await repository.findByCatalogId(USER_ID, 'knue', '123');
+      expect(result).toEqual({ id: 1, catalog_id: '123' });
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        'SELECT * FROM planned_loans WHERE user_id = ? AND library_biblio_id = ?',
+        'SELECT * FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id = ?',
       );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, 123);
+      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue', '123');
     });
 
     it('should return null when not found', async () => {
@@ -84,7 +84,7 @@ describe('PlannedLoanRepository', () => {
         bind: mockBind,
       });
 
-      const result = await repository.findByLibraryBiblioId(USER_ID, 999);
+      const result = await repository.findByCatalogId(USER_ID, 'knue', '999');
       expect(result).toBeNull();
     });
   });
@@ -92,14 +92,14 @@ describe('PlannedLoanRepository', () => {
   describe('findById', () => {
     it('should return record when found', async () => {
       const mockBind = vi.fn().mockReturnValue({
-        first: vi.fn().mockResolvedValue({ id: 1, library_biblio_id: 123 }),
+        first: vi.fn().mockResolvedValue({ id: 1, catalog_id: '123' }),
       });
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
       });
 
       const result = await repository.findById(USER_ID, 1);
-      expect(result).toEqual({ id: 1, library_biblio_id: 123 });
+      expect(result).toEqual({ id: 1, catalog_id: '123' });
       expect(mockDb.prepare).toHaveBeenCalledWith(
         'SELECT * FROM planned_loans WHERE id = ? AND user_id = ?',
       );
@@ -119,30 +119,31 @@ describe('PlannedLoanRepository', () => {
     });
   });
 
-  describe('findAllLibraryBiblioIds', () => {
-    it('should return only library biblio ids', async () => {
+  describe('findAllCatalogIds', () => {
+    it('should return only catalog ids', async () => {
       const mockBind = vi.fn().mockReturnValue({
         all: vi.fn().mockResolvedValue({
-          results: [{ library_biblio_id: 123 }, { library_biblio_id: 456 }],
+          results: [{ catalog_id: '123' }, { catalog_id: '456' }],
         }),
       });
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
       });
 
-      const result = await repository.findAllLibraryBiblioIds(USER_ID);
+      const result = await repository.findAllCatalogIds(USER_ID, 'knue');
 
-      expect(result).toEqual([123, 456]);
+      expect(result).toEqual(['123', '456']);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        'SELECT library_biblio_id FROM planned_loans WHERE user_id = ?',
+        'SELECT catalog_id FROM planned_loans WHERE user_id = ? AND library = ?',
       );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID);
+      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue');
     });
   });
 
   describe('create', () => {
     const newLoan = {
-      library_biblio_id: 123,
+      library: 'knue' as const,
+      catalog_id: '123',
       source: 'search' as const,
       title: 'Book',
       author: 'Author',
@@ -169,7 +170,8 @@ describe('PlannedLoanRepository', () => {
       );
       expect(mockBind).toHaveBeenCalledWith(
         USER_ID,
-        newLoan.library_biblio_id,
+        newLoan.library,
+        newLoan.catalog_id,
         newLoan.source,
         newLoan.title,
         newLoan.author,
@@ -233,9 +235,9 @@ describe('PlannedLoanRepository', () => {
     });
   });
 
-  describe('deleteByLibraryBiblioIds', () => {
+  describe('deleteByCatalogIds', () => {
     it('should return 0 and skip query when ids are empty', async () => {
-      const result = await repository.deleteByLibraryBiblioIds(USER_ID, []);
+      const result = await repository.deleteByCatalogIds(USER_ID, 'knue', []);
       expect(result).toBe(0);
       expect(mockDb.prepare).not.toHaveBeenCalled();
       expect(mockDb.batch).not.toHaveBeenCalled();
@@ -251,37 +253,47 @@ describe('PlannedLoanRepository', () => {
         { meta: { changes: 2 } },
       ]);
 
-      const result = await repository.deleteByLibraryBiblioIds(
-        USER_ID,
-        [123, 456],
-      );
+      const result = await repository.deleteByCatalogIds(USER_ID, 'knue', [
+        '123',
+        '456',
+      ]);
 
       expect(result).toBe(2);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        'DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id IN (?, ?)',
+        'DELETE FROM planned_loans WHERE user_id = ? AND library = ? AND catalog_id IN (?, ?)',
       );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, 123, 456);
+      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue', '123', '456');
       expect(mockDb.batch).toHaveBeenCalledWith([fakeStatement]);
     });
 
-    it('should chunk ids into batches of 99 (plus user_id) under the D1 parameter limit', async () => {
-      const ids = Array.from({ length: 150 }, (_, i) => i + 1);
+    it('should chunk ids into batches of 98 (plus user_id and library) under the D1 parameter limit', async () => {
+      const ids = Array.from({ length: 150 }, (_, i) => String(i + 1));
       const fakeStatement = {} as D1PreparedStatement;
       const mockBind = vi.fn().mockReturnValue(fakeStatement);
       (mockDb.prepare as ReturnType<typeof vi.fn>).mockReturnValue({
         bind: mockBind,
       });
       (mockDb.batch as ReturnType<typeof vi.fn>).mockResolvedValue([
-        { meta: { changes: 99 } },
-        { meta: { changes: 51 } },
+        { meta: { changes: 98 } },
+        { meta: { changes: 52 } },
       ]);
 
-      const result = await repository.deleteByLibraryBiblioIds(USER_ID, ids);
+      const result = await repository.deleteByCatalogIds(USER_ID, 'knue', ids);
 
       expect(result).toBe(150);
       expect(mockDb.prepare).toHaveBeenCalledTimes(2);
-      expect(mockBind).toHaveBeenNthCalledWith(1, USER_ID, ...ids.slice(0, 99));
-      expect(mockBind).toHaveBeenNthCalledWith(2, USER_ID, ...ids.slice(99));
+      expect(mockBind).toHaveBeenNthCalledWith(
+        1,
+        USER_ID,
+        'knue',
+        ...ids.slice(0, 98),
+      );
+      expect(mockBind).toHaveBeenNthCalledWith(
+        2,
+        USER_ID,
+        'knue',
+        ...ids.slice(98),
+      );
       expect(mockBind.mock.calls.every((args) => args.length <= 100)).toBe(
         true,
       );

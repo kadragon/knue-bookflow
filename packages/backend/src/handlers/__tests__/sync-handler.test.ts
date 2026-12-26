@@ -46,12 +46,12 @@ const mockBookRepository = {
   saveBook: vi.fn(),
 };
 const mockPlannedLoanRepository = {
-  findAllLibraryBiblioIds: vi.fn(),
+  findAllCatalogIds: vi.fn(),
   createFromSync: vi.fn(),
-  deleteByLibraryBiblioIds: vi.fn(),
+  deleteByCatalogIds: vi.fn(),
 };
 const mockPlannedLoanDismissalRepository = {
-  findAllLibraryBiblioIds: vi.fn(),
+  findAllCatalogIds: vi.fn(),
 };
 
 vi.mock('../../services', async (importOriginal) => {
@@ -86,11 +86,9 @@ beforeEach(() => {
   });
   mockBookRepository.findByChargeId.mockResolvedValue(null);
   mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([]);
-  mockPlannedLoanRepository.findAllLibraryBiblioIds.mockResolvedValue([]);
+  mockPlannedLoanRepository.findAllCatalogIds.mockResolvedValue([]);
   mockPlannedLoanRepository.createFromSync.mockResolvedValue({});
-  mockPlannedLoanDismissalRepository.findAllLibraryBiblioIds.mockResolvedValue(
-    [],
-  );
+  mockPlannedLoanDismissalRepository.findAllCatalogIds.mockResolvedValue([]);
   mockLibraryClient.getAllAcqRequests.mockResolvedValue([]);
 });
 
@@ -273,6 +271,8 @@ describe('processCharge', () => {
         );
         const otherLoan = createBookRecord(createMockCharge());
         await repository.saveBook(2, otherLoan);
+        const sejong = { ...otherLoan, library: 'sejong' as const };
+        await repository.saveBook(OWNER_USER_ID, sejong);
         const client = createMockKakaoClient(null);
         vi.mocked(client.lookupByIsbn).mockImplementationOnce(async () => {
           await repository.saveBook(OWNER_USER_ID, {
@@ -292,7 +292,7 @@ describe('processCharge', () => {
         expect(status).toBe(expected);
         const latest = expected === 'updated' ? charge : original;
         expect(
-          await repository.findByChargeId(OWNER_USER_ID, '1'),
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
         ).toMatchObject({
           renew_count: latest.renewCnt,
           due_date: latest.dueDate,
@@ -301,7 +301,10 @@ describe('processCharge', () => {
           is_read: 1,
           cover_url: mockKakaoResponse.coverUrl,
         });
-        expect(await repository.findByChargeId(2, '1')).toMatchObject(
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, 'sejong', '1'),
+        ).toMatchObject(sejong);
+        expect(await repository.findByChargeId(2, 'knue', '1')).toMatchObject(
           otherLoan,
         );
         expect(
@@ -336,7 +339,7 @@ describe('processCharge', () => {
 
       await processCharge(OWNER_USER_ID, charge, repository, client);
       const readLoan = () =>
-        repository.findByChargeId(OWNER_USER_ID, String(charge.id));
+        repository.findByChargeId(OWNER_USER_ID, 'knue', String(charge.id));
       expect(await readLoan()).toMatchObject({
         renew_count: 1,
         due_date: renewed.dueDate,
@@ -389,6 +392,7 @@ describe('processCharge', () => {
 
       const saved = await repository.findByChargeId(
         OWNER_USER_ID,
+        'knue',
         String(charge.id),
       );
       const expected = initial ?? mockKakaoResponse;
@@ -425,7 +429,11 @@ describe('processCharge', () => {
       expect(await sync()).toBe('unchanged');
       expect(client.lookupByIsbn).toHaveBeenCalledTimes(3);
       expect(
-        await repository.findByChargeId(OWNER_USER_ID, String(charge.id)),
+        await repository.findByChargeId(
+          OWNER_USER_ID,
+          'knue',
+          String(charge.id),
+        ),
       ).toMatchObject({
         author: withoutCover.author,
         isbn13: withoutCover.isbn13,
@@ -748,12 +756,14 @@ describe('syncRequestBooksToPlannedLoans', () => {
       const planned = new PlannedLoanRepository(createSqliteD1(db));
       // The sync read no dismissals before the owner dismissed book 10.
       db.exec(`INSERT INTO users (id, email, access_sub) VALUES (2, 'member@example.com', 'member');
-        INSERT INTO planned_loan_dismissals (user_id, library_biblio_id) VALUES (1, 10), (2, 20)`);
+        INSERT INTO planned_loan_dismissals (user_id, library, catalog_id) VALUES (1, 'knue', '10'), (2, 'knue', '20'), (1, 'sejong', '20');
+        INSERT INTO planned_loans (user_id, library, catalog_id, source, title, author)
+          VALUES (1, 'sejong', '20', 'search', 'Other library', 'A')`);
 
       const added = await syncTwoRequests(planned);
       expect(added).toBe(1);
-      expect(await planned.findAllLibraryBiblioIds(OWNER_USER_ID)).toEqual([
-        20,
+      expect(await planned.findAllCatalogIds(OWNER_USER_ID, 'knue')).toEqual([
+        '20',
       ]);
     } finally {
       db.close();
@@ -774,7 +784,7 @@ describe('syncRequestBooksToPlannedLoans', () => {
     expect(mockPlannedLoanRepository.createFromSync).toHaveBeenNthCalledWith(
       2,
       OWNER_USER_ID,
-      expect.objectContaining({ library_biblio_id: 20 }),
+      expect.objectContaining({ library: 'knue', catalog_id: '20' }),
     );
   });
 
@@ -855,11 +865,11 @@ describe('syncRequestBooksToPlannedLoans', () => {
       ]),
     };
     const plannedRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([200]),
+      findAllCatalogIds: vi.fn().mockResolvedValue(['200']),
       createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([300]),
+      findAllCatalogIds: vi.fn().mockResolvedValue(['300']),
     };
 
     const added = await syncRequestBooksToPlannedLoans(
@@ -871,12 +881,21 @@ describe('syncRequestBooksToPlannedLoans', () => {
     );
 
     expect(added).toBe(1);
+    expect(plannedRepo.findAllCatalogIds).toHaveBeenCalledWith(
+      OWNER_USER_ID,
+      'knue',
+    );
+    expect(dismissalRepo.findAllCatalogIds).toHaveBeenCalledWith(
+      OWNER_USER_ID,
+      'knue',
+    );
     expect(plannedRepo.createFromSync).toHaveBeenCalledTimes(1);
     expect(plannedRepo.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
         author: '저자',
-        library_biblio_id: 100,
+        library: 'knue',
+        catalog_id: '100',
         source: 'request_book',
       }),
     );
@@ -903,11 +922,11 @@ describe('syncRequestBooksToPlannedLoans', () => {
       ]),
     };
     const plannedRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
       createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
     };
 
     await syncRequestBooksToPlannedLoans(
@@ -922,7 +941,8 @@ describe('syncRequestBooksToPlannedLoans', () => {
       OWNER_USER_ID,
       expect.objectContaining({
         author: '저자 공백',
-        library_biblio_id: 500,
+        library: 'knue',
+        catalog_id: '500',
       }),
     );
   });
@@ -948,11 +968,11 @@ describe('syncRequestBooksToPlannedLoans', () => {
       ]),
     };
     const plannedRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
       createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
     };
     const kakaoMock = createMockKakaoClient({
       coverUrl: 'https://search1.kakaocdn.net/thumb/test.jpg',
@@ -996,11 +1016,11 @@ describe('syncRequestBooksToPlannedLoans', () => {
       ]),
     };
     const plannedRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
       createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
     };
     const kakaoMock = createMockKakaoClient(null);
 
@@ -1042,11 +1062,11 @@ describe('syncRequestBooksToPlannedLoans', () => {
       ]),
     };
     const plannedRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
       createFromSync: vi.fn().mockResolvedValue({}),
     };
     const dismissalRepo = {
-      findAllLibraryBiblioIds: vi.fn().mockResolvedValue([]),
+      findAllCatalogIds: vi.fn().mockResolvedValue([]),
     };
     const kakaoMock = {
       lookupByIsbn: vi.fn().mockRejectedValue(new Error('Kakao API error')),
@@ -1152,7 +1172,7 @@ describe('processChargesWithPlanningCleanup', () => {
     const mockBookRepository = createMockBookRepository(null);
     const mockKakaoClient = createMockKakaoClient(null);
     const plannedRepo = {
-      deleteByLibraryBiblioIds: vi.fn().mockResolvedValue(2),
+      deleteByCatalogIds: vi.fn().mockResolvedValue(2),
     } as unknown as PlannedLoanRepository;
 
     await processChargesWithPlanningCleanup(
@@ -1163,10 +1183,11 @@ describe('processChargesWithPlanningCleanup', () => {
       plannedRepo,
     );
 
-    expect(plannedRepo.deleteByLibraryBiblioIds).toHaveBeenCalledTimes(1);
-    expect(plannedRepo.deleteByLibraryBiblioIds).toHaveBeenCalledWith(
+    expect(plannedRepo.deleteByCatalogIds).toHaveBeenCalledTimes(1);
+    expect(plannedRepo.deleteByCatalogIds).toHaveBeenCalledWith(
       OWNER_USER_ID,
-      [99, 100],
+      'knue',
+      ['99', '100'],
     );
   });
 });
@@ -1196,6 +1217,12 @@ describe('syncBooksCore return reconciliation', () => {
         2,
         createBookRecord(createMockCharge({ id: 96 })),
       );
+      const sameId = createBookRecord(createMockCharge({ id: 99 }));
+      await repository.saveBook(2, sameId);
+      await repository.saveBook(OWNER_USER_ID, {
+        ...sameId,
+        library: 'sejong',
+      });
       expect(
         await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
       ).toHaveLength(2);
@@ -1229,7 +1256,7 @@ describe('syncBooksCore return reconciliation', () => {
 
       expect((await syncBooksCore(env)).returned).toBe(1);
       expect(
-        await repository.findByChargeId(OWNER_USER_ID, '99'),
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '99'),
       ).toMatchObject({
         discharge_date: '2025-01-23 15:00:00',
       });
@@ -1237,12 +1264,18 @@ describe('syncBooksCore return reconciliation', () => {
         await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
       ).toHaveLength(1);
       expect(
-        await repository.findByChargeId(OWNER_USER_ID, '98'),
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '98'),
       ).toMatchObject({ discharge_date: null });
       expect(
-        await repository.findByChargeId(OWNER_USER_ID, '97'),
+        await repository.findByChargeId(OWNER_USER_ID, null, '97'),
       ).toMatchObject({ discharge_date: null });
-      expect(await repository.findByChargeId(2, '96')).toMatchObject({
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'sejong', '99'),
+      ).toMatchObject({ discharge_date: null });
+      expect(await repository.findByChargeId(2, 'knue', '99')).toMatchObject(
+        sameId,
+      );
+      expect(await repository.findByChargeId(2, 'knue', '96')).toMatchObject({
         discharge_date: null,
       });
       expect(mockLibraryClient.getChargeHistories.mock.calls).toEqual([
@@ -1282,6 +1315,7 @@ describe('syncBooksCore return reconciliation', () => {
     expect(summary.returned).toBe(1);
     expect(mockBookRepository.markLibraryLoanReturned).toHaveBeenCalledWith(
       OWNER_USER_ID,
+      'knue',
       String(history.id),
       history,
     );
@@ -1361,7 +1395,8 @@ describe('syncBooksCore request book sync behavior', () => {
     expect(mockPlannedLoanRepository.createFromSync).toHaveBeenCalledWith(
       OWNER_USER_ID,
       expect.objectContaining({
-        library_biblio_id: 700,
+        library: 'knue',
+        catalog_id: '700',
         source: 'request_book',
       }),
     );
@@ -1454,6 +1489,11 @@ describe('syncBooksCore return history ISBN fallback', () => {
           charge_date: '2025-01-02 08:00:00',
         });
         await repository.saveBook(OWNER_USER_ID, createBookRecord(second));
+        const sejong = {
+          ...createBookRecord(first),
+          library: 'sejong' as const,
+        };
+        await repository.saveBook(OWNER_USER_ID, sejong);
 
         const fallback = createMockChargeHistory({
           id: 999,
@@ -1480,30 +1520,38 @@ describe('syncBooksCore return history ISBN fallback', () => {
 
         expect((await syncBooksCore(env)).returned).toBe(2);
         expect(
-          await repository.findByChargeId(OWNER_USER_ID, '100'),
+          await repository.findByChargeId(OWNER_USER_ID, 'sejong', '100'),
+        ).toMatchObject(sejong);
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '100'),
         ).toMatchObject({
           discharge_date: fallback.dischargeDate,
           renew_count: 1,
         });
         expect(
-          await repository.findByChargeId(OWNER_USER_ID, '102'),
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '102'),
         ).toMatchObject({
           discharge_date: exact.dischargeDate,
           renew_count: 1,
         });
         expect(
-          await repository.findByChargeId(OWNER_USER_ID, '101'),
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '101'),
         ).toMatchObject({
           discharge_date: null,
         });
         expect(
-          await repository.markLibraryLoanReturned(OWNER_USER_ID, '102', exact),
+          await repository.markLibraryLoanReturned(
+            OWNER_USER_ID,
+            'knue',
+            '102',
+            exact,
+          ),
         ).toBe(false);
 
         vi.mocked(createBookRepository).mockReturnValueOnce(repository);
         expect((await syncBooksCore(env)).returned).toBe(0);
         expect(
-          await repository.findByChargeId(OWNER_USER_ID, '101'),
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '101'),
         ).toMatchObject({
           discharge_date: null,
         });

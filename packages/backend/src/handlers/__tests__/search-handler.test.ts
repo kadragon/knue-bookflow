@@ -135,6 +135,7 @@ describe('Search Handler', () => {
       };
       expect(data.items).toHaveLength(1);
       expect(data.items[0]).toMatchObject({
+        library: 'knue',
         id: 1,
         title: '해리포터와 마법사의 돌',
         author: 'J.K. 롤링',

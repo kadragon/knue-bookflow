@@ -18,6 +18,8 @@ export type DueStatus = 'overdue' | 'due_soon' | 'ok';
  */
 export type LoanState = 'on_loan' | 'returned';
 
+export type Library = 'knue' | 'sejong';
+
 /**
  * Where a book row came from: synced from the library account, or registered
  * by hand from an external book search (no library due date).
@@ -58,6 +60,7 @@ export interface BookViewModel {
   noteState: NoteState;
   readStatus: ReadStatus;
   source: BookSource;
+  library: Library | null;
   loanOrdinal?: number;
 }
 
@@ -235,7 +238,8 @@ export interface PlannedLoanAvailability {
  */
 export interface PlannedLoanViewModel {
   id: number;
-  libraryId: number;
+  library: Library;
+  catalogId: string;
   source: 'new_books' | 'search' | 'request_book';
   title: string;
   author: string;
@@ -257,7 +261,8 @@ export interface PlannedLoansResponse {
 }
 
 export interface CreatePlannedLoanRequest {
-  libraryId: number;
+  library: Library;
+  catalogId: string;
   source: 'new_books' | 'search' | 'request_book';
   title: string;
   author: string;
@@ -295,7 +300,8 @@ export interface SyncResponse {
 
 // Catalog book shape shared by search and new-books
 export interface CatalogBookItem {
-  id: number;
+  library: Library;
+  id: string | number;
   title: string;
   author: string;
   publisher: string | null;

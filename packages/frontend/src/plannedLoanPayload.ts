@@ -17,7 +17,9 @@ function buildPlannedLoan(
   source: 'new_books' | 'search',
 ): PlannedLoanPayload {
   return {
-    libraryId: book.id,
+    // Cached KNUE search results from before the rollout omit library.
+    library: book.library ?? 'knue',
+    catalogId: String(book.id),
     source,
     title: book.title,
     author: normalizeAuthor(book.author),

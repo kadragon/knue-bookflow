@@ -3,29 +3,35 @@
  * Stores request_book planned loans explicitly removed by a user
  */
 
+import type { Library } from '../types';
+
 export class PlannedLoanDismissalRepository {
   constructor(private db: D1Database) {}
 
-  async markDismissed(userId: number, libraryBiblioId: number): Promise<void> {
+  async markDismissed(
+    userId: number,
+    library: Library,
+    catalogId: string,
+  ): Promise<void> {
     await this.db
       .prepare(
         `INSERT OR IGNORE INTO planned_loan_dismissals (
-          user_id, library_biblio_id
-        ) VALUES (?, ?)`,
+          user_id, library, catalog_id
+        ) VALUES (?, ?, ?)`,
       )
-      .bind(userId, libraryBiblioId)
+      .bind(userId, library, catalogId)
       .run();
   }
 
-  async findAllLibraryBiblioIds(userId: number): Promise<number[]> {
+  async findAllCatalogIds(userId: number, library: Library): Promise<string[]> {
     const result = await this.db
       .prepare(
-        'SELECT library_biblio_id FROM planned_loan_dismissals WHERE user_id = ?',
+        'SELECT catalog_id FROM planned_loan_dismissals WHERE user_id = ? AND library = ?',
       )
-      .bind(userId)
-      .all<{ library_biblio_id: number }>();
+      .bind(userId, library)
+      .all<{ catalog_id: string }>();
 
-    return result.results.map((row) => row.library_biblio_id);
+    return result.results.map((row) => row.catalog_id);
   }
 }
 

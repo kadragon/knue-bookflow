@@ -4,6 +4,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
 import type { BookInfo, BookRecord, Charge, RenewalLog } from '../../types';
 import {
   BookRepository,
@@ -127,6 +131,40 @@ describe('BookRepository', () => {
   });
 
   describe('saveBook', () => {
+    it('updates only the matching user, library and source for a shared charge ID', async () => {
+      const db = createMigratedDatabase();
+      try {
+        const repo = createBookRepository(createSqliteD1(db));
+        db.exec(
+          "INSERT INTO users (id, email) VALUES (2, 'member@example.com')",
+        );
+        const loan = createBookRecord(createMockCharge());
+        const sejong = { ...loan, library: 'sejong' as const };
+        await repo.saveBook(1, loan);
+        await repo.saveBook(1, sejong);
+        await repo.saveBook(2, sejong);
+        await repo.saveBook(1, { ...loan, source: 'manual' });
+        await repo.saveBook(1, { ...sejong, due_date: '2025-01-26' });
+        await repo.saveBook(1, { ...loan, due_date: '2025-01-22' });
+
+        expect(await repo.findByChargeId(1, 'knue', '1')).toMatchObject({
+          due_date: '2025-01-22',
+        });
+        expect(await repo.findByChargeId(1, 'sejong', '1')).toMatchObject({
+          due_date: '2025-01-26',
+        });
+        expect(await repo.findByChargeId(2, 'sejong', '1')).toMatchObject(
+          sejong,
+        );
+        expect(await repo.findByChargeId(1, null, '1')).toMatchObject({
+          source: 'manual',
+          due_date: loan.due_date,
+        });
+      } finally {
+        db.close();
+      }
+    });
+
     it('should insert new book when not exists', async () => {
       const record = createMockBookRecord({ charge_id: '123' });
 
@@ -144,7 +182,7 @@ describe('BookRepository', () => {
       // Should call prepare twice: once for SELECT, once for INSERT
       expect(mockDb.prepare).toHaveBeenCalledTimes(2);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        'SELECT * FROM books WHERE user_id = ? AND charge_id = ?',
+        'SELECT * FROM books WHERE user_id = ? AND source = ? AND library = ? AND charge_id = ?',
       );
       expect(mockDb.prepare).toHaveBeenCalledWith(
         expect.stringContaining('INSERT INTO books'),
@@ -226,6 +264,8 @@ describe('BookRepository', () => {
         updatedRecord.pub_date || null,
         expect.any(String),
         USER_ID,
+        'library',
+        'knue',
         updatedRecord.charge_id,
       );
     });
@@ -271,6 +311,8 @@ describe('BookRepository', () => {
         returnedRecord.pub_date || null,
         expect.any(String),
         USER_ID,
+        'library',
+        'knue',
         returnedRecord.charge_id,
       );
     });
@@ -313,6 +355,8 @@ describe('BookRepository', () => {
         updatedRecord.pub_date || null,
         expect.any(String),
         USER_ID,
+        'library',
+        'knue',
         updatedRecord.charge_id,
       );
     });
@@ -336,6 +380,7 @@ describe('BookRepository', () => {
       );
       expect(mockBindInsert).toHaveBeenCalledWith(
         USER_ID,
+        'knue',
         record.charge_id,
         record.isbn,
         record.isbn13,
@@ -369,13 +414,13 @@ describe('BookRepository', () => {
         bind: mockBind,
       });
 
-      const result = await repository.findByChargeId(USER_ID, '123');
+      const result = await repository.findByChargeId(USER_ID, 'knue', '123');
 
       expect(result).toEqual(mockRecord);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        'SELECT * FROM books WHERE user_id = ? AND charge_id = ?',
+        'SELECT * FROM books WHERE user_id = ? AND source = ? AND library = ? AND charge_id = ?',
       );
-      expect(mockBind).toHaveBeenCalledWith(USER_ID, '123');
+      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'library', 'knue', '123');
     });
 
     it('should return null when not found', async () => {
@@ -386,7 +431,11 @@ describe('BookRepository', () => {
         bind: mockBind,
       });
 
-      const result = await repository.findByChargeId(USER_ID, 'nonexistent');
+      const result = await repository.findByChargeId(
+        USER_ID,
+        'knue',
+        'nonexistent',
+      );
 
       expect(result).toBeNull();
     });
@@ -408,16 +457,18 @@ describe('BookRepository', () => {
 
       const result = await repository.findByIsbnAndChargeDate(
         USER_ID,
+        'knue',
         '9781234567890',
         '2025-01-01 08:00:00',
       );
 
       expect(result).toEqual(mockRecord);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       );
       expect(mockBind).toHaveBeenCalledWith(
         USER_ID,
+        'knue',
         '9781234567890',
         '2025-01-01 08:00:00',
         '2025-01-01',
@@ -434,6 +485,7 @@ describe('BookRepository', () => {
 
       const result = await repository.findByIsbnAndChargeDate(
         USER_ID,
+        'knue',
         '9781234567890',
         '2025-01-01',
       );
@@ -550,6 +602,7 @@ describe('createBookRecord', () => {
     const record = createBookRecord(charge);
 
     expect(record).toEqual({
+      library: 'knue',
       charge_id: '123',
       isbn: '9780123456789',
       isbn13: null,

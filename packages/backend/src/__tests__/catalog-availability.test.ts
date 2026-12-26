@@ -91,7 +91,8 @@ describe('catalog availability', () => {
   async function plannedLoans(...ids: number[]): Promise<unknown[]> {
     const records = ids.map((id) => ({
       id,
-      library_biblio_id: id,
+      library: 'knue',
+      catalog_id: String(id),
       branch_volumes: '[]',
       created_at: '2025-01-01T00:00:00.000Z',
     })) as PlannedLoanRecord[];
@@ -102,6 +103,29 @@ describe('catalog availability', () => {
       await handleGetPlannedLoans({} as Env, USER_ID, repo),
     );
   }
+
+  it('never sends Sejong IDs to KNUE or returns cached KNUE availability for them', async () => {
+    holdings.set(4001, [onShelf]);
+    expect(await plannedLoans(4001)).toEqual([AVAILABLE]);
+    const records = [
+      { library: 'sejong', catalog_id: '4001' },
+      { library: 'sejong', catalog_id: '4002' },
+      { library: 'sejong', catalog_id: 'KMO202618999' },
+      { library: 'knue', catalog_id: '004001' },
+      { library: 'knue', catalog_id: '9007199254740993' },
+    ] as PlannedLoanRecord[];
+    const repo = { findAll: async () => records } as unknown as Parameters<
+      typeof handleGetPlannedLoans
+    >[2];
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    expect(
+      await availabilities(
+        await handleGetPlannedLoans({} as Env, USER_ID, repo),
+      ),
+    ).toEqual(records.map(() => null));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 
   describe.each([
     ['GET /api/search', search, 1000],
