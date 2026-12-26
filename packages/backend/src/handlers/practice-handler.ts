@@ -7,6 +7,9 @@
 import { z } from 'zod';
 import { drawPracticeNote } from '../services/note-selection';
 import type { Env, NoteRecord, NoteViewModel } from '../types';
+import { jsonResponse } from '../utils/response';
+
+const cacheHeaders = { 'Cache-Control': 'no-store' };
 
 const QuerySchema = z.object({
   force: z
@@ -41,10 +44,13 @@ export async function handlePracticeDraw(
     const candidate = await drawPracticeNote(env, userId, { force });
 
     if (!candidate) {
-      return new Response(JSON.stringify({ error: 'No notes available' }), {
-        status: 404,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return jsonResponse(
+        { error: 'No notes available' },
+        {
+          status: 404,
+          headers: cacheHeaders,
+        },
+      );
     }
 
     const { note, book } = candidate;
@@ -59,15 +65,15 @@ export async function handlePracticeDraw(
       },
     };
 
-    return new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(body, { headers: cacheHeaders });
   } catch (error) {
     console.error('[PracticeDraw] Failed', error);
-    return new Response(JSON.stringify({ error: 'Internal server error' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(
+      { error: 'Internal server error' },
+      {
+        status: 500,
+        headers: cacheHeaders,
+      },
+    );
   }
 }
