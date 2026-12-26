@@ -418,6 +418,7 @@ export default function NewBooksPage() {
               <Button
                 color="inherit"
                 size="small"
+                sx={{ whiteSpace: 'nowrap' }}
                 onClick={() => void fetchNextPage()}
               >
                 다시 시도
