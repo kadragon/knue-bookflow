@@ -124,7 +124,7 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 | `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
 | `TELEGRAM_BOT_TOKEN`        | Telegram due-soon broadcast    |
 | `TELEGRAM_CHAT_ID`          | Default broadcast target       |
-| `CALENDAR_FEED_TOKEN`       | Loan calendar URL (optional)   |
+| `CALENDAR_FEED_TOKEN`       | Legacy owner calendar only     |
 | `ACCESS_TEAM_DOMAIN`        | Cloudflare Access JWT issuer   |
 | `ACCESS_AUD`                | Cloudflare Access JWT audience |
 | `ADMIN_EMAIL`               | Owner (admin) identity         |
@@ -141,7 +141,7 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 
 - `ADMIN_EMAIL` maps to the owner, user id 1. Every row that existed before per-user separation belongs to that user.
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
-- All readers can manage their own KNUE connection. Only the owner's library jobs are active in this rollout. Sync and renewal use the saved KNUE connection or the initial legacy bindings. Telegram alerts and the calendar feed still use the owner's data. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Their planned loans and book requests are their own.
+- All readers can manage their own KNUE connection. Only the owner's library jobs are active in this rollout. Sync and renewal use the saved KNUE connection or the initial legacy bindings. Telegram alerts and the legacy calendar URL still use the owner's data. Personal calendar URLs select their own reader. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Their planned loans and book requests are their own.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes every `/api/*` request fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration
@@ -188,20 +188,14 @@ Rollback: `wrangler rollback` restores the previous Worker without touching the 
 
 ## Loan Due Date Calendar
 
-1. Generate a random URL-safe token and paste it at the Wrangler prompt.
+Before merging, apply the additive `calendar_feeds` migration to D1. The deployed Worker ignores the new table. No new Worker secret is needed. Keep the current `CALENDAR_FEED_TOKEN` and the existing [Access bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint) for the exact path `/api/calendar.ics`. Keep `/api/calendar-feed` behind Access and preserve `redact_query_string = true` in Worker observability. Never paste a subscription URL in logs, tickets or screenshots.
 
-   ```bash
-   openssl rand -hex 32
-   bun run --cwd packages/backend wrangler secret put CALENDAR_FEED_TOKEN
-   ```
+1. In **설정 → 도서관 계정 → 반납 일정 구독**, choose **구독 주소 발급**. Copy the URL before closing the dialog. Anyone with the URL can read the titles and due dates. D1 stores only a SHA-256 digest, so the app cannot show it again.
+2. Subscribe privately in your calendar app. In [Google Calendar](https://support.google.com/calendar/answer/37100?hl=en#zippy=%2Cuse-a-link-to-add-a-public-calendar), select **Other calendars → + → From URL**. Clients refresh on their own schedule and may take hours to reflect changes.
+3. Compare the subscription with your shelf after a sync. Expect one all-day event per KST due date with the count and titles of outstanding Sejong loans and KNUE loans that cannot renew or have reached the renewal limit. Returned and manual books are excluded. An empty calendar is valid.
+4. If the URL is lost or exposed, choose **구독 주소 재발급** and subscribe again, or **주소 폐기** to stop access. Both invalidate the previous personal URL immediately. The feed returns 404 for a missing, invalid or duplicate token. Remove any old copies from the calendar client.
 
-2. Cloudflare Access protects `book.kadragon.work` and redirects unauthenticated requests for the feed to sign-in. In Zero Trust, create a more specific self-hosted Access application for `book.kadragon.work/api/calendar.ics` with a **Bypass → Include → Everyone** policy and no wildcard. Keep the existing application and policies for the rest of the host. The Worker validates the query token for the feed itself. See [Cloudflare's endpoint bypass instructions](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint).
-3. Confirm from an unauthenticated session that `https://book.kadragon.work/api/calendar.ics` returns HTTP 404 without a token and the full subscription URL returns HTTP 200 with `Content-Type: text/calendar; charset=utf-8`.
-4. In Google Calendar on the web, choose **Other calendars → + → From URL** and add `https://book.kadragon.work/api/calendar.ics?token=<CALENDAR_FEED_TOKEN>`. Google refreshes the feed on its own schedule, and renewals or returns can take hours to appear. See [Google Calendar's subscription instructions](https://support.google.com/calendar/answer/37100?hl=en#zippy=%2Cuse-a-link-to-add-a-public-calendar).
-
-Keep the full URL private because it grants access to the feed. The Worker redacts query strings from request URLs in Workers logs and traces. If the URL is exposed, set a new token with the same Wrangler command and subscribe again with the new URL.
-
-The feed reads the D1 loan snapshot. During sync, the Worker compares the owner's outstanding library loans with the current Pyxis charge list. It reads return history in pages of 20 while unmatched loans remain. Older pages require an exact charge ID. For the first page, the Worker can also match a unique ISBN and charge date after checking the available history for exact matches. It records the original discharge date and leaves loans without a match open.
+**Owner cutover.** The legacy URL remains owner-only across personal URL changes and library account changes. Verify the new subscription privately and confirm the switch before the operator removes `CALENDAR_FEED_TOKEN` separately. Confirm the old URL stops working and the personal subscription still updates. A rollback to the previous Worker disables personal feeds. Keep the new table intact.
 
 ## Common Failures
 
