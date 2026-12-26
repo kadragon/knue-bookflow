@@ -50,6 +50,11 @@ describe('formatDueSoonMessage', () => {
     expect(msg).toContain('2025\\-01\\-17'); // hyphens escaped
     expect(msg).toContain('\\(2일 남음\\)'); // parentheses escaped
     expect(msg).toContain('연장 가능 1회');
+
+    const sejong = formatDueSoonMessage([{ ...books[0], library: 'sejong' }]);
+    expect(sejong).toContain('국립세종도서관');
+    expect(sejong).toContain('Clean Code');
+    expect(sejong).not.toContain('연장 가능');
   });
 
   it('shows 오늘 for due_date equal to today', () => {
