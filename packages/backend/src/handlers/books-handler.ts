@@ -5,7 +5,7 @@
  * Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-backend-refactor-001, task_id: TASK-019, TASK-023, TASK-079
  */
 
-import type { ReadingDates } from '@knue-bookflow/shared';
+import type { ReadingDates, ReadStatus } from '@knue-bookflow/shared';
 import { z } from 'zod';
 import {
   createBookRepository,
@@ -49,6 +49,10 @@ export async function handleBooksApi(
   });
 }
 
+const readStatusSchema = z.object({
+  readStatus: z.custom<ReadStatus>(isReadStatus),
+});
+
 export async function handleUpdateReadStatus(
   env: Env,
   userId: number,
@@ -57,16 +61,17 @@ export async function handleUpdateReadStatus(
   bookRepo: BookRepo = createBookRepository(env.DB),
 ): Promise<Response> {
   try {
-    const body = (await request.json()) as { readStatus?: unknown };
-
-    if (!isReadStatus(body.readStatus)) {
+    const parsed = readStatusSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
       return new Response('Invalid request body', { status: 400 });
     }
 
     const updated = await bookRepo.updateReadStatus(
       userId,
       bookId,
-      body.readStatus,
+      parsed.data.readStatus,
     );
     if (!updated) {
       return new Response(JSON.stringify({ error: 'Book not found' }), {
