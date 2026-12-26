@@ -93,6 +93,19 @@ describe('ManualBookRegisterDialog', () => {
     expect(fetchMock.mock.calls[1][0]).toBe(fetchMock.mock.calls[0][0]);
   });
 
+  it('hides a cached empty result when the same search fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json({ items: [], meta: { totalResults: 0 } }))
+      .mockResolvedValueOnce(json({ message: 'Unavailable' }, 502));
+
+    renderDialog();
+    submitSearch('books');
+    await screen.findByText('검색 결과를 찾지 못했어요.');
+    submitSearch('books');
+    await screen.findByText(/도서 검색에 실패했어요/);
+    expect(screen.queryByText('검색 결과를 찾지 못했어요.')).toBeNull();
+  });
+
   it('uses total results to page through sparse results and resets for a new query', async () => {
     const searches: [string | null, string | null][] = [];
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {

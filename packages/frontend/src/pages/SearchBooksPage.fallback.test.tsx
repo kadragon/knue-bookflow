@@ -21,6 +21,7 @@ function renderPage(query: string) {
       </ThemeProvider>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 const externalItem = {
@@ -324,6 +325,36 @@ describe('SearchBooksPage external search fallback', () => {
       await screen.findByText(externalItem.title);
       expect(catalog).toHaveBeenCalledTimes(source === 'catalog' ? 2 : 1);
       expect(external).toHaveBeenCalledTimes(source === 'external' ? 2 : 1);
+    },
+  );
+
+  it.each([
+    ['search', /검색 중 오류가 발생했습니다/],
+    ['externalSearch', /도서 검색에 실패했어요/],
+  ] as const)(
+    'hides stale empty messages when %s fails to refresh',
+    async (key, error) => {
+      fetchMock
+        .mockResolvedValueOnce(emptyKnue())
+        .mockResolvedValueOnce(Response.json({ items: [] }))
+        .mockResolvedValueOnce(Response.json({}, { status: 502 }));
+
+      const client = renderPage('books');
+      const noExternal = '외부 검색에서도 결과를 찾지 못했어요.';
+      await screen.findByText(noExternal);
+      expect(screen.getByText(/총 0건/)).toBeDefined();
+
+      await client.refetchQueries({ queryKey: [key] });
+      await screen.findByText(error);
+      expect(screen.queryByText(noExternal)).toBeNull();
+      const noCatalog = '학교 도서관에 없는 책이에요.';
+      if (key === 'search') {
+        expect(screen.queryByText(/총 0건/)).toBeNull();
+        expect(screen.queryByText(noCatalog)).toBeNull();
+      } else {
+        expect(screen.getByText(/총 0건/)).toBeDefined();
+        expect(screen.getByText(noCatalog)).toBeDefined();
+      }
     },
   );
 
