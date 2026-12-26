@@ -797,7 +797,7 @@ describe('library account settings', () => {
       request
         .mockResolvedValueOnce(
           new Response('sensitive-body', {
-            headers: { 'Set-Cookie': 'sid=sensitive-cookie' },
+            headers: { 'Set-Cookie': 'sid=sensitive-cookie; Path=/' },
           }),
         )
         .mockResolvedValueOnce(
@@ -863,7 +863,7 @@ describe('library account settings', () => {
       request
         .mockResolvedValueOnce(
           new Response('<script>alert("sensitive-detail")</script>', {
-            headers: { 'Set-Cookie': 'sid=sensitive-cookie' },
+            headers: { 'Set-Cookie': 'sid=sensitive-cookie; Path=/' },
           }),
         )
         .mockResolvedValueOnce(new Response('로그인 후 이용 가능 합니다.'));
