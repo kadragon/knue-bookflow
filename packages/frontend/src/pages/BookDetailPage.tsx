@@ -522,7 +522,12 @@ export default function BookDetailPage() {
               onReadStatusChange={handleReadStatusChange}
               isUpdating={readStatusMutation.isPending}
             />
-            <NotesPanel book={data.book} bookId={bookId} notes={data.notes} />
+            <NotesPanel
+              key={bookId}
+              book={data.book}
+              bookId={bookId}
+              notes={data.notes}
+            />
           </Box>
         )}
       </Container>
