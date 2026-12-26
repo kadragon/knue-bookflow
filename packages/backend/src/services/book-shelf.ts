@@ -1,5 +1,5 @@
 import type { BookRecord, BookViewModel, DueStatus, NoteState } from '../types';
-import { DUE_SOON_DAYS, KST_OFFSET_MINUTES } from '../utils';
+import { DUE_SOON_DAYS, KST_OFFSET_MINUTES, normalizeKstDate } from '../utils';
 import { toReadStatus } from '../utils/read-status';
 import type { createNoteRepository } from './note-repository';
 
@@ -100,8 +100,12 @@ export function deriveBookViewModel(
   const source = record.source ?? 'library';
   const isReturned = Boolean(record.discharge_date);
   const hasDueDate = !isReturned && source === 'library';
+  const dueDate =
+    source === 'library'
+      ? (normalizeKstDate(record.due_date) ?? record.due_date)
+      : record.due_date;
   const daysLeft = hasDueDate
-    ? computeDaysLeft(record.due_date, now, offsetMinutes)
+    ? computeDaysLeft(dueDate, now, offsetMinutes)
     : 0;
 
   let dueStatus: DueStatus = 'ok';
@@ -129,7 +133,7 @@ export function deriveBookViewModel(
     isbn13: record.isbn13,
     pubDate: record.pub_date,
     chargeDate: record.charge_date,
-    dueDate: record.due_date,
+    dueDate,
     dischargeDate: record.discharge_date ?? null,
     renewCount: record.renew_count,
     daysLeft,
