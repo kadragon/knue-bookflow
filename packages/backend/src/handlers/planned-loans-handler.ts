@@ -8,9 +8,7 @@
  */
 
 import { z } from 'zod';
-import { createPlannedLoanDismissalRepository } from '../services';
 import { lookupAvailability } from '../services/availability';
-import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   createPlannedLoanRepository,
   DuplicatePlannedLoanError,
@@ -27,12 +25,7 @@ import { normalizeBranchVolumes } from '../utils';
 
 type PlannedRepo = Pick<
   PlannedLoanRepository,
-  'findAll' | 'findById' | 'findByLibraryBiblioId' | 'create' | 'deleteById'
->;
-
-type PlannedDismissalRepo = Pick<
-  PlannedLoanDismissalRepository,
-  'markDismissed'
+  'findAll' | 'findByLibraryBiblioId' | 'create'
 >;
 
 const branchSchema = z.object({
@@ -232,18 +225,12 @@ export async function handleDeletePlannedLoan(
   env: Env,
   userId: number,
   id: number,
-  repo: PlannedRepo = createPlannedLoanRepository(env.DB),
-  dismissalRepo: PlannedDismissalRepo = createPlannedLoanDismissalRepository(
-    env.DB,
-  ),
 ): Promise<Response> {
   try {
-    const existing = await repo.findById(userId, id);
-    const deleted = await repo.deleteById(userId, id);
-
-    if (deleted && existing?.source === 'request_book') {
-      await dismissalRepo.markDismissed(userId, existing.library_biblio_id);
-    }
+    const deleted = await createPlannedLoanRepository(env.DB).deleteById(
+      userId,
+      id,
+    );
 
     return new Response(JSON.stringify({ success: deleted }), {
       headers: { 'Content-Type': 'application/json' },

@@ -263,6 +263,17 @@ describe('data is scoped to the signed-in user', () => {
     expect(own.status).toBe(200);
   });
 
+  it('keeps the planned loan if recording its dismissal fails', async () => {
+    db.exec(`CREATE TRIGGER fail_dismissal BEFORE INSERT ON planned_loan_dismissals
+      BEGIN SELECT RAISE(ABORT, 'dismissal failed'); END`);
+    const response = await call('/api/planned-loans/1', {
+      as: ADMIN,
+      method: 'DELETE',
+    });
+    expect(response.status).toBe(500);
+    expect(scalar('SELECT COUNT(*) FROM planned_loans WHERE id = 1')).toBe(1);
+  });
+
   it("does not delete another user's planned loan or book request", async () => {
     const planned = await call('/api/planned-loans/1', {
       as: MEMBER,
@@ -427,6 +438,7 @@ describe('repositories scope every query by user', () => {
     await dismissals.markDismissed(MEMBER_ID, 300);
     await dismissals.markDismissed(MEMBER_ID, 300);
     expect(await dismissals.findAllLibraryBiblioIds(MEMBER_ID)).toEqual([300]);
+    expect(await planned.deleteByLibraryBiblioIds(OWNER_ID, [100])).toBe(1);
     expect(await dismissals.findAllLibraryBiblioIds(OWNER_ID)).toEqual([300]);
   });
 
