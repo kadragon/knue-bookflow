@@ -138,6 +138,59 @@ describe('BookDetailPage optimistic read-status', () => {
     ).toBeNull();
   });
 
+  it('does not claim the list is empty when the first save succeeds but the refresh fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ book: makeBook(), notes: [] }))
+      .mockResolvedValueOnce(
+        Response.json(
+          { note: { id: 1, content: 'First note' } },
+          { status: 201 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    renderDetail();
+
+    expect(await screen.findByText('독서 노트 (0)')).toBeDefined();
+    expect(screen.getByText('아직 작성된 노트가 없습니다.')).toBeDefined();
+    fireEvent.click(screen.getByText('+ 노트 추가'));
+    fireEvent.change(screen.getByLabelText(/내용/), {
+      target: { value: 'First note' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '추가' }));
+
+    expect(
+      await screen.findByText('책 정보를 불러오지 못했습니다.'),
+    ).toBeDefined();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      '/api/books/1/notes',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
+    expect(screen.queryByText('독서 노트 (0)')).toBeNull();
+    expect(screen.getByText('+ 노트 추가')).toBeDefined();
+  });
+
+  it('keeps cached notes visible when the detail refresh fails', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        Response.json({
+          book: makeBook(),
+          notes: [{ id: 1, pageNumber: 1, content: 'Cached note' }],
+        }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const { queryClient } = renderDetail();
+
+    await screen.findByText('Cached note');
+    await queryClient.invalidateQueries({ queryKey: ['book', 1] });
+    expect(
+      await screen.findByText('책 정보를 불러오지 못했습니다.'),
+    ).toBeDefined();
+    expect(screen.getByText('Cached note')).toBeDefined();
+    expect(screen.getByText('독서 노트 (1)')).toBeDefined();
+  });
+
   it('offers Markdown download when notes exist', async () => {
     fetchMock.mockResolvedValue(
       new Response(
