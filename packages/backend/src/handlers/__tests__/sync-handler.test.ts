@@ -293,6 +293,39 @@ describe('processCharge', () => {
     }
   });
 
+  it('fills missing metadata once when the lookup still has no cover', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const repository = new BookRepository(createSqliteD1(db));
+      const charge = createMockCharge();
+      const withoutCover = { ...mockKakaoResponse, coverUrl: '' };
+      const client = createMockKakaoClient(withoutCover);
+      vi.mocked(client.lookupByIsbn).mockResolvedValueOnce({
+        ...withoutCover,
+        author: '',
+        isbn13: '',
+        description: 'Original description',
+      });
+      const sync = () =>
+        processCharge(OWNER_USER_ID, charge, repository, client);
+
+      expect(await sync()).toBe('added');
+      expect(await sync()).toBe('updated');
+      expect(await sync()).toBe('unchanged');
+      expect(client.lookupByIsbn).toHaveBeenCalledTimes(3);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, String(charge.id)),
+      ).toMatchObject({
+        author: withoutCover.author,
+        isbn13: withoutCover.isbn13,
+        description: 'Original description',
+        cover_url: null,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('recovers metadata when existing record has no cover_url', async () => {
     const charge = createMockCharge();
 

@@ -347,8 +347,15 @@ export async function processCharge(
     bookInfo = await fetchBookInfo(isbn, kakaoClient, 'metadata recovery');
   }
 
-  const metadataRecovered = needsMetadataRecovery && !!bookInfo?.coverUrl;
   const record = createBookRecord(charge, bookInfo);
+  const metadataRecovered =
+    bookInfo &&
+    (record.cover_url ||
+      (!existing.author && record.author) ||
+      (!existing.isbn13 && record.isbn13) ||
+      (!existing.publisher && record.publisher) ||
+      (!existing.pub_date && record.pub_date) ||
+      (!existing.description && record.description));
 
   // Book exists - check if update needed
   const needsUpdate =
@@ -367,6 +374,9 @@ export async function processCharge(
       record.description = existing.description;
       record.isbn13 = existing.isbn13;
       record.pub_date = existing.pub_date;
+    } else if (!record.cover_url && existing.description) {
+      // A partial recovery only fills gaps. Keep the stored description.
+      record.description = null;
     }
 
     await bookRepository.saveBook(userId, record, existing);
