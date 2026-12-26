@@ -109,7 +109,10 @@ export async function syncBooksCore(
   } catch (error) {
     failure = error;
   }
-  const sejong = await runSejong(env, job.userId);
+  const sejong = await runSejong(env, job.userId).catch((error: unknown) => {
+    if (error instanceof InactiveLibraryJob) return null;
+    throw error;
+  });
   if (!knue) {
     if (sejong && failure instanceof InactiveLibraryJob) return sejong;
     throw failure;

@@ -18,7 +18,8 @@ export async function dispatchSejong(env: Env, userId: number) {
   const accounts = createLibraryAccountRepository(env.DB);
   const ticket = crypto.randomUUID();
   const id = `pending:${ticket}`;
-  if (!(await accounts.claim(userId, id, 'sejong'))) return null;
+  const claim = await accounts.claim(userId, id, 'sejong');
+  if (!claim) return null;
   try {
     if (!env.SELF) throw new Error('Missing Sejong service binding');
     const response = await env.SELF.fetch(
@@ -32,6 +33,12 @@ export async function dispatchSejong(env: Env, userId: number) {
     if (!response.ok) {
       await response.body?.cancel();
       if (response.status === 409) throw new InactiveLibraryJob();
+      // The private route also denies tickets invalidated by an account edit.
+      if (response.status === 404) {
+        const current = await accounts.get(userId, 'sejong');
+        if (current && current.revision !== claim.revision)
+          throw new InactiveLibraryJob();
+      }
       throw new Error('Scheduled Sejong sync failed');
     }
     return await response.json<SyncSummary>();
