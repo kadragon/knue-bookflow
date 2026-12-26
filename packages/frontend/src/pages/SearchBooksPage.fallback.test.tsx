@@ -300,6 +300,33 @@ describe('SearchBooksPage external search fallback', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1);
   });
 
+  it.each([
+    ['catalog', /검색 중 오류가 발생했습니다/],
+    ['external', /도서 검색에 실패했어요/],
+  ] as const)(
+    'retries only the failed %s search on resubmission',
+    async (source, error) => {
+      const catalog = vi.fn(emptyKnue);
+      const external = vi.fn(() => Response.json({ items: [externalItem] }));
+      const failing = source === 'catalog' ? catalog : external;
+      failing.mockReturnValueOnce(Response.json({}, { status: 502 }));
+      fetchMock.mockImplementation(async (input: RequestInfo | URL) =>
+        urlOf(input).startsWith('/api/search?') ? catalog() : external(),
+      );
+
+      renderPage('books');
+      await screen.findByText(error);
+      fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: ' books ' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: '검색' }));
+
+      await screen.findByText(externalItem.title);
+      expect(catalog).toHaveBeenCalledTimes(source === 'catalog' ? 2 : 1);
+      expect(external).toHaveBeenCalledTimes(source === 'external' ? 2 : 1);
+    },
+  );
+
   it('shows an error when the external fallback request fails', async () => {
     fetchMock.mockImplementation(async (input: RequestInfo | URL) => {
       const url = urlOf(input);
