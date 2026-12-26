@@ -3,6 +3,7 @@
  * Exports: DAILY_CRON, formatDueSoonMessage, broadcastDueSoonBooks, DueSoonBroadcastOutcome
  */
 
+import type { Library, LibraryAccount } from '@knue-bookflow/shared';
 import type { BookRecord, Env } from '../types';
 import {
   DAY_MS,
@@ -12,16 +13,46 @@ import {
   getTodayString,
   KST_OFFSET_MINUTES,
   MAX_RENEWALS_PER_LOAN,
+  normalizeKstDate,
   OWNER_USER_ID,
 } from '../utils';
 import { createBookRepository } from './book-repository';
+import { createLibraryAccountRepository } from './library-account-repository';
 import { createTelegramLinkRepository } from './telegram-link-repository';
 
 const MARKDOWN_V2_SPECIAL_CHARS = /([_*[\]()~`>#+\-=|{}.!\\])/g;
 
 export const DAILY_CRON = '0 3 * * *';
 
-export function formatDueSoonMessage(books: BookRecord[]): string {
+const libraryNames = {
+  knue: '한국교원대학교 도서관',
+  sejong: '국립세종도서관',
+};
+
+function staleReason(
+  account: Pick<
+    LibraryAccount,
+    'state' | 'lastSyncAt' | 'lastSyncResult'
+  > | null,
+) {
+  if (!account || account.state === 'disconnected') return '연결 해제';
+  if (account.state === 'suspended') {
+    // Failed attempts also update lastSyncAt.
+    const checked =
+      account.lastSyncResult === 'success' &&
+      normalizeKstDate(account.lastSyncAt);
+    return checked
+      ? `로그인 확인 필요 · 마지막 확인 ${checked}`
+      : '로그인 확인 필요';
+  }
+  if (account.lastSyncResult === 'failure') return '최근 동기화 실패';
+  if (!account.lastSyncResult) return '동기화 기록 없음';
+}
+
+export function formatDueSoonMessage(
+  books: BookRecord[],
+  warnings: string[] = [],
+): string {
   if (books.length === 0) return '';
 
   const escapeMarkdownV2 = (value: string): string =>
@@ -34,16 +65,25 @@ export function formatDueSoonMessage(books: BookRecord[]): string {
     const days = daysFromToday(book.due_date);
     const dayLabel = days > 0 ? `${days}일 남음` : '오늘';
     if (book.library === 'sejong')
-      return `• ${title} — 국립세종도서관 — ${dueDate} \\(${dayLabel}\\)`;
+      return `• ${title} — ${libraryNames.sejong} — ${dueDate} \\(${dayLabel}\\)`;
     const renewCount = book.renew_count ?? 0;
     const remainingRenewals =
       book.is_renewable === 0
         ? 0
         : Math.max(0, MAX_RENEWALS_PER_LOAN - renewCount);
     const renewalLabel = escapeMarkdownV2(`연장 가능 ${remainingRenewals}회`);
-    return `• ${title} — 한국교원대학교 도서관 — ${dueDate} \\(${dayLabel}\\) / ${renewalLabel}`;
+    return `• ${title} — ${libraryNames.knue} — ${dueDate} \\(${dayLabel}\\) / ${renewalLabel}`;
   });
 
+  if (warnings.length) {
+    items.push(
+      '',
+      ...warnings.map(escapeMarkdownV2),
+      escapeMarkdownV2(
+        '대출 정보가 달라졌을 수 있어요. 도서관에서 확인해 주세요.',
+      ),
+    );
+  }
   return [header, ...items].join('\n');
 }
 
@@ -129,6 +169,7 @@ export async function broadcastDueSoonBooks(
   const futureDate = formatDate(
     new Date(Date.now() + kstOffsetMs + DUE_SOON_BROADCAST_DAYS * DAY_MS),
   );
+  const accounts = createLibraryAccountRepository(env.DB);
   let outcome: DueSoonBroadcastOutcome = 'no_due_books';
   const failures: unknown[] = [];
   for (const { userId, chatId } of recipients) {
@@ -139,10 +180,18 @@ export async function broadcastDueSoonBooks(
         futureDate,
       );
       if (dueSoonBooks.length === 0) continue;
+      const libraries = new Set<Library>(
+        dueSoonBooks.map((book) => book.library ?? 'knue'),
+      );
+      const warnings: string[] = [];
+      for (const library of libraries) {
+        const reason = staleReason(await accounts.get(userId, library));
+        if (reason) warnings.push(`⚠️ ${libraryNames[library]} · ${reason}`);
+      }
       await sendTelegramMessage(
         env.TELEGRAM_BOT_TOKEN,
         chatId,
-        formatDueSoonMessage(dueSoonBooks),
+        formatDueSoonMessage(dueSoonBooks, warnings),
         fetchFn,
       );
       outcome = 'sent';
