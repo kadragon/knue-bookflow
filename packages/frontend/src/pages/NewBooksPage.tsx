@@ -239,6 +239,7 @@ export default function NewBooksPage() {
     isLoading,
     isSuccess,
     isError,
+    isFetchNextPageError,
     refetch,
     fetchNextPage,
     hasNextPage,
@@ -360,7 +361,7 @@ export default function NewBooksPage() {
         )}
 
         {/* Error state */}
-        {isError && (
+        {isError && !isFetchNextPageError && (
           <Alert severity="error" sx={{ mb: 4 }}>
             신착 도서 목록을 불러오지 못했습니다.
           </Alert>
@@ -398,7 +399,7 @@ export default function NewBooksPage() {
             </Box>
 
             {/* Infinite scroll trigger */}
-            {hasNextPage && (
+            {hasNextPage && !isFetchNextPageError && (
               <Box
                 ref={observeLoadMore}
                 sx={{ display: 'flex', justifyContent: 'center', py: 4 }}
@@ -407,6 +408,24 @@ export default function NewBooksPage() {
               </Box>
             )}
           </>
+        )}
+
+        {isFetchNextPageError && (
+          <Alert
+            severity="error"
+            sx={{ mt: 2 }}
+            action={
+              <Button
+                color="inherit"
+                size="small"
+                onClick={() => void fetchNextPage()}
+              >
+                다시 시도
+              </Button>
+            }
+          >
+            다음 페이지를 불러오지 못했습니다.
+          </Alert>
         )}
       </Container>
 

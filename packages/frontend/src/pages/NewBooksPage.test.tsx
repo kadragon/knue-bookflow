@@ -89,3 +89,24 @@ it('stops automatic pagination after a failure and resumes after refresh', async
   await screen.findByText('Book 50');
   expect(fetchPage).toHaveBeenCalledTimes(4);
 });
+
+it('retries only the failed next page below the loaded books', async () => {
+  const { fetchPage, scrollToEnd } = renderPage();
+  fetchPage
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(page(50));
+  const first = await screen.findByText('Book 0');
+  scrollToEnd();
+  const retry = await screen.findByRole('button', { name: '다시 시도' });
+  expect(first.compareDocumentPosition(retry)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  scrollToEnd();
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  fireEvent.click(retry);
+  await screen.findByText('Book 50');
+  expect(screen.getByText('Book 0')).toBeTruthy();
+  expect(fetchPage).toHaveBeenCalledTimes(3);
+  expect(fetchPage.mock.calls[2][0]).toBe(fetchPage.mock.calls[1][0]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
