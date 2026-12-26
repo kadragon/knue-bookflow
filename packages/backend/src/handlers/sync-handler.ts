@@ -431,12 +431,16 @@ async function fetchAndProcessReturns(
       .map((loan) => [loan.charge_id, loan]),
   );
   const recentFallbacks: ChargeHistory[] = [];
+  const historyIds = new Set<number>();
+  let expectedTotal: number | undefined;
   let returned = 0;
   let offset = 0;
 
   while (pendingLoans.size > 0) {
     const { list, totalCount } = await libraryClient.getChargeHistories(offset);
+    expectedTotal ??= totalCount;
     for (const history of list) {
+      historyIds.add(history.id);
       const chargeId = String(history.id);
       if (
         currentIds.has(chargeId) ||
@@ -460,6 +464,16 @@ async function fetchAndProcessReturns(
       pendingLoans.delete(chargeId);
     }
 
+    // A shifting page boundary can hide an exact match behind a repeated row.
+    // Only trust the recent fallback after a complete scan across pages.
+    if (
+      pendingLoans.size > 0 &&
+      offset > 0 &&
+      (totalCount !== expectedTotal ||
+        (offset + list.length >= totalCount && historyIds.size < totalCount))
+    ) {
+      throw new LibraryApiError('Incomplete charge history', 502);
+    }
     offset += list.length;
     if (list.length === 0 || offset >= totalCount) {
       break;
