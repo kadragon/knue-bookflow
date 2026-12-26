@@ -103,6 +103,14 @@ export function createLibraryAccountRepository(db: D1Database) {
         .bind(jobId, userId, library)
         .first<EncryptedCredentials>();
     },
+    acceptSejong(userId: number, ticket: string, jobId: string) {
+      return db
+        .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + ${leaseSeconds}
+          WHERE user_id = ? AND ${currentJob} AND state = 'connected'
+          RETURNING ciphertext, iv, key_version AS keyVersion`)
+        .bind(jobId, userId, 'sejong', `pending:${ticket}`)
+        .first<EncryptedCredentials>();
+    },
     async extend(userId: number, jobId: string, library: Library = 'knue') {
       return !!(await db
         .prepare(

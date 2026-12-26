@@ -59,14 +59,27 @@ async function loginForm({ loginId, password }: LoginRequest) {
   });
 }
 
-function isBlocked(response: Response) {
-  if (response.status < 300 || response.status >= 400) return false;
-  const location = response.headers.get('location');
-  if (!location) return false;
-  const target = new URL(location, origin);
-  return (
-    target.origin === origin && target.pathname === '/html/error/block_web.jsp'
-  );
+// Never log arbitrary paths (which can carry account IDs), query strings,
+// fragments or servlet path parameters such as ;jsessionid.
+const publicCookieNames = new Set(['JSESSIONID', 'sid', 'route']);
+const publicPaths = new Set([
+  '/',
+  '/index.jsp',
+  loginPage,
+  new URL(loginURL).pathname,
+  '/html/error/block_web.jsp',
+  ...Object.values(paths).map((path) => new URL(path, origin).pathname),
+]);
+function safePath(value: string | null | undefined, base: string) {
+  if (!value) return null;
+  try {
+    const target = new URL(value, base);
+    const path = target.pathname.split(';')[0];
+    if (target.origin === origin && publicPaths.has(path)) return path;
+  } catch {
+    // Malformed upstream links must not expose their contents either.
+  }
+  return 'other';
 }
 
 function classify(response: Response, body: string) {
@@ -82,7 +95,7 @@ function classify(response: Response, body: string) {
   return 'text';
 }
 
-function inspectPage(body: string) {
+function inspectPage(body: string, url: string) {
   const elements = [...descendants(parse(body))];
   // Only consider leading statements of inline scripts. A shared helper,
   // commented example or inert script is not a login result.
@@ -98,31 +111,45 @@ function inspectPage(body: string) {
       const alert = source.match(
         /^(?:window\.)?alert\s*\(\s*(['"])(.*?)\1\s*\)\s*;?\s*/,
       );
+      const next = alert ? source.slice(alert[0].length) : source;
+      const target = next.match(
+        /^(?:(?:top|parent|window|self|document)\.)?location\s*(?:\.href\s*=|=|\.(?:replace|assign)\s*\()\s*['"]([^'"]*)/i,
+      );
       return {
         message: alert?.[2] ?? '',
-        next: alert ? source.slice(alert[0].length) : source,
+        path: safePath(target?.[1], url),
+        loginNavigation: /\/html\/c7\/c701\.jsp/i.test(target?.[1] ?? ''),
       };
     });
   const rejected = scripts.some(
     ({ message }) => message === '아이디 또는 비밀번호가 일치하지 않습니다.',
   );
-  const notice = /로그인\s*후\s*이용\s*가능\s*합니다\s*\./;
-  const signedOut =
-    scripts.some(
-      ({ message, next }) =>
-        notice.test(message) ||
-        /^(?:(?:top|parent|window|self|document)\.)?location\s*(?:\.href\s*=|=|\.(?:replace|assign)\s*\()\s*['"][^'"]*\/html\/c7\/c701\.jsp/i.test(
-          next,
-        ),
-    ) ||
+  const phrase = /로그인\s*후\s*이용\s*가능\s*합니다\s*\./;
+  const notice =
+    scripts.some(({ message }) => phrase.test(message)) ||
     elements.some(
       (el) =>
         el.tagName !== 'script' &&
         el.childNodes.some(
-          (child) => 'value' in child && notice.test(child.value),
+          (child) => 'value' in child && phrase.test(child.value),
         ),
     );
-  return { elements, rejected, signedOut };
+  const scriptPaths = scripts.flatMap(({ path }) => (path ? [path] : []));
+  const formActions = elements.flatMap((el) => {
+    const action = el.tagName === 'form' && safePath(attr(el, 'action'), url);
+    return action ? [action] : [];
+  });
+  const loginNavigation = scripts.some(
+    (script) => script.loginNavigation || script.path === loginPage,
+  );
+  return {
+    elements,
+    rejected,
+    notice,
+    scriptPaths,
+    formActions,
+    loginNavigation,
+  };
 }
 
 function authenticated({ elements }: ReturnType<typeof inspectPage>) {
@@ -152,112 +179,130 @@ function authenticated({ elements }: ReturnType<typeof inspectPage>) {
   return false;
 }
 
-export async function openSejongSession(input: LoginRequest) {
-  let responseKind: ReturnType<typeof classify> | 'blocked' | 'network' =
-    'network';
-  function failure(
-    error:
-      | 'LOGIN_UNCONFIRMED'
-      | 'LOGIN_REJECTED'
-      | 'SESSION_EXPIRED' = 'LOGIN_UNCONFIRMED',
-  ) {
-    return { ok: false, error, responseKind } as const;
-  }
-  const form = await loginForm(input);
-  try {
-    const response = await fetch(loginURL, {
-      method: 'POST',
-      body: form,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        'User-Agent': sejongUserAgent,
-        Origin: origin,
-        Referer: origin + loginPage,
-      },
-    });
-    if (isBlocked(response)) {
-      responseKind = 'blocked';
-      return failure();
-    }
-    const body = await response.text();
-    responseKind = classify(response, body);
-    const result = responseKind === 'json' ? null : inspectPage(body);
-    if (response.status === 401 || (response.ok && result?.rejected))
-      return failure('LOGIN_REJECTED');
-    if (responseKind === 'http-error') return failure();
-    if (
-      result?.signedOut ||
-      response.headers.get('location')?.includes(loginPage)
-    )
-      return failure('SESSION_EXPIRED');
+type Step = 'login-page' | 'login-response' | 'loans-page';
+type Kind = ReturnType<typeof classify> | 'blocked' | 'network';
 
-    // A fresh jar per login. Only these two fixed URLs receive cookies.
-    const jar = new CookieJar();
-    function rotate(reply: Response, url: string) {
+export async function openSejongSession(
+  input: LoginRequest,
+  check?: () => Promise<void>,
+) {
+  const jar = new CookieJar();
+  const responses: object[] = [];
+
+  async function request(step: Step, url: string, form?: URLSearchParams) {
+    // Lease loss must stop sync before the next request, especially the POST.
+    await check?.();
+    const cookie = jar.getCookieStringSync(url);
+    let reply: Response | undefined;
+    let body = '';
+    let responseKind: Kind;
+    let redirectPath: string | null = null;
+    try {
+      reply = await fetch(url, {
+        method: form ? 'POST' : 'GET',
+        body: form,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          'User-Agent': sejongUserAgent,
+          'Cache-Control': 'no-cache, no-store',
+          ...(cookie && { Cookie: cookie }),
+          ...(form && { Origin: origin, Referer: origin + loginPage }),
+        },
+      });
       for (const value of reply.headers.getSetCookie())
         jar.setCookieSync(value, url, { ignoreError: true });
+      redirectPath = safePath(reply.headers.get('location'), url);
+      body = await reply.text();
+      responseKind = classify(reply, body);
+      if (
+        responseKind === 'redirect' &&
+        redirectPath === '/html/error/block_web.jsp'
+      )
+        responseKind = 'blocked';
+    } catch {
+      responseKind = 'network';
     }
-    rotate(response, loginURL);
-    if (!jar.getCookieStringSync(origin + paths.CURRENT)) return failure();
-    async function read(page: keyof typeof paths) {
-      const url = origin + paths[page];
-      const cookie = jar.getCookieStringSync(url);
-      if (!cookie) return { ok: false, error: 'SESSION' } as const;
-      try {
-        const reply = await fetch(url, {
-          redirect: 'manual',
-          // This Worker's compatibility date predates RequestInit.cache.
-          headers: {
-            'User-Agent': sejongUserAgent,
-            Cookie: cookie,
-            'Cache-Control': 'no-cache, no-store',
-          },
-          signal: AbortSignal.timeout(10000),
-        });
-        if (isBlocked(reply)) return { ok: false, error: 'BLOCKED' } as const;
-        if (reply.status === 401 || (reply.status >= 300 && reply.status < 400))
-          return { ok: false, error: 'SESSION' } as const;
-        if (reply.status !== 200)
-          return { ok: false, error: 'NETWORK' } as const;
-        rotate(reply, url);
-        const body = await reply.text();
-        if (classify(reply, body) === 'json')
-          return { ok: false, error: 'SHAPE' } as const;
-        const html = inspectPage(body);
-        if (
-          html.signedOut ||
-          html.rejected ||
-          html.elements.some(
-            (el) =>
-              el.tagName === 'meta' &&
-              attr(el, 'http-equiv')?.toLowerCase() === 'refresh',
-          )
-        )
-          return { ok: false, error: 'SESSION' } as const;
-        return { ok: true, html } as const;
-      } catch {
-        return { ok: false, error: 'NETWORK' } as const;
-      }
+    const html = inspectPage(responseKind === 'json' ? '' : body, url);
+    const { rejected, notice, scriptPaths, formActions } = html;
+    const status = reply?.status ?? null;
+    responses.push({
+      step,
+      status,
+      responseKind,
+      bodyLength: body.length,
+      cookieNames: jar
+        .getCookiesSync(url)
+        .map(({ key }) => (publicCookieNames.has(key) ? key : 'other')),
+      redirectPath,
+      scriptPaths,
+      formActions,
+      rejected,
+      notice,
+    });
+    function failure<T extends string>(error: T) {
+      console.warn({ source: 'sejong-login', step, responses });
+      return { ok: false, error, step, responseKind } as const;
     }
-    return { ok: true, read, responseKind } as const;
-  } catch {
-    return failure();
+    return { status, responseKind, html, cookie, failure, ok: reply?.ok };
   }
+
+  const page = await request('login-page', origin + loginPage);
+  if (page.status !== 200 || page.responseKind === 'network')
+    return page.failure('LOGIN_UNCONFIRMED');
+
+  const login = await request(
+    'login-response',
+    loginURL,
+    await loginForm(input),
+  );
+  if (login.status === 401 || (login.ok && login.html.rejected))
+    return login.failure('LOGIN_REJECTED');
+  if (['network', 'blocked', 'http-error'].includes(login.responseKind))
+    return login.failure('LOGIN_UNCONFIRMED');
+
+  // The form posts into an iframe. Its navigation or notice alone cannot
+  // establish whether the session is authenticated. Probe CURRENT once.
+  async function read(list: keyof typeof paths) {
+    const { status, responseKind, html, cookie, failure } = await request(
+      'loans-page',
+      origin + paths[list],
+    );
+    if (responseKind === 'blocked') return failure('BLOCKED');
+    if (status === 401 || responseKind === 'redirect')
+      return failure('SESSION');
+    if (status !== 200 || responseKind === 'network') return failure('NETWORK');
+    if (
+      html.notice ||
+      html.loginNavigation ||
+      html.rejected ||
+      html.elements.some(
+        (el) =>
+          el.tagName === 'meta' &&
+          attr(el, 'http-equiv')?.toLowerCase() === 'refresh',
+      )
+    )
+      return failure('SESSION');
+    if (
+      !cookie ||
+      responseKind === 'json' ||
+      (list === 'CURRENT' && !authenticated(html))
+    )
+      return failure('SHAPE');
+    return { ok: true, html } as const;
+  }
+  return { ok: true, read } as const;
 }
 
 export async function verifySejongLogin(input: LoginRequest) {
   const session = await openSejongSession(input);
   if (!session.ok) return session;
   const page = await session.read('CURRENT');
-  if (page.ok && authenticated(page.html)) return { ok: true } as const;
+  if (page.ok) return { ok: true } as const;
   return {
     ok: false,
-    error:
-      !page.ok && page.error === 'SESSION'
-        ? 'SESSION_EXPIRED'
-        : 'LOGIN_UNCONFIRMED',
-    responseKind:
-      !page.ok && page.error === 'BLOCKED' ? 'blocked' : session.responseKind,
+    error: page.error === 'SESSION' ? 'SESSION_EXPIRED' : 'LOGIN_UNCONFIRMED',
+    step: page.step,
+    responseKind: page.responseKind,
   } as const;
 }

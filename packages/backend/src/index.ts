@@ -41,6 +41,11 @@ import {
   handleGetPlannedLoans,
 } from './handlers/planned-loans-handler';
 import { handlePracticeDraw } from './handlers/practice-handler';
+import {
+  dispatchSejong,
+  handleScheduledSejong,
+  scheduledSejongPath,
+} from './handlers/scheduled-sejong';
 import { handleSearchBooksApi } from './handlers/search-handler';
 import { handleSyncBooks, syncBooksCore } from './handlers/sync-handler';
 import {
@@ -117,6 +122,9 @@ export default {
     ctx: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === scheduledSejongPath)
+      return handleScheduledSejong(request, env);
 
     // Access-bypassed; the handler checks the feed token itself
     if (url.pathname === '/api/calendar.ics') {
@@ -387,7 +395,7 @@ async function runLibraryPhases(env: Env, userId: number, cronExpr: string) {
     handleScheduledRenewal(env, job),
   );
   const sync = await measurePhase('sync', cronExpr, () =>
-    handleScheduledSync(env, job),
+    handleScheduledSync(env, job, cronExpr === DAILY_CRON),
   );
   return { renewal, sync };
 }
@@ -452,13 +460,16 @@ async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
 async function handleScheduledSync(
   env: Env,
   job: LibraryJob,
+  scheduled: boolean,
 ): Promise<PhaseResult> {
   console.log(
     `[ScheduledSync] Starting scheduled sync at ${new Date().toISOString()}`,
   );
 
   try {
-    const summary = await syncBooksCore(env, job);
+    const summary = scheduled
+      ? await syncBooksCore(env, job, dispatchSejong)
+      : await syncBooksCore(env, job);
     const detail = `added=${summary.added} updated=${summary.updated} unchanged=${summary.unchanged} returned=${summary.returned}`;
     console.log(
       `[ScheduledSync] Summary total=${summary.total_charges} ${detail}`,

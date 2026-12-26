@@ -20,6 +20,11 @@ binding = "AI"
 region = "aws:ap-northeast-2"
 # Trace: SPEC-observability-001 / TASK-018
 
+# Cron invokes this Worker's placed default fetch handler for Sejong.
+[[services]]
+binding = "SELF"
+service = "knue-bookflow"
+
 # Cron Triggers
 # One daily run: 0 3 * * * (03:00 UTC / 12:00 KST)
 # It renews loans, syncs books, then sends the Telegram due-soon alert.

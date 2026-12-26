@@ -892,6 +892,7 @@ describe('library account settings', () => {
     const request = vi.fn<typeof fetch>();
     const connected = () => {
       request
+        .mockResolvedValueOnce(new Response('login page'))
         .mockResolvedValueOnce(
           new Response('sensitive-body', {
             headers: { 'Set-Cookie': 'sid=sensitive-cookie; Path=/' },
@@ -958,6 +959,7 @@ describe('library account settings', () => {
       await call(sejongPath, { method: 'DELETE', as: ADMIN });
       expect(read()).toEqual(row);
       request
+        .mockResolvedValueOnce(new Response('login page'))
         .mockResolvedValueOnce(
           new Response('<script>alert("sensitive-detail")</script>', {
             headers: { 'Set-Cookie': 'sid=sensitive-cookie; Path=/' },
@@ -968,7 +970,8 @@ describe('library account settings', () => {
       expect(expired.status).toBe(502);
       expect(await expired.json()).toEqual({
         error: 'SESSION_EXPIRED',
-        responseKind: 'alert',
+        responseKind: 'text',
+        step: 'loans-page',
       });
       expect(read()).toEqual(row);
       const output = JSON.stringify([
@@ -979,7 +982,7 @@ describe('library account settings', () => {
       ]);
       expect(output).not.toContain('sensitive-');
       expect(output).not.toContain(row?.ciphertext);
-      expect(request).toHaveBeenCalledTimes(4);
+      expect(request).toHaveBeenCalledTimes(6);
       expect(
         await (await call(sejongPath, { method: 'DELETE', as: MEMBER })).json(),
       ).toMatchObject({
@@ -993,25 +996,38 @@ describe('library account settings', () => {
     });
 
     it('does not save uncertain results or replace a suspended credential before verified re-entry', async () => {
-      request.mockResolvedValueOnce(
-        Response.json({ message: 'sensitive-error' }),
-      );
+      request
+        .mockResolvedValueOnce(new Response('login page'))
+        .mockResolvedValueOnce(
+          new Response('ambiguous', {
+            headers: { 'Set-Cookie': 'sid=sensitive-cookie; Path=/' },
+          }),
+        )
+        .mockResolvedValueOnce(Response.json({ message: 'sensitive-error' }));
       const unknown = await call(sejongPath, update);
       expect(unknown.status).toBe(502);
       expect(await unknown.json()).toEqual({
         error: 'LOGIN_UNCONFIRMED',
         responseKind: 'json',
+        step: 'loans-page',
       });
       expect(read()).toBeUndefined();
       connected();
       await call(sejongPath, update);
       const original = read();
-      request.mockResolvedValueOnce(
-        new Response(
-          '<script>alert("아이디 또는 비밀번호가 일치하지 않습니다.")</script>',
-        ),
-      );
-      expect((await call(sejongPath, update)).status).toBe(422);
+      request
+        .mockResolvedValueOnce(new Response('login page'))
+        .mockResolvedValueOnce(
+          new Response(
+            '<script>alert("아이디 또는 비밀번호가 일치하지 않습니다.")</script>',
+          ),
+        );
+      const rejection = await call(sejongPath, update);
+      expect(rejection.status).toBe(422);
+      expect(await rejection.json()).toMatchObject({
+        error: 'LOGIN_REJECTED',
+        step: 'login-response',
+      });
       expect(read()).toMatchObject({
         state: 'suspended',
         ciphertext: original?.ciphertext,
@@ -1022,7 +1038,7 @@ describe('library account settings', () => {
       expect(await (await call(path, { as: MEMBER })).json()).toMatchObject({
         accounts: [{ state: 'disconnected' }, { state: 'suspended' }],
       });
-      expect(request).toHaveBeenCalledTimes(5);
+      expect(request).toHaveBeenCalledTimes(9);
       connected();
       expect(
         (
@@ -1034,21 +1050,23 @@ describe('library account settings', () => {
       ).toBe(true);
       expect(read()?.state).toBe('connected');
       expect(read()?.ciphertext).not.toBe(original?.ciphertext);
-      expect(request).toHaveBeenCalledTimes(7);
+      expect(request).toHaveBeenCalledTimes(12);
     });
 
     it('ignores a stale rejection after a verified edit', async () => {
       connected();
       await call(sejongPath, update);
       let release!: (response: Response) => void;
-      request.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      );
+      request
+        .mockResolvedValueOnce(new Response('login page'))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              release = resolve;
+            }),
+        );
       const pending = call(sejongPath, update);
-      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(5));
       connected();
       await call(sejongPath, update);
       const replacement = read();

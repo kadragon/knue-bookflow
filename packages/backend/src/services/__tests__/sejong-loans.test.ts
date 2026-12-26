@@ -21,7 +21,10 @@ function mock(loans: string, returns: string | Response) {
   const request = vi
     .fn()
     .mockResolvedValueOnce(
-      new Response('ok', { headers: { 'Set-Cookie': 'sid=first; Path=/' } }),
+      new Response('', { headers: { 'Set-Cookie': 'sid=first; Path=/' } }),
+    )
+    .mockResolvedValueOnce(
+      new Response('<script>parent.location.href="/html/c7/c701.jsp"</script>'),
     )
     .mockResolvedValueOnce(
       new Response(loans, { headers: { 'Set-Cookie': 'sid=rotated; Path=/' } }),
@@ -63,10 +66,17 @@ it('uses one session, reuses the probe and imports separate borrowing periods wi
     dueDate: null,
     returnedDate: '2026-12-15',
   });
-  expect(request).toHaveBeenCalledTimes(3);
-  expect(check).toHaveBeenCalledTimes(3);
-  expect(request.mock.calls[2][0]).toContain('/html/c8/c803.jsp?menuId=O813');
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(check).toHaveBeenCalledTimes(4);
+  expect(request.mock.calls[1][1]).toMatchObject({
+    method: 'POST',
+    headers: { Cookie: 'sid=first' },
+  });
   expect(request.mock.calls[2][1]).toMatchObject({
+    headers: { Cookie: 'sid=first' },
+  });
+  expect(request.mock.calls[3][0]).toContain('/html/c8/c803.jsp?menuId=O813');
+  expect(request.mock.calls[3][1]).toMatchObject({
     headers: { Cookie: 'sid=rotated', 'User-Agent': 'library-client/1.0' },
     redirect: 'manual',
   });
@@ -144,23 +154,25 @@ it.each([
   async (status, error) => {
     const request = vi
       .fn()
+      .mockResolvedValueOnce(new Response(''))
       .mockResolvedValueOnce(new Response('private', { status }));
     vi.stubGlobal('fetch', request);
     expect(await fetchSejongLoans(input, vi.fn())).toEqual({
       ok: false,
       error,
     });
-    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledTimes(2);
   },
 );
 
-it('does not read history with a cancelled lease', async () => {
-  const request = mock(current, history);
-  const check = vi
-    .fn()
-    .mockResolvedValueOnce(undefined)
-    .mockResolvedValueOnce(undefined)
-    .mockRejectedValueOnce(new Error('inactive'));
-  await expect(fetchSejongLoans(input, check)).rejects.toThrow('inactive');
-  expect(request).toHaveBeenCalledTimes(2);
-});
+it.each([1, 2, 3])(
+  'stops before the next request on lease loss after %i requests',
+  async (count) => {
+    const request = mock(current, history);
+    const check = vi.fn();
+    for (let i = 0; i < count; i++) check.mockResolvedValueOnce(undefined);
+    check.mockRejectedValueOnce(new Error('inactive'));
+    await expect(fetchSejongLoans(input, check)).rejects.toThrow('inactive');
+    expect(request).toHaveBeenCalledTimes(count);
+  },
+);
