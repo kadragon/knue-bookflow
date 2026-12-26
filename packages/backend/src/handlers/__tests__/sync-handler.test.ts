@@ -251,6 +251,72 @@ const mockKakaoResponse = {
 };
 
 describe('processCharge', () => {
+  it.each([
+    ['newer', 0, 1, null, 'updated'],
+    ['older', 1, 0, null, 'unchanged'],
+    ['equal', 1, 1, null, 'unchanged'],
+    ['after return', 0, 1, '2025-01-12', 'unchanged'],
+  ] as const)(
+    'handles a concurrent insert with a renewal snapshot (%s)',
+    async (_, stored, incoming, returned, expected) => {
+      const db = createMigratedDatabase();
+      try {
+        const repository = new BookRepository(createSqliteD1(db));
+        const original = createMockCharge({ renewCnt: stored });
+        const charge = createMockCharge({
+          renewCnt: incoming,
+          dueDate: '2025-01-22',
+          isRenewable: false,
+        });
+        db.exec(
+          "INSERT INTO users (id, email) VALUES (2, 'member@example.com')",
+        );
+        const otherLoan = createBookRecord(createMockCharge());
+        await repository.saveBook(2, otherLoan);
+        const client = createMockKakaoClient(null);
+        vi.mocked(client.lookupByIsbn).mockImplementationOnce(async () => {
+          await repository.saveBook(OWNER_USER_ID, {
+            ...createBookRecord(original, mockKakaoResponse),
+            is_read: 1,
+            discharge_date: returned,
+          });
+          return null;
+        });
+
+        const status = await processCharge(
+          OWNER_USER_ID,
+          charge,
+          repository,
+          client,
+        );
+        expect(status).toBe(expected);
+        const latest = expected === 'updated' ? charge : original;
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, '1'),
+        ).toMatchObject({
+          renew_count: latest.renewCnt,
+          due_date: latest.dueDate,
+          is_renewable: latest.isRenewable ? 1 : 0,
+          discharge_date: returned,
+          is_read: 1,
+          cover_url: mockKakaoResponse.coverUrl,
+        });
+        expect(await repository.findByChargeId(2, '1')).toMatchObject(
+          otherLoan,
+        );
+        expect(
+          await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
+        ).toEqual(
+          returned
+            ? []
+            : [{ title: mockKakaoResponse.title, dueDate: latest.dueDate }],
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );
+
   it('keeps a renewal saved during cover recovery', async () => {
     const db = createMigratedDatabase();
     try {

@@ -174,6 +174,32 @@ export class BookRepository {
     }
   }
 
+  // An overlapping sync inserted this loan before our metadata lookup finished.
+  async applyNewerRenewal(
+    userId: number,
+    record: BookRecord,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `UPDATE books
+         SET due_date = ?, renew_count = ?, is_renewable = ?, updated_at = ?
+         WHERE user_id = ? AND charge_id = ? AND source = 'library'
+           AND discharge_date IS NULL AND COALESCE(renew_count, 0) < ?`,
+      )
+      .bind(
+        record.due_date,
+        record.renew_count,
+        record.is_renewable ?? null,
+        new Date().toISOString(),
+        userId,
+        record.charge_id,
+        record.renew_count,
+      )
+      .run();
+
+    return result.meta.changes > 0;
+  }
+
   /**
    * Update the read status of a book. A manual book has no library return, so
    * finishing or abandoning it discharges it (keeping an earlier discharge
