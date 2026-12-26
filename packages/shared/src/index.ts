@@ -467,4 +467,5 @@ export interface LibraryAccount {
   state: 'connected' | 'suspended' | 'disconnected' | 'unavailable';
   lastSyncAt: string | null;
   lastSyncResult: 'success' | 'failure' | null;
+  lastSyncReason?: string;
 }

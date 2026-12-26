@@ -1,0 +1,318 @@
+/// <reference types="node" />
+import { DatabaseSync } from 'node:sqlite';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import worker from '../index';
+import { DAILY_CRON } from '../services';
+import { createLibraryAccountRepository } from '../services/library-account-repository';
+import { encryptCredentials } from '../services/library-credentials';
+import type { Env } from '../types';
+import {
+  applyMigrations,
+  createMigratedDatabase,
+  createSqliteD1,
+  listMigrations,
+} from './helpers/sqlite-d1';
+
+let db: DatabaseSync;
+let env: Env;
+const accountPath = '/api/library-accounts';
+const requests: string[] = [];
+let current: string;
+let history: string;
+const login = vi.fn<() => Response>();
+
+function list(active: boolean, dates: string[], key = 'KMO202612345') {
+  const headings = [
+    '번호',
+    '제목',
+    '편/권차',
+    '저자',
+    '청구기호',
+    '대출일',
+    active ? '반납예정일' : '반납완료일',
+    active ? '대출연장' : '',
+  ];
+  return `<form id="searchVO" name="listForm">총 게시물 수 : ${dates.length} 현재 페이지 : 1 / 1
+  <table class="board_table"><tr>${headings.map((h) => `<th>${h}</th>`).join('')}</tr>
+  ${dates
+    .map(
+      (date, i) => `<tr><td>${i + 1}</td>
+  <td><a href="/search/searchDetail.do?rec_key=SH9_${key}&upperMenuId=O810&menuId=${active ? 'O811' : 'O813'}&part=foo&page=myPage">private-title</a></td>
+  <td>1</td><td>private-author</td><td>X</td><td>${date}</td><td>${date.slice(0, 8)}28</td><td>${active ? '연장완료' : ''}</td></tr>`,
+    )
+    .join('')}
+  </table></form>`;
+}
+
+async function connect(userId: number) {
+  const credentials = await encryptCredentials(env, userId, 'sejong', {
+    loginId: 'synthetic',
+    password: 'test-value',
+  });
+  await createLibraryAccountRepository(env.DB).save(
+    userId,
+    'sejong',
+    0,
+    credentials,
+  );
+}
+
+beforeEach(async () => {
+  db = createMigratedDatabase();
+  db.exec(`INSERT INTO users (id,email) VALUES (2,'member@example.com')`);
+  env = {
+    DB: createSqliteD1(db),
+    ENVIRONMENT: 'development',
+    ADMIN_EMAIL: 'owner@example.com',
+    DEV_AUTH_EMAIL: 'member@example.com',
+    LIBRARY_CREDENTIAL_KEY_V1: '61'.repeat(32),
+    KAKAO_REST_API_KEY: 'test',
+    ASSETS: {} as Fetcher,
+    TELEGRAM_BOT_TOKEN: '',
+    TELEGRAM_CHAT_ID: '',
+  };
+  await connect(2);
+  current = list(true, ['2026-12-01']);
+  history = list(false, ['2026-10-01', '2026-11-01']);
+  requests.length = 0;
+  login.mockReset().mockImplementation(
+    () =>
+      new Response('', {
+        headers: { 'Set-Cookie': 'sid=private-cookie; Path=/' },
+      }),
+  );
+  vi.stubGlobal('fetch', async (url: string) => {
+    requests.push(url);
+    if (url.endsWith('/actionLogin2.do')) return login();
+    if (url.includes('/c801.jsp')) return new Response(current);
+    if (url.includes('/c803.jsp')) return new Response(history);
+    if (url.includes('/searchDetail.do')) return new Response('<p>no ISBN</p>');
+    throw new Error('unexpected request');
+  });
+});
+afterEach(() => {
+  db.close();
+  vi.unstubAllGlobals();
+});
+
+async function run(path = '/trigger') {
+  const pending: Promise<unknown>[] = [];
+  const ctx = {
+    waitUntil: (promise: Promise<unknown>) => pending.push(promise),
+  } as unknown as ExecutionContext;
+  const response =
+    path === 'daily'
+      ? await worker.scheduled({ cron: DAILY_CRON } as ScheduledEvent, env, ctx)
+      : await worker.fetch(
+          new Request(`http://localhost${path}`, {
+            method: path === accountPath ? 'GET' : 'POST',
+          }),
+          env,
+          ctx,
+        );
+  await Promise.all(pending);
+  return response;
+}
+function books() {
+  return db
+    .prepare(
+      "SELECT id,user_id,charge_date,due_date,discharge_date,is_read FROM books WHERE library='sejong' ORDER BY charge_date",
+    )
+    .all();
+}
+
+it('imports repeated loans once, reconciles explicit returns and scopes plan cleanup to the reader and current catalog', async () => {
+  db.exec(`INSERT INTO planned_loans(user_id,library,catalog_id,source,title,author) VALUES
+ (1,'sejong','KMO202612345','search','a','b'),(2,'sejong','KMO202612345','search','a','b'),
+ (2,'knue','KMO202612345','search','a','b'),(2,'sejong','KMO202600000','search','a','b')`);
+  expect((await run())?.status).toBe(200);
+  const imported = books();
+  expect(imported).toMatchObject([
+    { user_id: 2, discharge_date: '2026-10-28' },
+    { user_id: 2, discharge_date: '2026-11-28' },
+    { user_id: 2, due_date: '2026-12-28', discharge_date: null },
+  ]);
+  expect(db.prepare('SELECT id FROM planned_loans ORDER BY id').all()).toEqual([
+    { id: 1 },
+    { id: 3 },
+    { id: 4 },
+  ]);
+  await run('daily');
+  expect(books()).toEqual(imported);
+  expect(login).toHaveBeenCalledTimes(2);
+  expect(
+    requests.every(
+      (url) =>
+        url.startsWith('https://sejong.nl.go.kr/') && !url.includes('Postpone'),
+    ),
+  ).toBe(true);
+  db.exec('UPDATE books SET is_read=1 WHERE discharge_date IS NULL');
+  current = list(true, ['2027-01-01']);
+  await run();
+  expect(books()[2].discharge_date).toBeNull();
+  history = list(false, ['2026-12-01']).replace('2026-12-28', '2026-12-14');
+  await run();
+  expect(books()).toHaveLength(4);
+  expect(books()[2]).toMatchObject({
+    ...imported[2],
+    is_read: 1,
+    discharge_date: '2026-12-14',
+  });
+});
+
+it('keeps the snapshot and returns only a safe account reason until a successful sync', async () => {
+  await run();
+  const before = books();
+  current = list(true, ['2027-01-01']);
+  for (const [html, reason] of [
+    [list(false, []), 'HISTORY_EMPTY'],
+    [history.replace('1 / 1', '1 / 2'), 'HISTORY_PAGINATION'],
+    [list(false, ['2027-01-01']), 'AMBIGUOUS_LOAN'],
+    [
+      list(false, ['2026-12-01']).replace('private-title', 'other'),
+      'AMBIGUOUS_LOAN',
+    ],
+  ]) {
+    history = html;
+    await run();
+    expect(books()).toEqual(before);
+    const status = await (await run(accountPath))?.json();
+    expect(status).toMatchObject({
+      accounts: [
+        {},
+        {
+          state: 'connected',
+          lastSyncResult: 'failure',
+          lastSyncReason: reason,
+        },
+      ],
+    });
+    expect(JSON.stringify(status)).not.toContain('private-');
+  }
+  history = list(false, ['2026-12-01']);
+  await run();
+  const status = await (await run(accountPath))?.json();
+  expect(status).toMatchObject({
+    accounts: [{}, { lastSyncResult: 'success' }],
+  });
+  expect(JSON.stringify(status)).not.toContain('AMBIGUOUS_LOAN');
+});
+
+it('suspends definitive rejections and never automatically retries them', async () => {
+  login.mockReturnValueOnce(new Response('', { status: 401 }));
+  await run();
+  await run();
+  expect(login).toHaveBeenCalledOnce();
+  expect(await (await run(accountPath))?.json()).toMatchObject({
+    accounts: [{}, { state: 'suspended', lastSyncReason: 'LOGIN_REJECTED' }],
+  });
+});
+
+it('invalidates a pending snapshot on disconnect', async () => {
+  const upstream = fetch;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/c803.jsp'))
+      await createLibraryAccountRepository(env.DB).disconnect(2, 'sejong');
+    return upstream(url);
+  });
+  await run();
+  expect(login).toHaveBeenCalledOnce();
+  expect(books()).toEqual([]);
+  expect(await (await run(accountPath))?.json()).toMatchObject({
+    accounts: [{}, { state: 'disconnected', lastSyncResult: null }],
+  });
+});
+
+it('supports Sejong-only admin sync', async () => {
+  env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
+  const accounts = createLibraryAccountRepository(env.DB);
+  const previous = await accounts.get(1);
+  const credentials = await encryptCredentials(env, 1, 'knue', {
+    loginId: 'synthetic',
+    password: 'test-value',
+  });
+  await accounts.save(1, 'knue', previous?.revision ?? 0, credentials);
+  await accounts.disconnect(1, 'knue');
+  await connect(1);
+  expect((await run('/api/books/sync'))?.status).toBe(200);
+  expect(books().map((row) => row.user_id)).toEqual([1, 1, 1]);
+});
+
+it('keeps existing account records and deployed Worker writes compatible', () => {
+  const old = new DatabaseSync(':memory:');
+  const migrations = listMigrations();
+  const index = migrations.findIndex((file) =>
+    file.endsWith('_library_sync_reason.sql'),
+  );
+  expect(index).toBeGreaterThan(0);
+  applyMigrations(old, migrations.slice(0, index));
+  old.exec(
+    "INSERT INTO library_accounts(user_id,library,state,ciphertext,iv,key_version) VALUES (1,'sejong','connected','test','test',1)",
+  );
+  applyMigrations(old, [migrations[index]]);
+  old.exec(
+    "UPDATE library_accounts SET last_sync_result='success' WHERE library='sejong'",
+  );
+  expect(
+    old
+      .prepare(
+        "SELECT ciphertext,last_sync_result,last_sync_reason FROM library_accounts WHERE library='sejong'",
+      )
+      .get(),
+  ).toEqual({
+    ciphertext: 'test',
+    last_sync_result: 'success',
+    last_sync_reason: null,
+  });
+  old.close();
+});
+
+it('rotates bounded detail retries and saves the verified cover on repeated loans', async () => {
+  const upstream = fetch;
+  const keys = new Set<string>();
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.includes('/searchDetail.do')) {
+      const key = new URL(url).searchParams.get('rec_key') ?? '';
+      keys.add(key);
+      if (key === 'SH9_KMO202612345')
+        return new Response(
+          `<input type="hidden" id="rec_key" value="${key}"><input type="hidden" id="ISBN" value="9780132350884 9780132350884">`,
+        );
+    }
+    if (url.startsWith('https://dapi.kakao.com/'))
+      return Response.json({
+        documents: [
+          {
+            title: 'test',
+            isbn: '9780132350884',
+            thumbnail: 'https://example.org/cover.jpg',
+          },
+        ],
+      });
+    return upstream(url);
+  });
+  history = list(
+    false,
+    Array.from({ length: 7 }, (_, i) => `2026-11-0${i + 1}`),
+  );
+  let count = 0;
+  history = history.replaceAll('KMO202612345', () => `KMO20261234${count++}`);
+  const clock = vi.spyOn(Date, 'now');
+  try {
+    for (let day = 1; day <= 5; day++) {
+      clock.mockReturnValue(Date.UTC(2026, 11, day));
+      await run();
+      if (day === 1) expect(keys.size).toBe(5);
+    }
+    expect(keys.size).toBe(7);
+    expect(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM books WHERE isbn13='9780132350884' AND cover_url='https://example.org/cover.jpg'",
+        )
+        .get()?.n,
+    ).toBe(2);
+  } finally {
+    clock.mockRestore();
+  }
+});

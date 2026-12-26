@@ -5,20 +5,20 @@ import type { EncryptedCredentials } from './library-credentials';
 type Account = Pick<
   LibraryAccount,
   'state' | 'lastSyncAt' | 'lastSyncResult'
-> & { revision: number };
+> & { revision: number; lastSyncReason: string | null };
 
 const leaseSeconds = 60;
 const currentJob =
-  "library = 'knue' AND job_id = ? AND job_expires_at > unixepoch()";
+  'library = ? AND job_id = ? AND job_expires_at > unixepoch()';
 
 export type LibraryJobLease = { userId: number; id: string };
 
 // Include the lease in the write itself so an edit cannot race a prior check.
-export function jobGuard(job?: LibraryJobLease) {
+export function jobGuard(job?: LibraryJobLease, library: Library = 'knue') {
   return job
     ? {
         sql: `EXISTS (SELECT 1 FROM library_accounts WHERE user_id = ? AND ${currentJob})`,
-        values: [job.userId, job.id],
+        values: [job.userId, library, job.id],
       }
     : { sql: '1', values: [] };
 }
@@ -28,7 +28,7 @@ export function createLibraryAccountRepository(db: D1Database) {
     async listDailyUserIds(): Promise<number[]> {
       const { results } = await db
         .prepare(`SELECT user_id FROM library_accounts
-          WHERE library = 'knue' AND state = 'connected' AND user_id <> ?
+          WHERE state = 'connected' AND user_id <> ? GROUP BY user_id
           ORDER BY user_id`)
         .bind(OWNER_USER_ID)
         .all<{ user_id: number }>();
@@ -38,7 +38,7 @@ export function createLibraryAccountRepository(db: D1Database) {
     get(userId: number, library: Library = 'knue') {
       return db
         .prepare(`SELECT CASE WHEN state = 'legacy' THEN 'disconnected' ELSE state END AS state,
-         revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult
+         revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult, last_sync_reason AS lastSyncReason
          FROM library_accounts WHERE user_id = ? AND library = ?`)
         .bind(userId, library)
         .first<Account>();
@@ -57,7 +57,7 @@ export function createLibraryAccountRepository(db: D1Database) {
         ON CONFLICT(user_id, library) DO UPDATE SET
           state = 'connected', revision = revision + 1, ciphertext = excluded.ciphertext,
           iv = excluded.iv, key_version = excluded.key_version, job_id = NULL, job_expires_at = NULL,
-          last_sync_at = NULL, last_sync_result = NULL
+          last_sync_at = NULL, last_sync_result = NULL, last_sync_reason = NULL
         WHERE revision = ?`)
         .bind(
           userId,
@@ -87,28 +87,28 @@ export function createLibraryAccountRepository(db: D1Database) {
         ON CONFLICT(user_id, library) DO UPDATE SET
           state = 'disconnected', revision = revision + 1, ciphertext = NULL, iv = NULL,
           key_version = NULL, job_id = NULL, job_expires_at = NULL,
-          last_sync_at = NULL, last_sync_result = NULL`)
+          last_sync_at = NULL, last_sync_result = NULL, last_sync_reason = NULL`)
         .bind(userId, library)
         .run();
     },
     // A cancelled HTTP request may never release its lease. Active jobs
     // extend it before library requests and bounded metadata batches.
-    claim(userId: number, jobId: string) {
+    claim(userId: number, jobId: string, library: Library = 'knue') {
       return db
         .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + ${leaseSeconds}
-         WHERE user_id = ? AND library = 'knue'
+         WHERE user_id = ? AND library = ?
            AND state = 'connected'
            AND (job_id IS NULL OR job_expires_at <= unixepoch())
          RETURNING ciphertext, iv, key_version AS keyVersion`)
-        .bind(jobId, userId)
+        .bind(jobId, userId, library)
         .first<EncryptedCredentials>();
     },
-    async extend(userId: number, jobId: string) {
+    async extend(userId: number, jobId: string, library: Library = 'knue') {
       return !!(await db
         .prepare(
           `UPDATE library_accounts SET job_expires_at = unixepoch() + ${leaseSeconds} WHERE user_id = ? AND ${currentJob} RETURNING 1`,
         )
-        .bind(userId, jobId)
+        .bind(userId, library, jobId)
         .first());
     },
     async finish(
@@ -116,13 +116,23 @@ export function createLibraryAccountRepository(db: D1Database) {
       jobId: string,
       result: 'success' | 'failure',
       rejected = false,
+      library: Library = 'knue',
+      reason: string | null = null,
     ) {
       const update = await db
         .prepare(`UPDATE library_accounts SET job_id = NULL, job_expires_at = NULL,
         state = CASE WHEN ? THEN 'suspended' ELSE state END,
-        last_sync_at = ?, last_sync_result = ?
+        last_sync_at = ?, last_sync_result = ?, last_sync_reason = ?
         WHERE user_id = ? AND ${currentJob}`)
-        .bind(Number(rejected), new Date().toISOString(), result, userId, jobId)
+        .bind(
+          Number(rejected),
+          new Date().toISOString(),
+          result,
+          reason,
+          userId,
+          library,
+          jobId,
+        )
         .run();
       return update.meta.changes === 1;
     },

@@ -98,6 +98,15 @@ function isbn10CheckDigit(first9: string): string {
   return check === 10 ? 'X' : String(check);
 }
 
+export function isValidIsbn(isbn: string): boolean {
+  if (/^\d{9}[\dX]$/.test(isbn))
+    return isbn10CheckDigit(isbn.slice(0, 9)) === isbn[9];
+  return (
+    /^97[89]\d{10}$/.test(isbn) &&
+    isbn13CheckDigit(isbn.slice(0, 12)) === isbn[12]
+  );
+}
+
 /** The ISBN itself plus its ISBN-10/ISBN-13 counterpart (978 prefix only). */
 function isbnVariants(isbn: string): string[] {
   const upper = isbn.toUpperCase();

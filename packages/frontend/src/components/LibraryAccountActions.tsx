@@ -111,7 +111,7 @@ export function LibraryAccountActions({
     <>
       {sejong && (
         <Typography variant="body2">
-          대출 기록 동기화는 아직 지원하지 않아요.
+          대출 중인 책과 반납 내역을 가져와요. 자동 연장은 지원하지 않아요.
         </Typography>
       )}
       {state === 'suspended' && (
