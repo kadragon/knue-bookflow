@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
+import {
   buildBookShelfView,
   deriveBookViewModel,
   sortBooks,
@@ -30,6 +34,16 @@ describe('deriveBookViewModel', () => {
     renew_count: 1,
     is_read: 0,
   };
+
+  it.each([
+    [0, false],
+    [1, true],
+    [null, null],
+  ] as const)('maps stored renewal availability %s', (stored, expected) => {
+    expect(
+      deriveBookViewModel({ ...base, is_renewable: stored }).isRenewable,
+    ).toBe(expected);
+  });
 
   it.each([
     { discharge: '2025-11-22', daysLeft: 0, status: 'ok' },
@@ -411,6 +425,35 @@ describe('handleBooksApi', () => {
     expect(first.noteState).toBe('in_progress');
   });
 
+  it('counts only previous loans in the same shelf group on direct detail links', async () => {
+    const db = createMigratedDatabase();
+    try {
+      db.exec(`
+        INSERT INTO users (id, email) VALUES (7, 'reader@example.com');
+        INSERT INTO books (id, user_id, source, library, charge_id, title, isbn, charge_date, due_date, is_renewable)
+        VALUES
+          (1, 1, 'library', 'knue', '1', 'Book', '123', '2025-10-01', '2025-10-12', NULL),
+          (2, 7, 'manual', 'knue', '2', 'Book', '123', '2025-10-01', '2025-10-12', NULL),
+          (3, 7, 'library', 'sejong', '3', 'Book', '123', '2025-10-01', '2025-10-12', NULL),
+          (4, 7, 'library', 'knue', '4', 'Book', '456', '2025-10-01', '2025-10-12', NULL),
+          (5, 7, 'library', 'knue', '5', 'Book', '1-23', '2025-10-01', '2025-10-12', NULL),
+          (6, 7, 'library', 'knue', '6', 'Book', '123', '2025-11-01', '2025-11-12', 0),
+          (7, 7, 'library', 'knue', '7', 'Book', '123', '2025-11-01', '2025-11-12', 1);
+      `);
+      const testEnv = { ...env, DB: createSqliteD1(db) };
+      const previous = await handleGetBook(testEnv, USER_ID, 6);
+      expect(await previous.json()).toMatchObject({
+        book: { loanOrdinal: 2, isRenewable: false },
+      });
+      const latest = await handleGetBook(testEnv, USER_ID, 7);
+      expect(await latest.json()).toMatchObject({
+        book: { loanOrdinal: 3, isRenewable: true },
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('returns cache headers for single book endpoint', async () => {
     const fakeBookRepo = {
       findById: async () =>
@@ -430,7 +473,7 @@ describe('handleBooksApi', () => {
           renew_count: 0,
           is_read: 0,
         }) satisfies BookRecord,
-      updateReadStatus: async () => true,
+      findLoanHistory: async () => [],
     } as const;
 
     const fakeNoteRepo = {
@@ -749,7 +792,7 @@ describe('book routes are scoped per user', () => {
       env,
       USER_ID,
       42,
-      { findById, updateReadStatus: async () => true },
+      { findById, findLoanHistory: async () => [] },
       { findByBookId },
     );
 

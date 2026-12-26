@@ -2,7 +2,6 @@ import { Delete as DeleteIcon, Edit as EditIcon } from '@mui/icons-material';
 import {
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -19,6 +18,7 @@ import type { SxProps, Theme } from '@mui/material/styles';
 import { useState } from 'react';
 import type { NoteItem } from '../api';
 import type { useNoteEditor } from '../hooks/useNoteEditor';
+import { formatAddedDate } from '../pages/formatAddedDate';
 
 // Notes flow with the page height instead of creating an inner scrollbar.
 // Trace: spec_id: SPEC-book-detail-001, task_id: TASK-031
@@ -179,8 +179,8 @@ export function NoteEditor({
 
   return (
     <>
-      <Stack spacing={3}>
-        {isFormOpen ? (
+      <Stack spacing={1.5}>
+        {isFormOpen && (
           <Paper variant="outlined" sx={{ p: 2 }}>
             <form onSubmit={handleSubmit}>
               <Stack spacing={2}>
@@ -198,6 +198,8 @@ export function NoteEditor({
                 />
                 <TextField
                   fullWidth
+                  key={editingNote?.id}
+                  autoFocus
                   label="내용"
                   multiline
                   rows={4}
@@ -225,15 +227,6 @@ export function NoteEditor({
               </Stack>
             </form>
           </Paper>
-        ) : (
-          <Button
-            fullWidth
-            variant="outlined"
-            onClick={openForm}
-            sx={{ borderStyle: 'dashed', py: 2 }}
-          >
-            + 노트 추가
-          </Button>
         )}
 
         {suggestions.length > 0 && (
@@ -264,24 +257,32 @@ export function NoteEditor({
             </Box>
           )
         ) : (
-          <Stack spacing={2} sx={NOTES_LIST_SX}>
+          <Stack spacing={1.25} sx={NOTES_LIST_SX}>
             {notes.map((note) => (
-              <Paper key={note.id} variant="outlined" sx={{ p: 2 }}>
+              <Paper
+                key={note.id}
+                elevation={0}
+                sx={{ px: 2, pt: 1.5, pb: 0.5, borderRadius: 2 }}
+              >
+                <Typography sx={{ whiteSpace: 'pre-wrap' }}>
+                  {note.content}
+                </Typography>
                 <Box
                   sx={{
                     display: 'flex',
-                    justifyContent: 'space-between',
                     alignItems: 'center',
-                    mb: 1,
+                    flexWrap: 'wrap',
+                    gap: 1,
                   }}
                 >
                   {note.pageNumber != null && (
-                    <Chip
-                      label={`p. ${note.pageNumber}`}
-                      size="small"
-                      color="secondary"
-                    />
+                    <Typography variant="body2" color="text.secondary">
+                      p. {note.pageNumber}
+                    </Typography>
                   )}
+                  <Typography variant="body2" color="text.secondary">
+                    {formatAddedDate(note.createdAt)}
+                  </Typography>
                   <Box sx={{ ml: 'auto' }}>
                     <IconButton
                       size="small"
@@ -305,17 +306,6 @@ export function NoteEditor({
                     </IconButton>
                   </Box>
                 </Box>
-                <Typography
-                  variant="body2"
-                  sx={{
-                    whiteSpace: 'pre-wrap',
-                    pl: 1,
-                    borderLeft: 3,
-                    borderColor: 'secondary.main',
-                  }}
-                >
-                  {note.content}
-                </Typography>
                 {note.proofread?.status === 'ready' && (
                   <NoteReview
                     key={note.proofread.version}
@@ -333,6 +323,34 @@ export function NoteEditor({
               </Paper>
             ))}
           </Stack>
+        )}
+        {!isFormOpen && (
+          <Box
+            sx={{
+              position: 'sticky',
+              bottom: { xs: 'calc(72px + env(safe-area-inset-bottom))', md: 0 },
+              py: 1.5,
+              bgcolor: 'background.default',
+              '.MuiDialogContent-root &': {
+                bottom: 0,
+                bgcolor: 'background.paper',
+              },
+            }}
+          >
+            <Button
+              fullWidth
+              variant="contained"
+              onClick={openForm}
+              sx={{
+                minHeight: 54,
+                fontSize: 17,
+                fontWeight: 800,
+                borderRadius: '27px',
+              }}
+            >
+              메모 쓰기
+            </Button>
+          </Box>
         )}
       </Stack>
 

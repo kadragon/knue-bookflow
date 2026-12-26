@@ -10,7 +10,7 @@ const colors = [
   { bgcolor: '#D8C7A6', color: '#2A2218' },
 ];
 
-function coverColor(title: string, author: string | null) {
+export function coverColor(title: string, author: string | null) {
   let hash = 0;
   for (const char of `${title}|${author ?? ''}`) {
     hash = (hash * 31 + char.charCodeAt(0)) >>> 0;

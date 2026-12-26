@@ -1,5 +1,9 @@
 import { ThemeProvider } from '@mui/material';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from '@tanstack/react-query';
 import {
   act,
   fireEvent,
@@ -8,10 +12,12 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
+import { BrowserRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import type { BookItem } from './api';
+import { type BookItem, getBooks } from './api';
+import { ReadStatusButtonGroup } from './components/ReadStatusButtonGroup';
+import { useReadStatusMutation } from './hooks/useReadStatusMutation';
 import theme from './theme';
 
 const createTestQueryClient = () =>
@@ -49,12 +55,40 @@ const createBook = (overrides: Partial<BookItem> = {}): BookItem => ({
   ...overrides,
 });
 
-const renderApp = (queryClient = createTestQueryClient()) => {
+// Drive the real mutation alongside the active list to exercise cache races
+// independently of which page now owns the status controls.
+function ConcurrentChanges({ onError }: { onError: () => void }) {
+  const { pathname } = useLocation();
+  const { data } = useQuery({
+    queryKey: ['books'],
+    queryFn: getBooks,
+    enabled: false,
+  });
+  const change = useReadStatusMutation({ onError });
+  if (pathname !== '/') return null;
+  return data?.items.map((book) => (
+    <ReadStatusButtonGroup
+      key={book.dbId}
+      size="small"
+      readStatus={book.readStatus}
+      disabled={change.isPending}
+      onReadStatusChange={(readStatus) =>
+        change.mutate({ bookId: book.dbId, readStatus })
+      }
+    />
+  ));
+}
+
+const renderApp = (
+  queryClient = createTestQueryClient(),
+  concurrentError?: () => void,
+) => {
   render(
     <QueryClientProvider client={queryClient}>
       <ThemeProvider theme={theme}>
         <BrowserRouter>
           <App />
+          {concurrentError && <ConcurrentChanges onError={concurrentError} />}
         </BrowserRouter>
       </ThemeProvider>
     </QueryClientProvider>,
@@ -100,12 +134,18 @@ function mockBooks(
 
 describe('App Component', () => {
   beforeEach(() => {
+    // Exercise the mobile shelf, including its featured book's quick note action.
+    const matchMedia = window.matchMedia.bind(window);
+    vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      matchMedia(query.replace('min-width:900px', 'min-width:2000px')),
+    );
     fetchMock = vi.spyOn(globalThis, 'fetch');
     mockBooks([createBook()]);
   });
 
   afterEach(() => {
     fetchMock.mockRestore();
+    vi.restoreAllMocks();
     window.history.replaceState(null, '', '/');
   });
 
@@ -154,12 +194,12 @@ describe('App Component', () => {
       window.history.replaceState(null, '', path);
       const client = renderApp();
       const invalidate = vi.spyOn(client, 'invalidateQueries');
-      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      if (path === '/') fireEvent.click(await screen.findByText('메모 0개'));
       const draft = await screen.findByText('draft');
       // jsdom does not implement the modal's scrollTo.
       const dialog = draft.closest('.MuiDialogContent-root');
       if (dialog) dialog.scrollTo = vi.fn();
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: '  new note  ' },
       });
@@ -173,7 +213,7 @@ describe('App Component', () => {
 
       rejectSave = false;
       fireEvent.click(screen.getByText('추가'));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       const created = [
         'POST',
         '/api/books/1/notes',
@@ -194,7 +234,7 @@ describe('App Component', () => {
         target: { value: '12' },
       });
       fireEvent.click(screen.getByText('수정'));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       expect(writes[2]).toEqual([
         'PUT',
         '/api/notes/7',
@@ -253,13 +293,13 @@ describe('App Component', () => {
       );
     });
     renderApp();
-    fireEvent.click(await screen.findByText('작성'));
-    fireEvent.click(await screen.findByText('+ 노트 추가'));
+    fireEvent.click(await screen.findByText('메모 0개'));
+    fireEvent.click(await screen.findByText('메모 쓰기'));
     fireEvent.change(screen.getByLabelText(/내용/), {
       target: { value: 'new note' },
     });
     fireEvent.click(screen.getByText('추가'));
-    await screen.findByText('+ 노트 추가');
+    await screen.findByText('메모 쓰기');
 
     answerFirstLoad();
     expect(await screen.findByText('new note')).toBeDefined();
@@ -302,10 +342,10 @@ describe('App Component', () => {
     await screen.findByText(/책장에 등록했습니다/);
 
     answerFirstLoad();
-    expect(await screen.findByText('등록한책')).toBeDefined();
+    expect(await screen.findByTitle('등록한책')).toBeDefined();
     // The late answer must not replace the list either.
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByText('등록한책')).toBeDefined();
+    expect(screen.getByTitle('등록한책')).toBeDefined();
   });
 
   describe.each([
@@ -347,11 +387,11 @@ describe('App Component', () => {
       );
       fireEvent.click(within(screen.getByRole('navigation')).getByText('책장'));
       if (path === '/') {
-        fireEvent.click(await screen.findByText('작성'));
+        fireEvent.click(await screen.findByText('메모 0개'));
       } else {
-        fireEvent.click(await screen.findByText('테스트책'));
+        fireEvent.click(await screen.findByTitle('테스트책'));
       }
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       const dialog = document.querySelector('.MuiDialogContent-root');
       if (dialog) dialog.scrollTo = vi.fn();
       return client;
@@ -373,7 +413,7 @@ describe('App Component', () => {
       fireEvent.submit(
         screen.getByLabelText(/내용/).closest('form') as HTMLFormElement,
       );
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
     };
 
     it('shows the edited text', async () => {
@@ -399,7 +439,7 @@ describe('App Component', () => {
 
     it('shows the first note once it is written', async () => {
       await openNotesAfterPractice([]);
-      await save(screen.getByText('+ 노트 추가'), 'first note');
+      await save(screen.getByText('메모 쓰기'), 'first note');
       await returnToPractice();
 
       expect(await screen.findByText(/first note/)).toBeDefined();
@@ -413,7 +453,7 @@ describe('App Component', () => {
     const openNotes = async () => {
       window.history.replaceState(null, '', path);
       renderApp();
-      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      if (path === '/') fireEvent.click(await screen.findByText('메모 0개'));
     };
 
     it.each(['transient', 'persistent'])(
@@ -449,7 +489,7 @@ describe('App Component', () => {
         try {
           await openNotes();
           await screen.findByText('안되요');
-          fireEvent.click(screen.getByText('+ 노트 추가'));
+          fireEvent.click(screen.getByText('메모 쓰기'));
           typeContent('다른 노트');
           const advance = async (ms: number) => {
             await act(async () => {
@@ -518,7 +558,7 @@ describe('App Component', () => {
       });
       await openNotes();
       await screen.findByText(original);
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       typeContent('다른 노트를 쓰는 중');
       const proposal = await screen.findByLabelText(
         '수정안',
@@ -583,7 +623,7 @@ describe('App Component', () => {
       expect(
         await screen.findByText('아직 작성된 노트가 없습니다.'),
       ).toBeDefined();
-      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.getByText('메모 쓰기')).toBeDefined();
       expect(screen.queryByLabelText('노트 수정')).toBeNull();
     });
 
@@ -618,7 +658,7 @@ describe('App Component', () => {
         target: { value: 'changed' },
       });
       fireEvent.click(screen.getByText('취소'));
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
         'value',
         '',
@@ -654,7 +694,7 @@ describe('App Component', () => {
       mockNotes([{ id: 7, pageNumber: null, content: 'saved note' }]);
       window.history.replaceState(null, '', path);
       const client = renderApp();
-      if (path === '/') fireEvent.click(await screen.findByText('작성'));
+      if (path === '/') fireEvent.click(await screen.findByText('메모 0개'));
       await screen.findByText('saved note');
       // The other surface reads its notes from this query.
       const queryKey = path === '/' ? ['book', 1] : ['notes', 1];
@@ -669,12 +709,12 @@ describe('App Component', () => {
         })
         .catch(() => undefined);
 
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: 'new note' },
       });
       fireEvent.click(screen.getByText('추가'));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       answerLoad({ notes: [] });
       await load;
 
@@ -747,7 +787,7 @@ describe('App Component', () => {
           fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
           fireEvent.click(screen.getByRole('button', { name: '수정' }));
         } else {
-          fireEvent.click(screen.getByText('+ 노트 추가'));
+          fireEvent.click(screen.getByText('메모 쓰기'));
           fireEvent.change(screen.getByLabelText(/내용/), {
             target: { value: 'note C' },
           });
@@ -796,7 +836,7 @@ describe('App Component', () => {
         fireEvent.click(
           kind === 'edited'
             ? screen.getAllByLabelText('노트 수정')[0]
-            : screen.getByText('+ 노트 추가'),
+            : screen.getByText('메모 쓰기'),
         );
         typeContent('unsaved text');
         const editB = screen.getAllByLabelText('노트 수정')[1];
@@ -894,7 +934,7 @@ describe('App Component', () => {
           }
         });
       const submitNew = async (content: string) => {
-        fireEvent.click(screen.getByText('+ 노트 추가'));
+        fireEvent.click(screen.getByText('메모 쓰기'));
         fireEvent.change(screen.getByLabelText(/내용/), {
           target: { value: content },
         });
@@ -922,7 +962,7 @@ describe('App Component', () => {
     it('drops the error of an earlier note action when another one starts', async () => {
       const writes = holdWrites();
       await openHeldNotes();
-      fireEvent.click(screen.getByText('+ 노트 추가'));
+      fireEvent.click(screen.getByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: 'note C' },
       });
@@ -1062,7 +1102,7 @@ describe('App Component', () => {
       });
       const client = createTestQueryClient();
       client.setQueryData(['book', 1], { book: createBook(), notes: [] });
-      renderApp(client);
+      renderApp(client, vi.fn());
 
       fireEvent.click(await screen.findByRole('button', { name: '완독' }));
       const cachedStatus = () =>
@@ -1082,7 +1122,7 @@ describe('App Component', () => {
 
       // Keep the detail GET pending so the page renders the cached entry.
       fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
-      fireEvent.click(screen.getByText('테스트책'));
+      fireEvent.click(screen.getAllByTitle('테스트책')[0]);
       await screen.findByRole('heading', { name: '책 상세' });
       expect(
         screen
@@ -1096,7 +1136,7 @@ describe('App Component', () => {
     const client = createTestQueryClient();
     client.setQueryData(['book', 1], { book: createBook(), notes: [] });
     await client.invalidateQueries({ queryKey: ['book', 1] });
-    renderApp(client);
+    renderApp(client, vi.fn());
 
     fireEvent.click(await screen.findByRole('button', { name: '완독' }));
     await waitFor(() =>
@@ -1149,11 +1189,11 @@ describe('App Component', () => {
       const client = createTestQueryClient();
       client.setQueryData(['book', 1], { book: createBook(), notes: [] });
       await client.invalidateQueries({ queryKey: ['book', 1] });
-      renderApp(client);
+      renderApp(client, vi.fn());
 
       fireEvent.click(await screen.findByRole('button', { name: '완독' }));
       await waitFor(() => expect(answers).toHaveLength(1));
-      fireEvent.click(screen.getByText('테스트책'));
+      fireEvent.click(screen.getAllByTitle('테스트책')[0]);
       await screen.findByRole('heading', { name: '책 상세' });
       const cached = () => [
         client.getQueryData<{ book: BookItem }>(['book', 1])?.book.readStatus,
@@ -1280,8 +1320,8 @@ describe('App Component', () => {
             })
           : answer;
       });
-      renderApp();
-      await screen.findByText('테스트책');
+      renderApp(undefined, vi.fn());
+      await screen.findAllByTitle('테스트책');
       return { changes, releaseListGets, listGets: () => listGets };
     };
 
@@ -1292,13 +1332,13 @@ describe('App Component', () => {
       finishButton(card).getAttribute('aria-pressed') === 'true';
 
     const saveNote = async () => {
-      fireEvent.click(screen.getAllByText('작성')[0]);
-      fireEvent.click(await screen.findByText('+ 노트 추가'));
+      fireEvent.click(screen.getAllByText('메모 0개')[0]);
+      fireEvent.click(await screen.findByText('메모 쓰기'));
       fireEvent.change(screen.getByLabelText(/내용/), {
         target: { value: 'note' },
       });
       fireEvent.click(screen.getByRole('button', { name: '추가' }));
-      await screen.findByText('+ 노트 추가');
+      await screen.findByText('메모 쓰기');
       fireEvent.click(screen.getByLabelText('노트 창 닫기'));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     };
@@ -1327,10 +1367,10 @@ describe('App Component', () => {
         const before = listGets();
         fireEvent.click(finishButton(0));
         await waitFor(() => expect(changes).toHaveLength(1));
-        expect(screen.queryByText('노트 1개')).toBeNull();
+        expect(screen.queryByText('메모 1개')).toBeNull();
 
         changes[0](ok);
-        expect(await screen.findByText('노트 1개')).toBeDefined();
+        expect(await screen.findByText('메모 1개')).toBeDefined();
         expect(isFinished(0)).toBe(ok);
         expect(listGets()).toBe(before + 1);
       },
@@ -1343,14 +1383,14 @@ describe('App Component', () => {
         fireEvent.click(finishButton(0));
         await waitFor(() => expect(changes).toHaveLength(1));
         await saveNote();
-        await screen.findByText('노트 1개');
+        await screen.findByText('메모 1개');
 
         changes[0](ok);
         await waitFor(() =>
           expect(finishButton(0)).toHaveProperty('disabled', false),
         );
         await waitFor(() => expect(isFinished(0)).toBe(ok));
-        expect(screen.getByText('노트 1개')).toBeDefined();
+        expect(screen.getByText('메모 1개')).toBeDefined();
       },
     );
 
@@ -1361,7 +1401,7 @@ describe('App Component', () => {
       await saveNote();
       const nav = within(screen.getByRole('navigation'));
       fireEvent.click(nav.getByText('찾기'));
-      await waitFor(() => expect(screen.queryByText('테스트책')).toBeNull());
+      await waitFor(() => expect(screen.queryByTitle('테스트책')).toBeNull());
 
       changes[0](true);
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -1369,7 +1409,7 @@ describe('App Component', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       fireEvent.click(within(screen.getByRole('navigation')).getByText('책장'));
 
-      expect(await screen.findByText('노트 1개')).toBeDefined();
+      expect(await screen.findByText('메모 1개')).toBeDefined();
       expect(isFinished(0)).toBe(true);
     });
 
@@ -1379,12 +1419,12 @@ describe('App Component', () => {
         const { changes, listGets } = await openShelf();
         fireEvent.click(finishButton(0));
         await waitFor(() => expect(changes).toHaveLength(1));
-        fireEvent.click(screen.getByText('다른책'));
+        fireEvent.click(screen.getByTitle('다른책'));
         await screen.findByRole('heading', { name: '책 상세' });
         fireEvent.click(await screen.findByRole('button', { name: '완독' }));
         await waitFor(() => expect(changes).toHaveLength(2));
         fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
-        await screen.findByText('테스트책');
+        await screen.findAllByTitle('테스트책');
         expect([isFinished(0), isFinished(1)]).toEqual([true, true]);
 
         changes[0](ok);
@@ -1481,6 +1521,28 @@ describe('App Component', () => {
     },
   );
 
+  it('lists every loan once by due date on desktop and links finished spines', async () => {
+    vi.mocked(window.matchMedia).mockRestore();
+    mockBooks([
+      createBook(),
+      createBook({ title: '먼저', dbId: 2, daysLeft: 1 }),
+      createBook({
+        title: '다 읽은 책 제목',
+        dbId: 3,
+        loanState: 'returned',
+        readStatus: 'finished',
+      }),
+    ]);
+    renderApp();
+    await screen.findByTitle('먼저');
+    expect(
+      screen
+        .getAllByRole('link', { name: /상세 보기/ })
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/books/2', '/books/1', '/books/3']);
+    expect(screen.queryByText('메모 0개')).toBeNull();
+  });
+
   it('distinguishes a filtered shelf from an empty one', async () => {
     const book = createBook({
       loanState: 'returned',
@@ -1492,8 +1554,9 @@ describe('App Component', () => {
     await screen.findByText('현재 조건에 맞는 책이 없어요.');
     expect(screen.queryByText(/책장이 비어 있어요/)).toBeNull();
 
-    fireEvent.click(screen.getByText('총'));
-    expect(await screen.findByText(book.title)).toBeDefined();
+    fireEvent.click(screen.getByText('빌린 책 0권'));
+    fireEvent.click(await screen.findByText('전체'));
+    expect(await screen.findByTitle(book.title)).toBeDefined();
     expect(screen.queryByText('현재 조건에 맞는 책이 없어요.')).toBeNull();
   });
 
@@ -1541,15 +1604,15 @@ describe('App Component', () => {
         return Response.json({ items: [createBook({ noteCount })] });
       });
       renderApp();
-      fireEvent.click(await screen.findByText(noteCount ? '보기' : '작성'));
+      fireEvent.click(await screen.findByText(`메모 ${noteCount}개`));
 
       expect(screen.getByRole('progressbar')).toBeDefined();
-      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.getByText('메모 쓰기')).toBeDefined();
       expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
 
       expect(await screen.findByText('Load failed')).toBeDefined();
       expect(screen.queryByRole('progressbar')).toBeNull();
-      expect(screen.getByText('+ 노트 추가')).toBeDefined();
+      expect(screen.getByText('메모 쓰기')).toBeDefined();
       expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
     },
   );
@@ -1571,7 +1634,7 @@ describe('App Component', () => {
       mockBooks([createBook()], identity);
       renderApp();
 
-      await screen.findByText('테스트책');
+      await screen.findByTitle('테스트책');
       expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
 
       resolveIdentity(Response.json({ isAdmin }));
@@ -1644,23 +1707,39 @@ describe('App Component', () => {
     expect(screen.queryByRole('button', { name: '권한 다시 확인' })).toBeNull();
   });
 
-  it('labels both libraries without reusing a React key for the same upstream charge', async () => {
+  it('links both libraries without reusing a React key for the same upstream charge', async () => {
     const errors = vi.spyOn(console, 'error');
     mockBooks([createBook(), createBook({ dbId: 2, library: 'sejong' })]);
     renderApp();
-    expect(await screen.findByText('한국교원대학교 도서관')).toBeDefined();
-    expect(screen.getByText('국립세종도서관')).toBeDefined();
-    expect(screen.getAllByText('테스트책')).toHaveLength(2);
+    const covers = await screen.findAllByTitle('테스트책');
+    expect(covers.map((link) => link.getAttribute('href'))).toEqual([
+      '/books/2',
+      '/books/1',
+    ]);
+    expect(screen.getByText('직접 반납')).toBeDefined();
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
     errors.mockRestore();
   });
 
-  it('renders N번째 대여 when loanOrdinal is greater than 1', async () => {
-    mockBooks([createBook({ loanOrdinal: 3 })]);
-    renderApp();
-
-    expect(await screen.findByText('3번째 대여')).toBeDefined();
-  });
+  it.each([
+    ['knue', '한국교원대학교 도서관'],
+    ['sejong', '국립세종도서관'],
+  ] as const)(
+    'shows the %s library and repeat ordinal on detail',
+    async (library, name) => {
+      const book = createBook({ library, loanOrdinal: 3, renewCount: 1 });
+      fetchMock.mockImplementation(async (url: string) =>
+        Response.json(
+          url === '/api/books/1' ? { book, notes: [] } : { items: [book] },
+        ),
+      );
+      renderApp();
+      fireEvent.click(await screen.findByTitle(book.title));
+      expect(
+        await screen.findByText(`${name} · 연장 1회 · 3번째 대여`),
+      ).toBeDefined();
+    },
+  );
 
   it('shows a manual book with its registration date and no due countdown', async () => {
     mockBooks([
@@ -1675,17 +1754,17 @@ describe('App Component', () => {
 
     expect(await screen.findByText('등록 2025-02-01')).toBeDefined();
     expect(screen.queryByText('한국교원대학교 도서관')).toBeNull();
-    expect(screen.getAllByText('직접 등록')).toHaveLength(2);
+    expect(screen.getByText('직접 등록')).toBeDefined();
     expect(screen.queryByText(/^반납 /)).toBeNull();
-    expect(screen.queryByText('D-0')).toBeNull();
+    expect(screen.queryByText('오늘까지')).toBeNull();
   });
 
   it('does not render N번째 대여 when loanOrdinal is 1', async () => {
-    mockBooks([createBook({ loanOrdinal: 1 })]);
+    window.history.replaceState(null, '', '/books/1');
+    mockNotes([]);
     renderApp();
-
-    await screen.findByText('대출 중');
-    expect(screen.queryByText('1번째 대여')).toBeNull();
+    await screen.findByText(/한국교원대학교 도서관/);
+    expect(screen.queryByText(/1번째 대여/)).toBeNull();
   });
 
   const finishBtn = () =>
@@ -1727,7 +1806,8 @@ describe('App Component', () => {
       },
     );
 
-    renderApp();
+    const onError = vi.fn();
+    renderApp(undefined, onError);
 
     await screen.findByRole('button', { name: '완독' });
     expect(finishBtn().getAttribute('aria-pressed')).toBe('false');
@@ -1788,7 +1868,8 @@ describe('App Component', () => {
       },
     );
 
-    renderApp();
+    const onError = vi.fn();
+    renderApp(undefined, onError);
 
     await screen.findByRole('button', { name: '완독' });
     expect(finishBtn().getAttribute('aria-pressed')).toBe('false');
@@ -1811,8 +1892,6 @@ describe('App Component', () => {
     await waitFor(() =>
       expect(finishBtn().getAttribute('aria-pressed')).toBe('false'),
     );
-    expect(
-      await screen.findByText('독서 상태 변경에 실패했습니다.'),
-    ).toBeDefined();
+    expect(onError).toHaveBeenCalledOnce();
   });
 });

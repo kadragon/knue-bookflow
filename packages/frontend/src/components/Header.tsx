@@ -6,11 +6,12 @@ import { MainNavigation, SectionSwitch } from './MainNavigation';
 
 interface HeaderProps {
   title: string;
+  heading?: ReactNode;
   leading?: ReactNode;
   actions?: ReactNode;
 }
 
-export function Header({ title, leading, actions }: HeaderProps) {
+export function Header({ title, heading, leading, actions }: HeaderProps) {
   return (
     <Box component="header" sx={{ displayPrint: 'none' }}>
       <title>{`${title} · BookFlow`}</title>
@@ -47,7 +48,7 @@ export function Header({ title, leading, actions }: HeaderProps) {
           >
             {leading}
             <Typography variant="h4" component="h1">
-              {title}
+              {heading ?? title}
             </Typography>
           </Box>
           {actions}

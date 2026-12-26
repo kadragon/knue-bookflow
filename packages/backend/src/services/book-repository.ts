@@ -54,6 +54,18 @@ async function rejectManualIsbnConflict<T>(write: Promise<T>): Promise<T> {
   }
 }
 
+export type LoanIdentity = Pick<
+  BookRecord,
+  | 'id'
+  | 'charge_id'
+  | 'charge_date'
+  | 'library'
+  | 'source'
+  | 'isbn'
+  | 'title'
+  | 'author'
+>;
+
 export class BookRepository {
   private readonly guard: ReturnType<typeof jobGuard>;
   constructor(
@@ -443,6 +455,22 @@ export class BookRepository {
       .bind(userId)
       .all<BookRecord>();
 
+    return result.results;
+  }
+
+  async findLoanHistory(
+    userId: number,
+    library: Library,
+    through: string,
+  ): Promise<LoanIdentity[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT id, charge_id, charge_date, library, source, isbn, title, author
+         FROM books
+         WHERE user_id = ? AND source = 'library' AND library = ? AND charge_date <= ?`,
+      )
+      .bind(userId, library, through)
+      .all<LoanIdentity>();
     return result.results;
   }
 

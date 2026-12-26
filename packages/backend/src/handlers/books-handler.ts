@@ -14,7 +14,7 @@ import {
 import {
   buildBookShelfView,
   deriveBookViewModel,
-  sortBooks,
+  getLoanOrdinal,
 } from '../services/book-shelf';
 import { createNoteRepository } from '../services/note-repository';
 import type { BookRecord, BookViewModel, DueStatus, Env } from '../types';
@@ -136,7 +136,7 @@ export async function handleUpdateReadingDates(
  */
 type FullBookRepo = Pick<
   ReturnType<typeof createBookRepository>,
-  'findById' | 'updateReadStatus'
+  'findById' | 'findLoanHistory'
 >;
 type FullNoteRepo = Pick<
   ReturnType<typeof createNoteRepository>,
@@ -163,7 +163,16 @@ export async function handleGetBook(
       });
     }
 
-    const notes = await noteRepo.findByBookId(userId, bookId);
+    const [notes, history] = await Promise.all([
+      noteRepo.findByBookId(userId, bookId),
+      record.source === 'manual'
+        ? []
+        : bookRepo.findLoanHistory(
+            userId,
+            record.library ?? 'knue',
+            record.charge_date,
+          ),
+    ]);
     const notesView = notes.map(toNoteViewModel);
 
     const bookView: BookViewModel & Partial<ReadingDates> = deriveBookViewModel(
@@ -173,6 +182,8 @@ export async function handleGetBook(
     if (record.source === 'manual') {
       bookView.readingStartedOn = record.reading_started_on ?? null;
       bookView.readingEndedOn = record.reading_ended_on ?? null;
+    } else {
+      bookView.loanOrdinal = getLoanOrdinal(record, history);
     }
 
     return new Response(
