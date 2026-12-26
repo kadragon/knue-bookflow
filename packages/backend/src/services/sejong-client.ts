@@ -79,19 +79,26 @@ function inspectPage(body: string) {
         attr(el, 'src') === undefined &&
         /^(?:(?:text|application)\/javascript)?$/i.test(attr(el, 'type') ?? ''),
     )
-    .map((el) => text(el).trim());
-  const rejected = scripts.some((script) =>
-    /^(?:window\.)?alert\s*\(\s*(['"])아이디 또는 비밀번호가 일치하지 않습니다\.\1\s*\)/.test(
-      script,
-    ),
+    .map((el) => {
+      const source = text(el).trim();
+      const alert = source.match(
+        /^(?:window\.)?alert\s*\(\s*(['"])(.*?)\1\s*\)\s*;?\s*/,
+      );
+      return {
+        message: alert?.[2] ?? '',
+        next: alert ? source.slice(alert[0].length) : source,
+      };
+    });
+  const rejected = scripts.some(
+    ({ message }) => message === '아이디 또는 비밀번호가 일치하지 않습니다.',
   );
   const notice = /로그인\s*후\s*이용\s*가능\s*합니다\s*\./;
   const signedOut =
     scripts.some(
-      (script) =>
-        (/^(?:window\.)?alert\s*\(/.test(script) && notice.test(script)) ||
+      ({ message, next }) =>
+        notice.test(message) ||
         /^(?:(?:top|parent|window|self|document)\.)?location\s*(?:\.href\s*=|=|\.(?:replace|assign)\s*\()\s*['"][^'"]*\/html\/c7\/c701\.jsp/i.test(
-          script,
+          next,
         ),
     ) ||
     elements.some(

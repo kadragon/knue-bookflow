@@ -75,6 +75,13 @@ it.each([
       ),
     'SESSION_EXPIRED',
   ],
+  [
+    () =>
+      new Response(
+        `<script>alert('세션이 만료되었습니다.');location.href='/html/c7/c701.jsp';</script>${page}`,
+      ),
+    'SESSION_EXPIRED',
+  ],
   [() => new Response('private', { status: 401 }), 'SESSION_EXPIRED'],
   [
     () =>
