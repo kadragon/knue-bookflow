@@ -48,8 +48,9 @@ export default function LibraryAccountsPage() {
         sx={{ pt: 3, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
       >
         <Typography color="text.secondary" sx={{ mb: 2 }}>
-          교원대 계정을 연결하면 매일 낮 12시에 연장 가능한 책의 대출을 연장하고
-          대출 내역을 동기화해요. 책장에서 갱신을 눌러도 같은 작업을 실행해요.
+          매일 낮 12시에 교원대 도서관에서 연장 가능한 책의 대출을 연장하고,
+          연결한 도서관의 대출 내역을 동기화해요. 책장에서 갱신을 눌러도 같은
+          작업을 실행해요.
         </Typography>
         {accounts.isPending && <CircularProgress />}
         {accounts.isError && (
@@ -70,7 +71,13 @@ export default function LibraryAccountsPage() {
           }}
         >
           {accounts.data?.map(
-            ({ library, state, lastSyncAt, lastSyncResult }) => (
+            ({
+              library,
+              state,
+              lastSyncAt,
+              lastSyncResult,
+              lastSyncReason,
+            }) => (
               <Card
                 variant="outlined"
                 key={library}
@@ -108,6 +115,11 @@ export default function LibraryAccountsPage() {
                       ? `${syncTime.format(new Date(lastSyncAt))} (한국 시간) · ${lastSyncResult === 'success' ? '성공' : '실패'}`
                       : '기록 없음'}
                   </Typography>
+                  {lastSyncResult === 'failure' && lastSyncReason && (
+                    <Alert severity="warning" sx={{ overflowWrap: 'anywhere' }}>
+                      동기화 실패 코드 · {lastSyncReason}
+                    </Alert>
+                  )}
                   <LibraryAccountActions library={library} state={state} />
                 </Stack>
               </Card>

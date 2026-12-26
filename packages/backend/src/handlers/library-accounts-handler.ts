@@ -91,8 +91,11 @@ export async function handleLibraryAccounts(
       {
         library: 'sejong',
         state: sejong?.state ?? 'disconnected',
-        lastSyncAt: null,
-        lastSyncResult: null,
+        lastSyncAt: sejong?.lastSyncAt ?? null,
+        lastSyncResult: sejong?.lastSyncResult ?? null,
+        ...(sejong?.lastSyncResult === 'failure' && sejong.lastSyncReason
+          ? { lastSyncReason: sejong.lastSyncReason }
+          : {}),
       },
     ];
     return jsonResponse({ accounts }, { headers });
