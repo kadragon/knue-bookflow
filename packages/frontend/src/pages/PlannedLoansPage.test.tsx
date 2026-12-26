@@ -6,7 +6,7 @@
 
 import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import theme from '../theme';
@@ -100,6 +100,7 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
     });
 
     const queryClient = createTestQueryClient();
+    queryClient.setQueryData(['book-requests'], { items: [] });
 
     render(
       <QueryClientProvider client={queryClient}>
@@ -113,6 +114,15 @@ describe('PlannedLoansPage availability badges (TEST-loan-plan-009)', () => {
 
     expect(await screen.findByText('대출 가능 (2/3권)')).toBeTruthy();
     expect(screen.getByText('대출 중 · 반납예정 2025-12-20')).toBeTruthy();
+    const available = within(
+      screen.getByRole('region', { name: '지금 빌릴 수 있는 책' }),
+    );
+    const waiting = within(screen.getByRole('region', { name: '기다리는 책' }));
+    expect(available.getByText('Available Book')).toBeTruthy();
+    expect(available.queryByText('Unknown')).toBeNull();
+    expect(waiting.getByText('Loaned Book')).toBeTruthy();
+    expect(waiting.getByText('Unknown')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '빌릴 책 3' })).toBeTruthy();
     expect(screen.getByText('국립세종도서관')).toBeTruthy();
     expect(screen.getByText('대출 가능 여부 확인 불가')).toBeTruthy();
     expect(

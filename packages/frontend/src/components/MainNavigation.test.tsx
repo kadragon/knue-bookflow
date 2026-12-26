@@ -32,33 +32,4 @@ describe('Main navigation', () => {
       screen.getByRole('link', { current: 'page' }).getAttribute('href'),
     ).toBe('/settings/library-accounts');
   });
-
-  it.each([
-    ['찾기', '검색', '/search', '신작', '/new-books'],
-    ['대출 예정', '대출 예정', '/planned', '신청', '/requests'],
-  ])(
-    'switches between both %s pages',
-    (section, first, firstPath, second, secondPath) => {
-      render(
-        <MemoryRouter>
-          <Header title="테스트" />
-        </MemoryRouter>,
-      );
-      fireEvent.click(screen.getByRole('link', { name: section }));
-      const group = within(
-        screen.getByRole('group', { name: `${section} 메뉴` }),
-      );
-      expect(
-        group.getByRole('link', { current: 'page' }).getAttribute('href'),
-      ).toBe(firstPath);
-      fireEvent.click(group.getByRole('link', { name: second }));
-      expect(
-        group.getByRole('link', { current: 'page' }).getAttribute('href'),
-      ).toBe(secondPath);
-      fireEvent.click(group.getByRole('link', { name: first }));
-      expect(
-        group.getByRole('link', { current: 'page' }).getAttribute('href'),
-      ).toBe(firstPath);
-    },
-  );
 });

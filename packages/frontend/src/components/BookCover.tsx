@@ -8,6 +8,20 @@ const colors = [
   { bgcolor: '#D9D4C7', color: '#22201C' },
   { bgcolor: '#22405C', color: '#FFFFFF' },
   { bgcolor: '#D8C7A6', color: '#2A2218' },
+  { bgcolor: '#97502F', color: '#FFFFFF' },
+  { bgcolor: '#395F79', color: '#FFFFFF' },
+  { bgcolor: '#EEB94E', color: '#241F1D' },
+  { bgcolor: '#537040', color: '#FFFFFF' },
+  { bgcolor: '#A6C9C0', color: '#241F1D' },
+  { bgcolor: '#B8A6D4', color: '#241F1D' },
+  { bgcolor: '#853F60', color: '#FFFFFF' },
+  { bgcolor: '#D88D45', color: '#241F1D' },
+  { bgcolor: '#4F4776', color: '#FFFFFF' },
+  { bgcolor: '#AE4636', color: '#FFFFFF' },
+  { bgcolor: '#92B6D2', color: '#241F1D' },
+  { bgcolor: '#24534A', color: '#FFFFFF' },
+  { bgcolor: '#624434', color: '#FFFFFF' },
+  { bgcolor: '#E3AAA1', color: '#241F1D' },
 ];
 
 export function coverColor(title: string, author: string | null) {

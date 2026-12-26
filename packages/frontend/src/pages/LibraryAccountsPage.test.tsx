@@ -76,7 +76,7 @@ it('shows both libraries in settings and explains storage before submitting KNUE
   expect(
     screen.getByRole('link', { name: '설정' }).getAttribute('aria-current'),
   ).toBe('page');
-  expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
+  expect(screen.getByRole('heading', { level: 1, name: '설정' })).toBeTruthy();
   expect(screen.getByText(/매일 낮 12시.*연장.*갱신/)).toBeTruthy();
   expect(screen.getByText('국립세종도서관')).toBeTruthy();
   expect(
@@ -274,4 +274,29 @@ it('shows the Sejong failure code alongside the last sync time', async () => {
   await openSettings('connected', 'connected', 'HISTORY_PAGINATION');
   expect(screen.getByText(/13:05.*실패/)).toBeTruthy();
   expect(screen.getByText(/동기화 실패 코드.*HISTORY_PAGINATION/)).toBeTruthy();
+});
+
+it('reserves the accent action for a suspended account across all four connections', async () => {
+  await openSettings('connected', 'suspended');
+  await screen.findByText('사용 안 함');
+  await screen.findByText('연결 안 됨');
+  expect(
+    screen
+      .getAllByRole('region')
+      .map((card) => within(card).getByRole('heading').textContent),
+  ).toEqual([
+    '한국교원대학교 도서관',
+    '국립세종도서관',
+    '텔레그램 알림',
+    '반납 일정 구독',
+  ]);
+  const highlighted = screen
+    .getAllByRole('button')
+    .filter((button) => button.classList.contains('MuiButton-contained'));
+  expect(highlighted).toEqual([
+    within(screen.getByRole('region', { name: '국립세종도서관' })).getByRole(
+      'button',
+      { name: '계정 수정' },
+    ),
+  ]);
 });

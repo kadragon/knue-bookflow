@@ -194,7 +194,9 @@ it('isolates late arrivals and starts each catalog at its first page on return',
   await screen.findByText('Sejong 0');
   expect(screen.queryByText('Sejong 10')).toBeNull();
   fetchPage.mockResolvedValueOnce(Response.json({ item: {} }));
-  fireEvent.click(screen.getByRole('button', { name: '대출 예정' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Sejong 0 대출 예정에 담기' }),
+  );
   await screen.findByText('대출 예정에 추가했어요.');
   const [url, request] = fetchPage.mock.lastCall ?? [];
   expect(url).toBe('/api/planned-loans');

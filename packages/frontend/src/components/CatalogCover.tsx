@@ -1,6 +1,6 @@
-import { Box } from '@mui/material';
+import { Box, Button, ButtonBase } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { type CatalogBookItem, getBookByIsbn } from '../api';
 import { BookCover } from './BookCover';
 
@@ -65,7 +65,7 @@ export function CatalogCover({ book, layout }: Props) {
     <Box
       ref={ref}
       sx={{
-        width: isNew ? 100 : '100%',
+        width: '100%',
         display: 'flex',
         transition: 'transform 0.2s',
         '&:hover': book.isbn ? { transform: 'scale(1.05)' } : {},
@@ -75,6 +75,47 @@ export function CatalogCover({ book, layout }: Props) {
         book={{ ...book, coverUrl: src ?? null }}
         fit={isNew ? 'cover' : 'contain'}
       />
+    </Box>
+  );
+}
+
+export function CatalogBookActions({
+  book,
+  layout,
+  onImageClick,
+  onPlan,
+  isSaving,
+  children,
+}: Props & {
+  children?: ReactNode;
+  onImageClick: (isbn: string) => void;
+  onPlan: () => void;
+  isSaving: boolean;
+}) {
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <ButtonBase
+        onClick={() => book.isbn && onImageClick(book.isbn)}
+        aria-label={`${book.title} 상세 보기`}
+        disabled={!book.isbn}
+      >
+        <CatalogCover book={book} layout={layout} />
+      </ButtonBase>
+      {children}
+      <Button
+        variant="outlined"
+        aria-label={`${book.title} 대출 예정에 담기`}
+        onClick={onPlan}
+        disabled={isSaving}
+        sx={{
+          mt: 'auto',
+          borderRadius: 999,
+          borderColor: 'secondary.dark',
+          color: 'text.primary',
+        }}
+      >
+        담기
+      </Button>
     </Box>
   );
 }

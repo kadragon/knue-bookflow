@@ -79,7 +79,9 @@ describe.each(pages)(
     let respondToDelete: (response: Response, id?: number) => void;
 
     const listRequests = () =>
-      fetchMock.mock.calls.filter(([, init]) => init?.method !== 'DELETE');
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === endpoint && init?.method !== 'DELETE',
+      );
 
     beforeEach(() => {
       listed = [toItem(1, '첫 번째 책'), toItem(2, '두 번째 책')];
@@ -90,7 +92,7 @@ describe.each(pages)(
       fetchMock.mockImplementation((url: string, init?: RequestInit) =>
         init?.method === 'DELETE'
           ? new Promise<Response>((resolve) => deletes.set(url, resolve))
-          : Promise.resolve(json({ items: listed })),
+          : Promise.resolve(json({ items: url === endpoint ? listed : [] })),
       );
       vi.stubGlobal('fetch', fetchMock);
     });
@@ -139,6 +141,9 @@ describe.each(pages)(
       // The card leaves the list while the DELETE is still in flight.
       await waitFor(() => expect(screen.queryByText('첫 번째 책')).toBeNull());
       expect(screen.getByText('두 번째 책')).toBeTruthy();
+      expect(
+        screen.getByRole('link', { name: /^(빌릴 책|희망도서 신청) 1$/ }),
+      ).toBeTruthy();
       expect(fetchMock).toHaveBeenCalledWith(
         `${endpoint}/1`,
         expect.objectContaining({ method: 'DELETE' }),
@@ -206,6 +211,9 @@ describe.each(pages)(
       const alert = await screen.findByText('삭제 중 오류가 발생했습니다.');
       expect(alert.closest('.MuiAlert-root')?.className).toContain('Error');
       expect(screen.getByText('첫 번째 책')).toBeTruthy();
+      expect(
+        screen.getByRole('link', { name: /^(빌릴 책|희망도서 신청) 2$/ }),
+      ).toBeTruthy();
       await waitFor(() => expect(listRequests()).toHaveLength(2));
     });
 

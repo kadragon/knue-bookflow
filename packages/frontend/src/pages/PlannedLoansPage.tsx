@@ -1,31 +1,20 @@
-import {
-  BookmarkAdd as BookmarkAddIcon,
-  Delete as DeleteIcon,
-} from '@mui/icons-material';
+import { BookmarkAdd as BookmarkAddIcon } from '@mui/icons-material';
 import {
   Alert,
   Box,
   ButtonBase,
-  Card,
-  CardContent,
-  Chip,
   CircularProgress,
   Container,
-  IconButton,
   Typography,
 } from '@mui/material';
-import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import {
-  deletePlannedLoan,
-  getPlannedLoans,
-  type PlannedLoanItem,
-} from '../api';
+import { deletePlannedLoan, type PlannedLoanItem } from '../api';
 import { BookCover } from '../components/BookCover';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
+import { LoanListRow, loanListGrid } from '../components/LoanListRow';
+import { LoanListSwitch, useLoanLists } from '../components/LoanListSwitch';
 import { LIBRARY_NAMES, PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useListRemoval } from '../hooks/useListRemoval';
 import { summarizeBranches } from '../plannedLoanPayload';
@@ -45,184 +34,73 @@ function PlannedLoanCard({
   onRemove,
   onImageClick,
 }: PlannedLoanCardProps) {
-  const branchSummary = summarizeBranches(item.branchVolumes);
-
-  /**
-   * Format due date for display
-   * Backend returns YYYY-MM-DD format, so we trust it directly
-   * Only parse if it contains time component (defensive fallback)
-   */
-  const formatDueDate = (date: string | null): string | null => {
-    if (!date) return null;
-    // If already in YYYY-MM-DD format, return as-is
-    if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
-    // Otherwise extract date part (defensive fallback)
-    return date.split('T')[0] || date.split(' ')[0] || date;
-  };
-
-  const renderAvailability = () => {
-    const availability = item.availability;
-    if (!availability) {
-      return (
-        <Chip
-          label="대출 가능 여부 확인 불가"
-          size="small"
-          variant="outlined"
-          sx={{ mt: 0.5 }}
-        />
-      );
-    }
-
-    if (availability.status === 'available') {
-      return (
-        <Chip
-          label={`대출 가능 (${availability.availableItems}/${availability.totalItems}권)`}
-          size="small"
-          color="success"
-          sx={{ mt: 0.5 }}
-        />
-      );
-    }
-
-    const due = formatDueDate(availability.earliestDueDate);
-    const label = due ? `대출 중 · 반납예정 ${due}` : '대출 중';
-
-    return <Chip label={label} size="small" color="warning" sx={{ mt: 0.5 }} />;
-  };
-
+  const { availability, isbn, branchVolumes } = item;
+  const due = availability?.earliestDueDate?.split(/[T ]/)[0];
+  const calls = branchVolumes
+    .map((branch) => branch.callNumber)
+    .filter(Boolean)
+    .join(', ');
   return (
-    <Card
-      variant="outlined"
-      sx={{
-        display: 'flex',
-        flexDirection: 'row',
-        gap: { xs: 1, md: 2 },
-        alignItems: 'center',
-        p: { xs: 1, md: 2 },
-        height: '100%',
-      }}
+    <LoanListRow
+      item={item}
+      onRemove={onRemove}
+      cover={
+        <ButtonBase
+          onClick={() => isbn && onImageClick(isbn)}
+          aria-label={`${item.title} 상세 보기`}
+          disabled={!isbn}
+        >
+          <BookCover book={item} />
+        </ButtonBase>
+      }
     >
-      <ButtonBase
+      <Typography
+        variant="body2"
         sx={{
-          width: 'min(27%, 120px)',
-          aspectRatio: '3 / 4',
-          borderRadius: 1,
-          bgcolor: 'background.paper',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          overflow: 'hidden',
-          flexShrink: 0,
-          cursor: item.isbn ? 'pointer' : 'default',
-          transition: 'transform 0.2s',
-          '&:hover': item.isbn
-            ? {
-                transform: 'scale(1.05)',
-              }
-            : {},
-          '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
-            outlineOffset: 2,
-          },
-        }}
-        onClick={() => {
-          if (item.isbn) {
-            onImageClick(item.isbn);
-          }
-        }}
-        aria-label={`${item.title} 상세 보기`}
-        disabled={!item.isbn}
-      >
-        <BookCover book={item} height="100%" />
-      </ButtonBase>
-
-      <CardContent
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          overflowWrap: 'anywhere',
-          p: 0,
-          '&:last-child': { pb: 0 },
+          color:
+            availability?.status === 'available'
+              ? 'primary.main'
+              : 'text.primary',
+          fontWeight: 700,
+          wordBreak: 'keep-all',
         }}
       >
-        <Typography variant="caption" color="text.secondary">
-          {LIBRARY_NAMES[item.library]}
+        {!availability
+          ? '대출 가능 여부 확인 불가'
+          : availability.status === 'available'
+            ? `대출 가능 (${availability.availableItems}/${availability.totalItems}권)`
+            : due
+              ? `대출 중 · 반납예정 ${due}`
+              : '대출 중'}
+      </Typography>
+      {calls && (
+        <Typography variant="body2" color="text.secondary">
+          청구기호: {calls}
         </Typography>
-        <Typography variant="h6" sx={{ fontSize: '1rem', fontWeight: 700 }}>
-          {item.title}
-        </Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-          {item.author}
-        </Typography>
-        {item.publisher && (
-          <Typography variant="caption" color="text.secondary">
-            {item.publisher}
-            {item.year ? ` · ${item.year}` : ''}
-          </Typography>
-        )}
-        {item.isbn && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            sx={{ display: 'block' }}
-          >
-            ISBN: {item.isbn}
-          </Typography>
-        )}
-        {(() => {
-          const callNumbersDisplay = item.branchVolumes
-            .filter((b) => b.callNumber)
-            .map((b) => b.callNumber)
-            .join(', ');
-          return callNumbersDisplay ? (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ display: 'block', mt: 0.5 }}
-            >
-              청구기호: {callNumbersDisplay}
-            </Typography>
-          ) : null;
-        })()}
-        <Typography
-          variant="caption"
-          color="text.secondary"
-          sx={{ display: 'block', mt: 0.5 }}
-        >
-          {branchSummary}
-        </Typography>
+      )}
+      <Box
+        component="details"
+        sx={{ typography: 'caption', color: 'text.secondary' }}
+      >
         <Box
-          sx={{
-            mt: 0.5,
-            '& .MuiChip-root': { height: 'auto', minHeight: 24 },
-            '& .MuiChip-label': {
-              whiteSpace: 'normal',
-              wordBreak: 'keep-all',
-              textAlign: 'center',
-            },
-          }}
+          component="summary"
+          sx={{ minHeight: 44, py: 1.5, cursor: 'pointer' }}
         >
-          {renderAvailability()}
+          {LIBRARY_NAMES[item.library]}
         </Box>
-        <Typography
-          variant="caption"
-          color="text.disabled"
-          sx={{ display: 'block', mt: 0.5 }}
-        >
-          추가일: {formatAddedDate(item.createdAt)}
-        </Typography>
-      </CardContent>
-
-      <IconButton aria-label="삭제" onClick={() => onRemove(item.id)}>
-        <DeleteIcon />
-      </IconButton>
-    </Card>
+        <Box>{summarizeBranches(branchVolumes)}</Box>
+        <Box>
+          {[item.author, item.publisher, item.year, isbn && `ISBN: ${isbn}`]
+            .filter(Boolean)
+            .join(' · ')}
+        </Box>
+        <Box>추가일: {formatAddedDate(item.createdAt)}</Box>
+      </Box>
+    </LoanListRow>
   );
 }
 
 export default function PlannedLoansPage() {
-  const _navigate = useNavigate();
   const { remove, feedback, closeFeedback } = useListRemoval({
     queryKey: ['planned-loans'],
     removeItem: deletePlannedLoan,
@@ -230,13 +108,8 @@ export default function PlannedLoansPage() {
   });
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
 
-  const { data, isLoading, isError, isSuccess } = useQuery({
-    queryKey: ['planned-loans'],
-    queryFn: getPlannedLoans,
-    staleTime: 30 * 1000,
-    refetchOnWindowFocus: false,
-  });
-
+  const lists = useLoanLists();
+  const { data, isLoading, isError, isSuccess } = lists.planned;
   const items = data?.items ?? [];
 
   return (
@@ -244,6 +117,7 @@ export default function PlannedLoansPage() {
       <Header title="대출 예정" />
 
       <Container maxWidth="lg" sx={{ pb: PAGE_CONTAINER_PADDING_BOTTOM }}>
+        <LoanListSwitch {...lists} />
         {isLoading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
             <CircularProgress />
@@ -263,29 +137,48 @@ export default function PlannedLoansPage() {
               대출 예정인 책이 없습니다.
             </Typography>
             <Typography variant="body2">
-              신착 도서나 검색 결과에서 + 버튼을 눌러 목록을 채워보세요.
+              찾기에서 담기를 눌러 빌릴 책을 추가해 보세요.
             </Typography>
           </Box>
         )}
 
-        {!isLoading && items.length > 0 && (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)' },
-              gap: 2,
-              mt: 2,
-            }}
-          >
-            {items.map((item) => (
-              <PlannedLoanCard
-                key={item.id}
-                item={item}
-                onRemove={remove}
-                onImageClick={setSelectedIsbn}
-              />
-            ))}
-          </Box>
+        {[
+          {
+            heading: '지금 빌릴 수 있는 책',
+            books: items.filter(
+              (item) => item.availability?.status === 'available',
+            ),
+          },
+          {
+            heading: '기다리는 책',
+            books: items.filter(
+              (item) => item.availability?.status !== 'available',
+            ),
+          },
+        ].map(
+          ({ heading, books }) =>
+            books.length > 0 && (
+              <Box
+                key={heading}
+                component="section"
+                aria-label={heading}
+                sx={{ mb: 3 }}
+              >
+                <Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>
+                  {heading}
+                </Typography>
+                <Box sx={loanListGrid}>
+                  {books.map((item) => (
+                    <PlannedLoanCard
+                      key={item.id}
+                      item={item}
+                      onRemove={remove}
+                      onImageClick={setSelectedIsbn}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            ),
         )}
       </Container>
 

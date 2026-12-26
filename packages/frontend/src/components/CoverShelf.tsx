@@ -209,6 +209,7 @@ export function FinishedShelf({ books }: { books: BookItem[] }) {
               sx={{
                 writingMode: 'vertical-rl',
                 textOrientation: 'upright',
+                wordSpacing: '-0.65em',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',

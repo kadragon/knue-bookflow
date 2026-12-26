@@ -10,7 +10,7 @@ import PracticePage from './PracticePage';
 const note = {
   id: 5,
   bookId: 1,
-  pageNumber: null,
+  pageNumber: 84,
   content: '가나👩‍👩‍👦',
   createdAt: '2026-06-01T00:00:00Z',
   updatedAt: '2026-06-01T00:00:00Z',
@@ -57,6 +57,25 @@ describe('PracticePage grid sheet', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('keeps the source and updates the sheet from both controls below it', async () => {
+    renderPractice();
+    const source = await screen.findByText(/테스트책.*p\.84/);
+    const guide = screen.getByRole('group', { name: '안내선' });
+    expect(
+      source.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await showGrid();
+    const ink = screen.getByRole('slider', { name: '글자 농도' });
+    const size = screen.getByRole('slider', { name: '글자 크기' });
+    fireEvent.change(ink, { target: { value: '0.5' } });
+    fireEvent.change(size, { target: { value: '32' } });
+    const cell = getComputedStyle(screen.getByText('가'));
+    expect(cell.fontSize).toBe('32px');
+    expect(ink.getAttribute('aria-valuenow')).toBe('0.5');
+    // Screen ink has a contrast floor. The print styles use the requested 50%.
+    expect(cell.color).toBe('rgba(0, 0, 0, 0.86)');
   });
 
   it('packs rows to the top with alignContent: start', async () => {
