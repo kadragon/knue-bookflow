@@ -138,8 +138,6 @@ For a new installation, verify that Workers Builds has applied the database migr
 
 Connect each account through **설정 → 도서관 계정**. Preserve disconnected rows and all credential keys. Fix forward if a deployment fails.
 
-**One-time cleanup after #323.** The owner confirmed a successful saved-account sync at 16:39 KST on 2026-12-26. Once the retirement build is live, open **Workers & Pages → knue-bookflow → Settings → Variables and Secrets**, delete only `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` without retrieving their values, then deploy. Use **갱신** and verify a new successful sync on the connected KNUE card.
-
 For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using the same private process. Never overwrite V1. Deploy support for writing the new version while retaining reads by stored version. Re-encrypt each remaining credential inside the Worker with a fresh IV, guarding against concurrent edits and disconnects. Verify each new record by decrypting it with the new key and comparing in memory. Retain all old keys until verification succeeds and no stored credential uses an old version. This release writes V1 and does not run a rotation automatically.
 
 ### Worker bindings
@@ -301,8 +299,6 @@ Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-o
 2. Subscribe privately in your calendar app. In [Google Calendar](https://support.google.com/calendar/answer/37100?hl=en#zippy=%2Cuse-a-link-to-add-a-public-calendar), select **Other calendars → + → From URL**. Clients refresh on their own schedule and may take hours to reflect changes.
 3. Compare the subscription with your shelf after a sync. Expect one all-day event per KST due date with the count and titles of outstanding Sejong loans and KNUE loans that cannot renew or have reached the renewal limit. Returned and manual books are excluded. An empty calendar is valid.
 4. If the URL is lost or exposed, choose **구독 주소 재발급** and subscribe again, or **주소 폐기** to stop access. Both invalidate the previous personal URL immediately. The feed returns 404 for a missing, invalid or duplicate token. Remove any old copies from the calendar client.
-
-**One-time cleanup after #324.** The owner confirmed the personal subscription and due dates on 2026-12-26. Once the retirement build is live, open **Workers & Pages → knue-bookflow → Settings → Variables and Secrets**, remove only `CALENDAR_FEED_TOKEN` and deploy. Privately verify that the old URL returns 404 and the personal URL returns 200 with the expected due dates.
 
 ## Common Failures
 
