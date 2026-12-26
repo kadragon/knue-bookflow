@@ -1,6 +1,8 @@
 import { type DefaultTreeAdapterTypes, parse } from 'parse5';
 import type { CatalogBookItem } from '../types';
 
+import { attr, children, descendants, label, text } from './sejong-html';
+
 type Element = DefaultTreeAdapterTypes.Element;
 type Options = { offset: number } & ({ query: string } | { days: number });
 
@@ -10,34 +12,6 @@ const pageSize = 10;
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw new Error('Unrecognized Sejong catalog response');
-}
-
-function attr(element: Element, name: string) {
-  return element.attrs.find((a) => a.name === name)?.value;
-}
-
-function children(node: DefaultTreeAdapterTypes.ParentNode) {
-  return node.childNodes.filter(
-    (child): child is Element => 'tagName' in child,
-  );
-}
-
-function* descendants(
-  node: DefaultTreeAdapterTypes.ParentNode,
-): Generator<Element> {
-  for (const child of children(node)) {
-    yield child;
-    yield* descendants(child);
-  }
-}
-
-function text(node: DefaultTreeAdapterTypes.Node): string {
-  if ('value' in node) return node.value;
-  return 'childNodes' in node ? node.childNodes.map(text).join('') : '';
-}
-
-function label(node: Element) {
-  return text(node).replace(/\s+/g, ' ').trim();
 }
 
 function byId(root: DefaultTreeAdapterTypes.ParentNode, id: string) {

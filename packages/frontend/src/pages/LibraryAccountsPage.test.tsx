@@ -1,11 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from '../App';
 import type { LibraryAccount } from '../api';
 
-function accounts(state: LibraryAccount['state']) {
+function accounts(
+  state: LibraryAccount['state'],
+  sejong: LibraryAccount['state'] = 'disconnected',
+) {
   const synced = state === 'suspended' || state === 'connected';
   return Response.json({
     accounts: [
@@ -21,7 +30,7 @@ function accounts(state: LibraryAccount['state']) {
       },
       {
         library: 'sejong',
-        state: 'unavailable',
+        state: sejong,
         lastSyncAt: null,
         lastSyncResult: null,
       },
@@ -29,8 +38,11 @@ function accounts(state: LibraryAccount['state']) {
   });
 }
 
-async function openSettings(state: LibraryAccount['state']) {
-  const request = vi.fn().mockResolvedValueOnce(accounts(state));
+async function openSettings(
+  state: LibraryAccount['state'],
+  sejong?: LibraryAccount['state'],
+) {
+  const request = vi.fn().mockResolvedValueOnce(accounts(state, sejong));
   vi.stubGlobal('fetch', (path: string, ...args: unknown[]) =>
     path === '/api/calendar-feed'
       ? Promise.resolve(Response.json({ active: false }))
@@ -60,9 +72,8 @@ it('shows both libraries in settings and explains storage before submitting KNUE
   expect(screen.getByRole('heading', { name: '도서관 계정' })).toBeTruthy();
   expect(screen.getByText(/매일 낮 12시.*연장.*갱신/)).toBeTruthy();
   expect(screen.getByText('국립세종도서관')).toBeTruthy();
-  expect(screen.getByText('준비 중')).toBeTruthy();
-  expect(screen.getByText('미연결')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
+  expect(screen.getAllByText('미연결')).toHaveLength(2);
+  fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[0]);
   expect(screen.getByText(/자동 로그인.*복호화/)).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
   request.mockResolvedValueOnce(accounts('connected'));
@@ -134,7 +145,7 @@ it('offers a new login or confirmed disconnect after suspension', async () => {
       name: '연결 해제',
     }),
   );
-  expect(await screen.findByText('미연결')).toBeTruthy();
+  await waitFor(() => expect(screen.getAllByText('미연결')).toHaveLength(2));
   expect(request).toHaveBeenLastCalledWith(
     '/api/library-accounts/knue',
     expect.objectContaining({ method: 'DELETE' }),
@@ -150,6 +161,82 @@ it('refreshes the current state when another request changed the connection duri
   submitCredentials();
   await screen.findByText(/계정 상태가 바뀌었어요/);
   fireEvent.click(screen.getByRole('button', { name: '취소' }));
-  expect(await screen.findByText('미연결')).toBeTruthy();
+  await waitFor(() => expect(screen.getAllByText('미연결')).toHaveLength(2));
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('connects and disconnects Sejong without claiming that loans have synced', async () => {
+  const { request } = await openSettings('legacy');
+  fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
+  expect(
+    screen.getByRole('dialog', { name: '국립세종도서관 계정 연결' }),
+  ).toBeTruthy();
+  expect(screen.getByText(/자동 로그인.*복호화/)).toBeTruthy();
+  request.mockResolvedValueOnce(accounts('legacy', 'connected'));
+  submitCredentials();
+  expect(await screen.findByText('연결됨')).toBeTruthy();
+  expect(
+    screen.getByText(/대출 기록 동기화는 아직 지원하지 않아요/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/성공/)).toBeNull();
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/library-accounts/sejong',
+    expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ loginId: 'reader', password: ' synthetic pass ' }),
+    }),
+  );
+  fireEvent.click(screen.getByRole('button', { name: '연결 해제' }));
+  request.mockResolvedValueOnce(accounts('legacy'));
+  fireEvent.click(
+    within(screen.getByRole('dialog')).getByRole('button', {
+      name: '연결 해제',
+    }),
+  );
+  expect(await screen.findByText('미연결')).toBeTruthy();
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/library-accounts/sejong',
+    expect.objectContaining({ method: 'DELETE' }),
+  );
+});
+
+it.each([
+  ['LOGIN_UNCONFIRMED', 'script', /스크립트/],
+  ['SESSION_EXPIRED', 'alert', /로그인 상태.*알림/],
+  ['LOGIN_UNCONFIRMED', 'private-response', /로그인 여부를 확인하지 못했어요/],
+] as const)(
+  'shows only safe Sejong login diagnostics for %s (%s)',
+  async (error, responseKind, diagnostic) => {
+    const { request } = await openSettings('legacy');
+    fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
+    request.mockResolvedValueOnce(
+      Response.json(
+        { error, responseKind, message: 'private-message' },
+        { status: 502 },
+      ),
+    );
+    submitCredentials();
+    expect(await screen.findByText(diagnostic)).toBeTruthy();
+    expect(screen.queryByText(/private-/)).toBeNull();
+    expect(screen.getByLabelText(/비밀번호/)).toHaveProperty('value', '');
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('refreshes the suspended Sejong connection after a rejected edit and allows re-entry', async () => {
+  const { request } = await openSettings('legacy', 'connected');
+  fireEvent.click(screen.getByRole('button', { name: '계정 수정' }));
+  request
+    .mockResolvedValueOnce(
+      Response.json({ error: 'LOGIN_REJECTED' }, { status: 422 }),
+    )
+    .mockResolvedValueOnce(accounts('legacy', 'suspended'));
+  submitCredentials();
+  expect(await screen.findByText(/아이디와 비밀번호를 확인/)).toBeTruthy();
+  expect(await screen.findByText('로그인 중단')).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+  request.mockResolvedValueOnce(accounts('legacy', 'connected'));
+  submitCredentials();
+  expect(await screen.findByText('연결됨')).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(4);
 });

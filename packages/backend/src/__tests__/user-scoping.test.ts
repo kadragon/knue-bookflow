@@ -709,7 +709,7 @@ describe('library account settings', () => {
 
   it('requires Access and rejects unsupported libraries and spoofed identities before login', async () => {
     expect((await call(path)).status).toBe(401);
-    expect((await call(`${path}/sejong`, put)).status).toBe(400);
+    expect((await call(`${path}/unsupported`, put)).status).toBe(400);
     for (const body of [
       { ...credentials, userId: OWNER_ID },
       { ...credentials, password: '' },
@@ -734,14 +734,14 @@ describe('library account settings', () => {
         },
         {
           library: 'sejong',
-          state: 'unavailable',
+          state: 'disconnected',
           lastSyncAt: null,
           lastSyncResult: null,
         },
       ],
     });
     expect(await (await call(path, { as: ADMIN })).json()).toMatchObject({
-      accounts: [{ state: 'legacy' }, { state: 'unavailable' }],
+      accounts: [{ state: 'legacy' }, { state: 'disconnected' }],
     });
     const read = () =>
       db
@@ -810,5 +810,181 @@ describe('library account settings', () => {
         )
         .get(),
     ).toEqual({ state: 'disconnected', ciphertext: null });
+  });
+
+  describe('Sejong registration', () => {
+    const sejongPath = `${path}/sejong`;
+    const update = {
+      ...put,
+      body: { loginId: ' Reader317 ', password: 'sensitive-password' },
+    };
+    const request = vi.fn<typeof fetch>();
+    const connected = () => {
+      request
+        .mockResolvedValueOnce(
+          new Response('sensitive-body', {
+            headers: { 'Set-Cookie': 'sid=sensitive-cookie' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(`<form id="searchVO" name="listForm"><table class="board_table">
+          <tr><th>대출일</th><th>반납예정일</th><th>대출연장</th></tr></table></form>`),
+        );
+    };
+    const read = () =>
+      db
+        .prepare(
+          "SELECT * FROM library_accounts WHERE user_id=2 AND library='sejong'",
+        )
+        .get();
+    beforeEach(() => {
+      const upstream = fetch;
+      request.mockReset();
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+        url.startsWith('https://sejong.nl.go.kr/')
+          ? request(url, init)
+          : upstream(url, init),
+      );
+    });
+
+    it('rejects invalid form fields and user overrides before contacting Sejong', async () => {
+      for (const body of [
+        { ...update.body, userId: 1 },
+        { ...update.body, loginId: 'ab' },
+        { ...update.body, loginId: '한글abc' },
+        { ...update.body, password: '   ' },
+      ]) {
+        expect((await call(sejongPath, { ...update, body })).status).toBe(400);
+      }
+      expect(request).not.toHaveBeenCalled();
+    });
+
+    it('requires a private session, scopes saved accounts and never reports a Sejong sync', async () => {
+      expect((await call(`${path}/knue`, put)).ok).toBe(true);
+      connected();
+      const result = await call(sejongPath, update);
+      expect(result.status).toBe(200);
+      const accounts = await result.json();
+      expect(accounts).toEqual({
+        accounts: ['knue', 'sejong'].map((library) => ({
+          library,
+          state: 'connected',
+          lastSyncAt: null,
+          lastSyncResult: null,
+        })),
+      });
+      const row = read();
+      expect(row).toMatchObject({
+        key_version: 1,
+        state: 'connected',
+        ciphertext: expect.any(String),
+        iv: expect.any(String),
+      });
+      expect(JSON.stringify(row)).not.toContain('sensitive-');
+      expect(await (await call(path, { as: ADMIN })).json()).toMatchObject({
+        accounts: [{ state: 'legacy' }, { state: 'disconnected' }],
+      });
+      await call(sejongPath, { method: 'DELETE', as: ADMIN });
+      expect(read()).toEqual(row);
+      request
+        .mockResolvedValueOnce(
+          new Response('<script>alert("sensitive-detail")</script>', {
+            headers: { 'Set-Cookie': 'sid=sensitive-cookie' },
+          }),
+        )
+        .mockResolvedValueOnce(new Response('로그인 후 이용 가능 합니다.'));
+      const expired = await call(sejongPath, update);
+      expect(expired.status).toBe(502);
+      expect(await expired.json()).toEqual({
+        error: 'SESSION_EXPIRED',
+        responseKind: 'alert',
+      });
+      expect(read()).toEqual(row);
+      const output = JSON.stringify([
+        accounts,
+        ...[console.log, console.warn, console.error].map(
+          (fn) => vi.mocked(fn).mock.calls,
+        ),
+      ]);
+      expect(output).not.toContain('sensitive-');
+      expect(output).not.toContain(row?.ciphertext);
+      expect(request).toHaveBeenCalledTimes(4);
+      expect(
+        await (await call(sejongPath, { method: 'DELETE', as: MEMBER })).json(),
+      ).toMatchObject({
+        accounts: [{ state: 'connected' }, { state: 'disconnected' }],
+      });
+      expect(read()).toMatchObject({
+        ciphertext: null,
+        iv: null,
+        key_version: null,
+      });
+    });
+
+    it('does not save uncertain results or replace a suspended credential before verified re-entry', async () => {
+      request.mockResolvedValueOnce(
+        Response.json({ message: 'sensitive-error' }),
+      );
+      const unknown = await call(sejongPath, update);
+      expect(unknown.status).toBe(502);
+      expect(await unknown.json()).toEqual({
+        error: 'LOGIN_UNCONFIRMED',
+        responseKind: 'json',
+      });
+      expect(read()).toBeUndefined();
+      connected();
+      await call(sejongPath, update);
+      const original = read();
+      request.mockResolvedValueOnce(
+        new Response(
+          '<script>alert("아이디 또는 비밀번호가 일치하지 않습니다.")</script>',
+        ),
+      );
+      expect((await call(sejongPath, update)).status).toBe(422);
+      expect(read()).toMatchObject({
+        state: 'suspended',
+        ciphertext: original?.ciphertext,
+        last_sync_result: null,
+      });
+      request.mockRejectedValueOnce(new Error('sensitive-network'));
+      expect((await call(sejongPath, update)).status).toBe(502);
+      expect(await (await call(path, { as: MEMBER })).json()).toMatchObject({
+        accounts: [{ state: 'disconnected' }, { state: 'suspended' }],
+      });
+      expect(request).toHaveBeenCalledTimes(5);
+      connected();
+      expect(
+        (
+          await call(sejongPath, {
+            ...update,
+            body: { ...update.body, password: 'new-pass' },
+          })
+        ).ok,
+      ).toBe(true);
+      expect(read()?.state).toBe('connected');
+      expect(read()?.ciphertext).not.toBe(original?.ciphertext);
+      expect(request).toHaveBeenCalledTimes(7);
+    });
+
+    it('ignores a stale rejection after a verified edit', async () => {
+      connected();
+      await call(sejongPath, update);
+      let release!: (response: Response) => void;
+      request.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+      const pending = call(sejongPath, update);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+      connected();
+      await call(sejongPath, update);
+      const replacement = read();
+      release(new Response(null, { status: 401 }));
+      expect((await pending).status).toBe(409);
+      expect(read()).toEqual(replacement);
+      expect(read()?.state).toBe('connected');
+    });
   });
 });
