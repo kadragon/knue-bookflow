@@ -56,10 +56,14 @@ function matchLoans(loans: SejongLoan[], saved: StoredLoan[]) {
 export async function syncSejong(
   env: Env,
   userId: number,
+  ticket?: string,
 ): Promise<SyncSummary | null> {
   const accounts = createLibraryAccountRepository(env.DB);
   const id = crypto.randomUUID();
-  const account = await accounts.claim(userId, id, 'sejong');
+  const account =
+    ticket === undefined
+      ? await accounts.claim(userId, id, 'sejong')
+      : await accounts.acceptSejong(userId, ticket, id);
   if (!account) return null;
   async function check() {
     if (!(await accounts.extend(userId, id, 'sejong')))

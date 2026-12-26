@@ -97,10 +97,12 @@ export const getLibraryAccounts = async (): Promise<LibraryAccount[]> => {
 
 export class SejongLoginError extends ApiError {
   constructor(
+    code: '422' | '502',
+    public readonly step: string,
     public readonly expired: boolean,
     public readonly responseKind: string,
   ) {
-    super('Failed to verify Sejong login', '502');
+    super('Failed to verify Sejong login', code);
   }
 }
 
@@ -120,9 +122,15 @@ export const updateLibraryAccount = async (
       : { method: 'DELETE', redirect: 'error' },
   );
   if (!response.ok) {
-    if (credentials && library === 'sejong' && response.status === 502) {
+    if (
+      credentials &&
+      library === 'sejong' &&
+      (response.status === 502 || response.status === 422)
+    ) {
       const body = await response.json().catch(() => null);
       throw new SejongLoginError(
+        response.status === 422 ? '422' : '502',
+        typeof body?.step === 'string' ? body.step : '',
         body?.error === 'SESSION_EXPIRED',
         typeof body?.responseKind === 'string' ? body.responseKind : '',
       );

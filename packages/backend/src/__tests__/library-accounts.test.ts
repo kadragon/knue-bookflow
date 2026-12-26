@@ -556,6 +556,12 @@ describe('personal KNUE jobs', () => {
     db.exec(`INSERT INTO library_accounts (user_id,library,state,ciphertext,iv,key_version)
       SELECT user_id,'sejong',state,ciphertext,iv,key_version FROM library_accounts WHERE user_id=3`);
     const events: string[] = [];
+    env.SELF = {
+      fetch: async (request: Request) => {
+        events.push('sejong');
+        return worker.fetch(request, env, {} as ExecutionContext);
+      },
+    } as unknown as Fetcher;
     const cookies: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -631,6 +637,9 @@ describe('personal KNUE jobs', () => {
       events.indexOf(`sync ${owner.loginId}`),
     );
     expect(events.indexOf('reminder')).toBeGreaterThan(
+      events.indexOf('sejong'),
+    );
+    expect(events.indexOf('sejong')).toBeGreaterThan(
       events.indexOf(`sync ${third.loginId}`),
     );
     expect(

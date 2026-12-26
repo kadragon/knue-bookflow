@@ -99,6 +99,7 @@ function classifySyncError(error: unknown): {
 export async function syncBooksCore(
   env: Env,
   job: ReturnType<typeof createLibraryJob>,
+  runSejong = syncSejong,
 ): Promise<SyncSummary> {
   // A failed KNUE phase must not prevent a separate Sejong session.
   let knue: SyncSummary | undefined;
@@ -108,7 +109,7 @@ export async function syncBooksCore(
   } catch (error) {
     failure = error;
   }
-  const sejong = await syncSejong(env, job.userId);
+  const sejong = await runSejong(env, job.userId);
   if (!knue) {
     if (sejong && failure instanceof InactiveLibraryJob) return sejong;
     throw failure;

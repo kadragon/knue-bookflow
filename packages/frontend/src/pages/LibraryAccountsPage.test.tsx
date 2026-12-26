@@ -211,18 +211,28 @@ it('connects and disconnects Sejong without claiming that loans have synced', as
 });
 
 it.each([
-  ['LOGIN_UNCONFIRMED', 'blocked', /국립세종도서관에서 요청을 차단했어요/],
-  ['LOGIN_UNCONFIRMED', 'script', /스크립트/],
-  ['SESSION_EXPIRED', 'alert', /로그인 상태.*알림/],
-  ['LOGIN_UNCONFIRMED', 'private-response', /로그인 여부를 확인하지 못했어요/],
+  [
+    'LOGIN_UNCONFIRMED',
+    'blocked',
+    'login-page',
+    /로그인 페이지.*국립세종도서관에서 요청을 차단했어요/,
+  ],
+  ['LOGIN_UNCONFIRMED', 'script', 'login-response', /로그인 응답.*스크립트/],
+  ['SESSION_EXPIRED', 'alert', 'loans-page', /대출 내역.*로그인 상태.*알림/],
+  [
+    'LOGIN_UNCONFIRMED',
+    'private-response',
+    'private-step',
+    /로그인 여부를 확인하지 못했어요/,
+  ],
 ] as const)(
   'shows only safe Sejong login diagnostics for %s (%s)',
-  async (error, responseKind, diagnostic) => {
+  async (error, responseKind, step, diagnostic) => {
     const { request } = await openSettings('disconnected');
     fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[1]);
     request.mockResolvedValueOnce(
       Response.json(
-        { error, responseKind, message: 'private-message' },
+        { error, responseKind, step, message: 'private-message' },
         { status: 502 },
       ),
     );
@@ -231,6 +241,9 @@ it.each([
     expect(screen.queryByText(/private-/)).toBeNull();
     expect(screen.getByLabelText(/비밀번호/)).toHaveProperty('value', '');
     expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: '취소' }));
+    if (step !== 'private-step')
+      expect(await screen.findByText(diagnostic)).toBeTruthy();
   },
 );
 
@@ -239,11 +252,16 @@ it('refreshes the suspended Sejong connection after a rejected edit and allows r
   fireEvent.click(screen.getByRole('button', { name: '계정 수정' }));
   request
     .mockResolvedValueOnce(
-      Response.json({ error: 'LOGIN_REJECTED' }, { status: 422 }),
+      Response.json(
+        { error: 'LOGIN_REJECTED', step: 'login-response' },
+        { status: 422 },
+      ),
     )
     .mockResolvedValueOnce(accounts('disconnected', 'suspended'));
   submitCredentials();
-  expect(await screen.findByText(/아이디와 비밀번호를 확인/)).toBeTruthy();
+  expect(
+    await screen.findByText(/로그인 응답.*아이디와 비밀번호를 확인/),
+  ).toBeTruthy();
   expect(await screen.findByText('로그인 중단')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(3);
   request.mockResolvedValueOnce(accounts('disconnected', 'connected'));

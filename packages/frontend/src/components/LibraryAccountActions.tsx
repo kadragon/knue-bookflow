@@ -20,6 +20,11 @@ import {
 } from '../api';
 
 export const libraryAccountsKey = ['library-accounts'];
+const stepLabels = new Map([
+  ['login-page', '로그인 페이지를 여는 중'],
+  ['login-response', '로그인 응답을 확인하는 중'],
+  ['loans-page', '대출 내역을 확인하는 중'],
+]);
 const responseLabels = new Map([
   ['redirect', '다른 페이지로 이동(리디렉션)'],
   ['html', '웹 페이지(HTML)'],
@@ -46,8 +51,8 @@ export function LibraryAccountActions({
   const action = saved ? '계정 수정' : '계정 연결';
   const disconnect = dialog === 'disconnect';
 
-  function close() {
-    setDialog(null);
+  function open(next: 'edit' | 'disconnect') {
+    setDialog(next);
     setError('');
   }
 
@@ -71,13 +76,21 @@ export function LibraryAccountActions({
       );
       await client.cancelQueries({ queryKey: libraryAccountsKey });
       client.setQueryData(libraryAccountsKey, accounts);
-      close();
+      setDialog(null);
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       if (e instanceof SejongLoginError) {
+        const step = stepLabels.get(e.step);
+        const prefix = step ? `${step} 문제가 생겼어요. ` : '';
+        if (code === '422') {
+          setError(`${prefix}아이디와 비밀번호를 확인해 주세요.`);
+          if (saved)
+            void client.invalidateQueries({ queryKey: libraryAccountsKey });
+          return;
+        }
         if (e.responseKind === 'blocked') {
           setError(
-            '국립세종도서관에서 요청을 차단했어요. 잠시 후 다시 시도해 주세요.',
+            `${prefix}국립세종도서관에서 요청을 차단했어요. 잠시 후 다시 시도해 주세요.`,
           );
           return;
         }
@@ -86,7 +99,7 @@ export function LibraryAccountActions({
           : '로그인 여부를 확인하지 못했어요.';
         const label = responseLabels.get(e.responseKind);
         setError(
-          label ? `${reason} 로그인 요청 결과는 ${label}입니다.` : reason,
+          `${prefix}${reason}${label ? ` 응답 유형은 ${label}입니다.` : ''}`,
         );
       } else if (code === '409') {
         setError('계정 상태가 바뀌었어요. 창을 닫고 다시 확인해 주세요.');
@@ -97,8 +110,6 @@ export function LibraryAccountActions({
         );
       } else if (code === '400' || code === '422') {
         setError('아이디와 비밀번호를 확인해 주세요.');
-        if (sejong && saved && code === '422')
-          void client.invalidateQueries({ queryKey: libraryAccountsKey });
       } else if (code === '502') {
         setError(
           '로그인 여부를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
@@ -126,12 +137,13 @@ export function LibraryAccountActions({
           입력해 주세요.
         </Alert>
       )}
+      {sejong && !dialog && error && <Alert severity="error">{error}</Alert>}
       <Stack direction="row" spacing={1}>
-        <Button variant="contained" onClick={() => setDialog('edit')}>
+        <Button variant="contained" onClick={() => open('edit')}>
           {action}
         </Button>
         {saved && (
-          <Button color="error" onClick={() => setDialog('disconnect')}>
+          <Button color="error" onClick={() => open('disconnect')}>
             연결 해제
           </Button>
         )}
@@ -139,7 +151,7 @@ export function LibraryAccountActions({
       {dialog && (
         <Dialog
           open
-          onClose={pending ? undefined : close}
+          onClose={() => !pending && setDialog(null)}
           fullWidth
           maxWidth="xs"
         >
@@ -182,7 +194,7 @@ export function LibraryAccountActions({
               </Stack>
             </DialogContent>
             <DialogActions>
-              <Button disabled={pending} onClick={close}>
+              <Button disabled={pending} onClick={() => setDialog(null)}>
                 취소
               </Button>
               <Button

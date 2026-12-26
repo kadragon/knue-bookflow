@@ -62,6 +62,11 @@ beforeEach(async () => {
   db.exec(`INSERT INTO users (id,email) VALUES (2,'member@example.com')`);
   env = {
     DB: createSqliteD1(db),
+    SELF: {
+      fetch: vi.fn((request: Request) =>
+        worker.fetch(request, env, {} as ExecutionContext),
+      ),
+    } as unknown as Fetcher,
     ENVIRONMENT: 'development',
     ADMIN_EMAIL: 'owner@example.com',
     DEV_AUTH_EMAIL: 'member@example.com',
@@ -83,6 +88,10 @@ beforeEach(async () => {
   );
   vi.stubGlobal('fetch', async (url: string) => {
     requests.push(url);
+    if (url.endsWith('/c701.jsp'))
+      return new Response('<form></form>', {
+        headers: { 'Set-Cookie': 'JSESSIONID=initial; Path=/' },
+      });
     if (url.endsWith('/actionLogin2.do')) return login();
     if (url.includes('/c801.jsp')) return new Response(current);
     if (url.includes('/c803.jsp')) return new Response(history);
@@ -137,7 +146,9 @@ it('imports repeated loans once, reconciles explicit returns and scopes plan cle
     { id: 3 },
     { id: 4 },
   ]);
+  expect(env.SELF?.fetch).not.toHaveBeenCalled();
   await run('daily');
+  expect(env.SELF?.fetch).toHaveBeenCalledOnce();
   expect(books()).toEqual(imported);
   expect(login).toHaveBeenCalledTimes(2);
   expect(
@@ -316,3 +327,91 @@ it('rotates bounded detail retries and saves the verified cover on repeated loan
     clock.mockRestore();
   }
 });
+
+it('accepts only a single bound handoff per reader on the private origin', async () => {
+  const attempts: number[] = [];
+  const invoke = async (request: Request) => {
+    const response = await worker.fetch(request, env, {} as ExecutionContext);
+    attempts.push(response.status);
+    return response;
+  };
+  const dispatch = vi.fn(async (request: Request) => {
+    const data = (await request.clone().json()) as {
+      userId: number;
+      ticket: string;
+    };
+    expect(Object.keys(data).sort()).toEqual(['ticket', 'userId']);
+    const url = new URL(request.url);
+    expect(url.hostname).toBe('sejong.internal.invalid');
+    expect(request.redirect).toBe('manual');
+    const post = (body: unknown) => ({
+      method: 'POST',
+      headers: { Host: url.host, 'X-Cron': DAILY_CRON },
+      body: JSON.stringify(body),
+    });
+    // Even the real ticket and a spoofed Host cannot authorize a public request.
+    await invoke(
+      new Request(`https://book.kadragon.work${url.pathname}`, post(data)),
+    );
+    await invoke(new Request(request.url, post({ ...data, userId: 1 })));
+    await invoke(
+      new Request(request.url, post({ ...data, ticket: crypto.randomUUID() })),
+    );
+    await invoke(new Request(request.url));
+    await invoke(new Request(request.url, post({ userId: data.userId })));
+    const copy = request.clone();
+    const result = await invoke(request);
+    await invoke(copy);
+    return result;
+  });
+  env.SELF = { fetch: dispatch } as unknown as Fetcher;
+  await run('daily');
+  expect(dispatch).toHaveBeenCalledOnce();
+  expect(attempts).toEqual([404, 404, 404, 404, 404, 200, 404]);
+  expect(login).toHaveBeenCalledOnce();
+  expect(books().map((row) => row.user_id)).toEqual([2, 2, 2]);
+});
+
+it('isolates a failed binding call and never falls back to an unplaced login', async () => {
+  await connect(1);
+  const dispatch = vi.fn(async (request: Request) => {
+    const { userId } = (await request.clone().json()) as { userId: number };
+    if (userId === 1) throw new Error('binding unavailable');
+    return worker.fetch(request, env, {} as ExecutionContext);
+  });
+  env.SELF = { fetch: dispatch } as unknown as Fetcher;
+  await run('daily');
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(login).toHaveBeenCalledOnce();
+  expect(books().map((row) => row.user_id)).toEqual([2, 2, 2]);
+  expect(
+    db
+      .prepare(
+        "SELECT job_id, last_sync_result FROM library_accounts WHERE library='sejong' ORDER BY user_id",
+      )
+      .all(),
+  ).toEqual([
+    { job_id: null, last_sync_result: 'failure' },
+    { job_id: null, last_sync_result: 'success' },
+  ]);
+});
+
+it.each(['/trigger', '/api/books/sync', '/api/library-accounts'])(
+  'keeps Access checks on %s with forged internal headers',
+  async (path) => {
+    env.ENVIRONMENT = 'production';
+    env.ACCESS_TEAM_DOMAIN = 'test.cloudflareaccess.com';
+    env.ACCESS_AUD = 'test';
+    const response = await worker.fetch(
+      new Request(`https://book.kadragon.work${path}`, {
+        method: 'POST',
+        headers: { Host: 'sejong.internal.invalid', 'X-Cron': DAILY_CRON },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(response.status).toBe(401);
+    expect(login).not.toHaveBeenCalled();
+    expect(env.SELF?.fetch).not.toHaveBeenCalled();
+  },
+);

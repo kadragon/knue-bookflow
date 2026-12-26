@@ -46,18 +46,24 @@ export async function handleLibraryAccounts(
         if (id === 'sejong') {
           const result = await verifySejongLogin(input.data);
           if (!result.ok) {
-            if (result.error === 'LOGIN_REJECTED') {
-              if (
-                current &&
-                current.state !== 'disconnected' &&
-                !(await repo.suspendSejong(userId, revision))
-              )
-                return error(409, 'ACCOUNT_CHANGED');
-              return error(422, result.error);
-            }
+            const rejected = result.error === 'LOGIN_REJECTED';
+            if (
+              rejected &&
+              current &&
+              current.state !== 'disconnected' &&
+              !(await repo.suspendSejong(userId, revision))
+            )
+              return error(409, 'ACCOUNT_CHANGED');
             return jsonResponse(
-              { error: result.error, responseKind: result.responseKind },
-              { status: 502, headers },
+              {
+                error: result.error,
+                step: result.step,
+                responseKind: result.responseKind,
+              },
+              {
+                status: rejected ? 422 : 502,
+                headers,
+              },
             );
           }
         } else {

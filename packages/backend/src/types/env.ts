@@ -5,6 +5,7 @@
 
 export interface Env {
   AI?: Ai;
+  SELF?: Fetcher;
 
   // D1 Database
   DB: D1Database;

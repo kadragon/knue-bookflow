@@ -178,8 +178,7 @@ export async function fetchSejongLoans(
 ): Promise<
   { ok: true; loans: SejongLoan[] } | { ok: false; error: SejongLoanError }
 > {
-  await check();
-  const session = await openSejongSession(input);
+  const session = await openSejongSession(input, check);
   if (!session.ok && session.responseKind === 'blocked')
     return { ok: false, error: 'LOGIN_BLOCKED' };
   if (!session.ok)
@@ -196,7 +195,6 @@ export async function fetchSejongLoans(
   const periods = new Set<string>();
   const copies = new Set<string>();
   for (const list of ['CURRENT', 'HISTORY'] as const) {
-    await check();
     const page = await session.read(list);
     const result = page.ok ? parseList(page.html.elements, list) : page.error;
     if (typeof result === 'string')
