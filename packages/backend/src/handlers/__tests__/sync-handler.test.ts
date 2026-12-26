@@ -251,6 +251,48 @@ const mockKakaoResponse = {
 };
 
 describe('processCharge', () => {
+  it('keeps a renewal saved during cover recovery', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const repository = new BookRepository(createSqliteD1(db));
+      const charge = createMockCharge();
+      const renewed = createMockCharge({
+        renewCnt: 1,
+        dueDate: '2025-01-22',
+        isRenewable: false,
+      });
+      await repository.saveBook(OWNER_USER_ID, createBookRecord(charge));
+      const client = createMockKakaoClient(null);
+      vi.mocked(client.lookupByIsbn).mockImplementationOnce(async () => {
+        await processCharge(OWNER_USER_ID, renewed, repository, client);
+        return mockKakaoResponse;
+      });
+
+      await processCharge(OWNER_USER_ID, charge, repository, client);
+      const readLoan = () =>
+        repository.findByChargeId(OWNER_USER_ID, String(charge.id));
+      expect(await readLoan()).toMatchObject({
+        renew_count: 1,
+        due_date: renewed.dueDate,
+        is_renewable: 0,
+        cover_url: mockKakaoResponse.coverUrl,
+      });
+      expect(await repository.findLoansDueForReturn(OWNER_USER_ID, 1)).toEqual([
+        { title: charge.biblio.titleStatement, dueDate: renewed.dueDate },
+      ]);
+
+      // A later sync that has seen the renewal can still apply a correction.
+      await processCharge(OWNER_USER_ID, charge, repository, client);
+      expect(await readLoan()).toMatchObject({
+        renew_count: 0,
+        due_date: charge.dueDate,
+        is_renewable: 1,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it.each([
     { action: 'fills missing', initial: null },
     {
