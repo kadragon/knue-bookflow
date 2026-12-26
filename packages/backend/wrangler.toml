@@ -17,7 +17,7 @@ binding = "ASSETS"
 binding = "AI"
 
 [placement]
-mode = "smart"
+region = "aws:ap-northeast-2"
 # Trace: SPEC-observability-001 / TASK-018
 
 # Cron Triggers

@@ -39,6 +39,8 @@ The Worker is at `http://localhost:8787` by default; the Vite dev server runs on
 | `bun run --cwd packages/backend build`  | Worker only (`wrangler build`)                                  |
 | `bun run typecheck`                     | `tsc --build` across project references                         |
 
+The Worker uses a [placement hint](https://developers.cloudflare.com/workers/configuration/placement/) to run `fetch()` near Seoul (`aws:ap-northeast-2`). Placement does not apply to `scheduled()`.
+
 The Worker serves frontend assets via the `[assets] ASSETS` binding — frontend must be built before deploying the backend.
 
 ## Test
