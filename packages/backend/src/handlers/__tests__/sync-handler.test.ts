@@ -940,6 +940,52 @@ describe('syncRequestBooksToPlannedLoans', () => {
 });
 
 describe('processChargesWithPlanningCleanup', () => {
+  it('counts a concurrent insert once and continues both syncs', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const repository = new BookRepository(createSqliteD1(db));
+      const sync = (nextId: number) =>
+        processChargesWithPlanningCleanup(
+          OWNER_USER_ID,
+          [createMockCharge(), createMockCharge({ id: nextId })],
+          repository,
+          createMockKakaoClient(null),
+          undefined,
+          { concurrency: 1 },
+        );
+
+      const results = await Promise.all([sync(2), sync(3)]);
+      expect(results).toEqual(
+        expect.arrayContaining([
+          ['added', 'added'],
+          ['unchanged', 'added'],
+        ]),
+      );
+      const books = await repository.findAll(OWNER_USER_ID);
+      expect(books.map((book) => book.charge_id).sort()).toEqual([
+        '1',
+        '2',
+        '3',
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('propagates other insert failures', async () => {
+    const repository = createMockBookRepository(null);
+    const error = new Error('D1 unavailable');
+    vi.mocked(repository.saveBook).mockRejectedValueOnce(error);
+    await expect(
+      processCharge(
+        OWNER_USER_ID,
+        createMockCharge(),
+        repository,
+        createMockKakaoClient(null),
+      ),
+    ).rejects.toBe(error);
+  });
+
   it('deduplicates planned loan deletions by biblio id', async () => {
     const charges = [
       createMockCharge({

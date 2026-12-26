@@ -32,6 +32,10 @@ export class DuplicateManualBookError extends Error {
   }
 }
 
+export class DuplicateLibraryLoanError extends Error {}
+
+const LIBRARY_LOAN_CONFLICT =
+  /UNIQUE constraint failed: books\.user_id, books\.charge_id(?=:|$)/;
 const ON_LOAN_MANUAL_ISBN_CONFLICT =
   /UNIQUE constraint failed: books\.user_id, books\.isbn/;
 
@@ -144,7 +148,19 @@ export class BookRepository {
           now,
         )
         .run();
-      await rejectManualIsbnConflict(insert);
+      if (record.source === 'manual') {
+        await rejectManualIsbnConflict(insert);
+      } else {
+        await insert.catch((error: unknown) => {
+          if (
+            error instanceof Error &&
+            LIBRARY_LOAN_CONFLICT.test(error.message)
+          ) {
+            throw new DuplicateLibraryLoanError(error.message);
+          }
+          throw error;
+        });
+      }
 
       console.log(`[BookRepository] Saved new book: ${record.title}`);
     }

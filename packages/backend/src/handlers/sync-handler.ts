@@ -13,7 +13,10 @@ import {
   createPlannedLoanDismissalRepository,
   createPlannedLoanRepository,
 } from '../services';
-import type { BookRepository } from '../services/book-repository';
+import {
+  type BookRepository,
+  DuplicateLibraryLoanError,
+} from '../services/book-repository';
 import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
@@ -341,7 +344,13 @@ export async function processCharge(
 
     const bookInfo = await fetchBookInfo(isbn, kakaoClient, 'new book');
     const record = createBookRecord(charge, bookInfo);
-    await bookRepository.saveBook(userId, record, null);
+    try {
+      await bookRepository.saveBook(userId, record, null);
+    } catch (error) {
+      // Another sync inserted this loan during metadata lookup.
+      if (error instanceof DuplicateLibraryLoanError) return 'unchanged';
+      throw error;
+    }
 
     return 'added';
   }
