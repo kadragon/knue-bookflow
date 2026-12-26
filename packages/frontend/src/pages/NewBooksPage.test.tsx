@@ -110,3 +110,28 @@ it('retries only the failed next page below the loaded books', async () => {
   expect(fetchPage.mock.calls[2][0]).toBe(fetchPage.mock.calls[1][0]);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('keeps a single retry pending and allows another after failure', async () => {
+  const { fetchPage, scrollToEnd } = renderPage();
+  let failRetry!: (error: Error) => void;
+  const pending = new Promise<Response>((_, reject) => {
+    failRetry = reject;
+  });
+  fetchPage
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockReturnValueOnce(pending)
+    .mockResolvedValueOnce(page(50));
+  await screen.findByText('Book 0');
+  scrollToEnd();
+  const retry = await screen.findByRole('button', { name: '다시 시도' });
+  fireEvent.click(retry);
+  fireEvent.click(retry);
+  expect(fetchPage).toHaveBeenCalledTimes(3);
+  await screen.findByRole('progressbar');
+  expect(retry.hasAttribute('disabled')).toBe(true);
+  failRetry(new Error('offline'));
+  await waitFor(() => expect(retry.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(retry);
+  await screen.findByText('Book 50');
+  expect(fetchPage).toHaveBeenCalledTimes(4);
+});

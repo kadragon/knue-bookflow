@@ -419,7 +419,8 @@ export default function NewBooksPage() {
                 color="inherit"
                 size="small"
                 sx={{ whiteSpace: 'nowrap' }}
-                onClick={() => void fetchNextPage()}
+                loading={isFetchingNextPage}
+                onClick={() => void fetchNextPage({ cancelRefetch: false })}
               >
                 다시 시도
               </Button>
