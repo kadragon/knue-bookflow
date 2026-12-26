@@ -375,10 +375,12 @@ function NotesPanel({
   book,
   bookId,
   notes,
+  showEmptyState,
 }: {
   book: BookItem;
   bookId: number;
   notes: NoteItem[];
+  showEmptyState: boolean;
 }) {
   const editor = useNoteEditor(bookId);
   const { error } = editor;
@@ -401,7 +403,8 @@ function NotesPanel({
           }}
         >
           <Typography variant="h6" sx={{ fontWeight: 'bold' }}>
-            독서 노트 ({notes.length})
+            독서 노트
+            {(showEmptyState || notes.length > 0) && ` (${notes.length})`}
           </Typography>
           {notes.length > 0 && (
             <Tooltip
@@ -425,7 +428,11 @@ function NotesPanel({
           </Alert>
         )}
 
-        <NoteEditor editor={editor} notes={notes} />
+        <NoteEditor
+          editor={editor}
+          notes={notes}
+          showEmptyState={showEmptyState}
+        />
       </Stack>
     </Paper>
   );
@@ -442,7 +449,7 @@ export default function BookDetailPage() {
     message: string;
   } | null>(null);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, isSuccess } = useQuery({
     queryKey: ['book', bookId],
     queryFn: () => getBook(bookId),
     enabled: bookId > 0,
@@ -527,6 +534,7 @@ export default function BookDetailPage() {
               book={data.book}
               bookId={bookId}
               notes={data.notes}
+              showEmptyState={isSuccess}
             />
           </Box>
         )}
