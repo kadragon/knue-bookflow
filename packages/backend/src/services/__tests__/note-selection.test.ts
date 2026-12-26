@@ -3,7 +3,11 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { BookRecord, NoteRecord } from '../../types';
+import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
+import type { BookRecord, Env, NoteRecord } from '../../types';
 import {
   drawPracticeNote,
   type NoteCandidate,
@@ -69,6 +73,7 @@ function makeFakeRepo(
     getNoteCandidates: vi.fn().mockResolvedValue(candidates),
     incrementSendCount: vi.fn(async () => {
       incrementCallCount++;
+      return true;
     }),
     get incrementCallCount() {
       return incrementCallCount;
@@ -184,6 +189,48 @@ describe('drawPracticeNote', () => {
     ENVIRONMENT: 'test',
   };
 
+  it('records one note for concurrent first loads per user and KST day', async () => {
+    const db = createMigratedDatabase();
+    try {
+      db.exec(`
+        INSERT INTO users (id, email, access_sub) VALUES (2, 'second@example.com', 'second');
+        INSERT INTO books (id, user_id, charge_id, isbn, title, author, charge_date, due_date, renew_count)
+        VALUES (1, 1, 'a', '111', 'One', 'A', '2026-06-01', '2026-06-30', 0),
+               (2, 2, 'b', '222', 'Two', 'B', '2026-06-01', '2026-06-30', 0);
+        INSERT INTO notes (id, book_id, content)
+        VALUES (1, 1, 'First'), (2, 1, 'Second'), (3, 2, 'Third');
+      `);
+      const env = { DB: createSqliteD1(db) } as Env;
+      const now = kstDayStart('2026-06-09');
+      const [first, second] = await Promise.all(
+        [0, 0.99].map((value) =>
+          drawPracticeNote(env, 1, { now, randomFn: () => value }),
+        ),
+      );
+      expect(first).not.toBeNull();
+      expect(second?.note.id).toBe(first?.note.id);
+      expect(
+        db.prepare('SELECT note_id, send_count FROM note_send_stats').all(),
+      ).toEqual([{ note_id: first?.note.id, send_count: 1 }]);
+      expect((await drawPracticeNote(env, 2, { now }))?.note.id).toBe(3);
+
+      const redraw = await drawPracticeNote(env, 1, {
+        now: new Date(now.getTime() + 1000),
+        force: true,
+      });
+      expect(redraw).not.toBeNull();
+      expect(redraw?.note.id).not.toBe(first?.note.id);
+      await drawPracticeNote(env, 1, { now: kstDayStart('2026-06-10') });
+      expect(
+        db
+          .prepare('SELECT SUM(send_count) AS total FROM note_send_stats')
+          .get(),
+      ).toEqual({ total: 4 });
+    } finally {
+      db.close();
+    }
+  });
+
   it('returns null when no candidates exist', async () => {
     const repo = makeFakeRepo([]);
     const deps: NoteSelectionDeps = { repository: repo, now: KST_TODAY_UTC };
@@ -215,6 +262,7 @@ describe('drawPracticeNote', () => {
       USER_ID,
       result!.note.id,
       KST_TODAY_UTC,
+      kstDayStart('2026-06-09').getTime(),
     );
   });
 
