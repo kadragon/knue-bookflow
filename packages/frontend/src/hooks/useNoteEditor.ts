@@ -13,16 +13,26 @@ import {
 } from '../api';
 import { refreshQuery } from '../refreshQuery';
 
-// Both note queries include notes. The server expires pending checks after 30s.
-export function proofreadInterval({
-  state,
-}: {
-  state: { data?: NotesResponse; status: string };
+// Track each cached query independently, including across observer remounts.
+const firstPollError = new WeakMap<object, number>();
+
+export function proofreadInterval(query: {
+  state: { data?: NotesResponse; status: string; errorUpdatedAt: number };
 }) {
-  return state.status === 'success' &&
-    state.data?.notes.some((note) => note.proofread?.status === 'pending')
-    ? 1500
-    : false;
+  const { state } = query;
+  if (state.status !== 'error') firstPollError.delete(query);
+  if (!state.data?.notes.some((note) => note.proofread?.status === 'pending')) {
+    return false;
+  }
+
+  // A background tab can miss polls. Start the 30s window at the first
+  // exhausted refetch, regardless of how old the pending data is.
+  if (state.status === 'error') {
+    const start = firstPollError.get(query) ?? state.errorUpdatedAt;
+    firstPollError.set(query, start);
+    if (Date.now() - start >= 30_000) return false;
+  }
+  return 1500;
 }
 
 interface NoteFormData {
