@@ -6,6 +6,7 @@ export type StatFilter = 'none' | 'on_loan' | 'incomplete' | 'completed';
 
 export interface BookListItem {
   id: string;
+  isbn13: string | null;
   title: string;
   author: string;
   loanState: LoanState;
@@ -35,6 +36,7 @@ export function filterBooks<T extends BookListItem>(
       searchLower &&
       !book.title.toLowerCase().includes(searchLower) &&
       !book.author.toLowerCase().includes(searchLower) &&
+      !book.isbn13?.includes(searchLower) &&
       !book.id.toLowerCase().includes(searchLower)
     ) {
       return false;
