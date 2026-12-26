@@ -247,6 +247,51 @@ const mockKakaoResponse = {
 };
 
 describe('processCharge', () => {
+  it.each([
+    { action: 'fills missing', initial: null },
+    {
+      action: 'preserves existing',
+      initial: {
+        ...mockKakaoResponse,
+        author: 'Original author',
+        isbn13: '9780000000002',
+        publisher: 'Original publisher',
+        pubDate: '2020-01-01',
+        coverUrl: '',
+      },
+    },
+  ])('$action metadata when recovering a cover', async ({ initial }) => {
+    const db = createMigratedDatabase();
+    try {
+      const repository = new BookRepository(createSqliteD1(db));
+      const charge = createMockCharge();
+      const client = createMockKakaoClient(mockKakaoResponse);
+      vi.mocked(client.lookupByIsbn).mockResolvedValueOnce(initial);
+      const sync = () =>
+        processCharge(OWNER_USER_ID, charge, repository, client);
+
+      expect(await sync()).toBe('added');
+      expect(await sync()).toBe('updated');
+      expect(await sync()).toBe('unchanged');
+      expect(client.lookupByIsbn).toHaveBeenCalledTimes(2);
+
+      const saved = await repository.findByChargeId(
+        OWNER_USER_ID,
+        String(charge.id),
+      );
+      const expected = initial ?? mockKakaoResponse;
+      expect(saved).toMatchObject({
+        author: expected.author,
+        isbn13: expected.isbn13,
+        publisher: expected.publisher,
+        pub_date: expected.pubDate,
+        cover_url: mockKakaoResponse.coverUrl,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('recovers metadata when existing record has no cover_url', async () => {
     const charge = createMockCharge();
 
