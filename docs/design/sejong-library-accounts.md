@@ -34,6 +34,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Before submission, the form MUST explain that BookFlow stores the password in decryptable form for automatic login.
 - Account handlers MUST derive the user from verified Access identity and validate library and input with Zod.
 - The Worker MUST verify each save or edit through a real login to the selected library before replacing the account.
+- The Sejong client MUST distinguish confirmed success and rejection using sanitized response evidence before enabling saves.
 - An unsuccessful edit MUST NOT overwrite the stored credential or report success.
 - The credential implementation MUST add this explicit exception to Golden Principle 3 in `AGENTS.md` before storing credentials.
   > Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
@@ -51,10 +52,12 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 
 ### Owner migration
 
-- Only the owner's KNUE jobs MAY use `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` before the owner's first verified registration.
+- The owner's KNUE jobs MUST retain `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` as fallback until the owner's first verified KNUE registration.
+- Other users and libraries MUST NOT use these bindings.
 - The owner card MUST distinguish legacy access from a saved connection.
 - Successful registration MUST permanently disable fallback, even after disconnect, rejection or decryption failure.
-- The operator MUST confirm successful owner sync through the saved connection before removing both bindings and the fallback code.
+- The operator MUST confirm successful owner sync through the saved connection before retiring the fallback.
+- After confirmation, the operator MUST remove both bindings and the fallback code.
 - Removing the KNUE fallback MUST NOT disable the legacy calendar URL.
 
 ### Personal jobs and library records
@@ -135,6 +138,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Worker tests MUST exercise two users and both libraries through `user-scoping.test.ts` and `manual-trigger.test.ts`, including spoofed targets and overlapping runs.
 - Credential tests MUST verify fresh IVs, tamper rejection, cross-user and cross-library swaps, rotation, failed edits and immediate deletion.
 - Mocked login tests MUST count attempts after rejection, transient failure, password replacement and disconnect.
+- Owner migration tests MUST cover legacy access, verified registration, disconnect without fallback and operation after binding removal.
 - Tests MUST inspect logs and API errors for sensitive data using synthetic inputs.
 - Client and sync tests MUST use sanitized structures for current, returned, repeated, paginated, partial and signed-out responses.
 - Sync tests MUST verify failure isolation, per-user KNUE renewal order and no Sejong renewal during import.
