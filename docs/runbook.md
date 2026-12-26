@@ -158,7 +158,7 @@ for probe_path in /api/telegram/link /api/telegram/webhooks /api/telegram/webhoo
 done
 ```
 
-Paste this entire block into a private interactive terminal with Python 3. Choose `activate`. At the hidden prompts paste the existing bot token from your vault and **the same newly saved webhook secret** used in Workers. The script refuses visible input fallback and an unrelated webhook. It sends JSON by HTTPS POST, never putting values in command arguments, files or output. Do not enable tracing or print raw responses. See [setWebhook, getWebhookInfo and deleteWebhook](https://core.telegram.org/bots/api#setwebhook).
+Paste this entire block into a private interactive terminal with Python 3. Choose `activate`. If Telegram still points to the retired BookFlow endpoint `/webhook/telegram`, confirm that the old integration is retired before typing `replace`. This replaces it directly without opening another Access exception. At the hidden prompts paste the existing bot token from your vault and **the same newly saved webhook secret** used in Workers. The script refuses visible input fallback and an unrelated webhook. It sends JSON by HTTPS POST, never putting values in command arguments, files or output. Do not enable tracing or print raw responses. See [setWebhook, getWebhookInfo and deleteWebhook](https://core.telegram.org/bots/api#setwebhook).
 
 ```sh
 python3 -I -c '
@@ -188,7 +188,11 @@ try:
     bot = getpass.getpass("Existing bot token: ")
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", bot):
         raise SystemExit("Invalid bot token format.")
-    if post("getWebhookInfo")["url"] not in ("", url):
+    current = post("getWebhookInfo")["url"]
+    if current == "https://book.kadragon.work/webhook/telegram" and action == "activate":
+        if input("Replace the retired BookFlow webhook? Type replace: ") != "replace":
+            raise SystemExit("No changes made.")
+    elif current not in ("", url):
         raise SystemExit("Another webhook is configured. Stopping.")
     if action == "activate":
         secret = getpass.getpass("New Worker webhook secret: ")

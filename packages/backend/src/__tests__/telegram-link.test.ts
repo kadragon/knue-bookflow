@@ -27,7 +27,7 @@ const team = 'https://test.cloudflareaccess.com';
 const owner = 'owner@example.com';
 const member = 'member@example.com';
 const ctx = {} as ExecutionContext;
-const getMe = vi.fn<() => Promise<Response>>();
+const getMe = vi.fn<(init?: RequestInit) => Promise<Response>>();
 let key: SigningKey;
 let db: DatabaseSync;
 let env: Env;
@@ -60,10 +60,10 @@ beforeEach(() => {
       result: { is_bot: true, username: 'DemoBookBot' },
     }),
   );
-  vi.stubGlobal('fetch', (input: RequestInfo | URL) =>
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     String(input) ===
     `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getMe`
-      ? getMe()
+      ? getMe(init)
       : certs(input),
   );
   const { subtle } = crypto;
@@ -221,6 +221,7 @@ it('authenticates before reading JSON and fails closed without a binding', async
 it('stores only a five-minute digest and consumes it once for a private Start by the sender', async () => {
   const now = Math.floor(Date.now() / 1000);
   const token = await issue(member);
+  expect(getMe).toHaveBeenCalledWith({ redirect: 'manual' });
   const pending = db
     .prepare(
       'SELECT token_digest,expires_at FROM telegram_links WHERE user_id=2',
@@ -298,6 +299,8 @@ it('rejects unusable bot identities and redacts upstream errors', async () => {
     getMe.mockResolvedValueOnce(Response.json({ ok: true, result }));
     expect((await settings(owner, 'POST')).status).toBe(502);
   }
+  getMe.mockResolvedValueOnce(Response.redirect('https://other.invalid/'));
+  expect((await settings(owner, 'POST')).status).toBe(502);
   getMe.mockRejectedValueOnce(new Error(env.TELEGRAM_BOT_TOKEN));
   const result = await settings(owner, 'POST');
   expect(result.status).toBe(502);

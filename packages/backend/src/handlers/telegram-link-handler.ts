@@ -46,7 +46,8 @@ async function tokenDigest(token: string) {
 async function botUsername(token: string) {
   try {
     const response = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
-      redirect: 'error',
+      // This Worker's compatibility date only supports manual or follow.
+      redirect: 'manual',
     });
     if (!response.ok) return null;
     const bot = botIdentity.safeParse(await response.json());
