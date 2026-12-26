@@ -196,6 +196,7 @@ function createMockChargeHistory(
   return {
     id: overrides.id ?? 1,
     barcode: overrides.barcode ?? '123456',
+    renewCnt: overrides.renewCnt,
     biblio: overrides.biblio ?? {
       id: 1,
       titleStatement: 'Test Book',
@@ -1195,13 +1196,14 @@ describe('syncBooksCore return history ISBN fallback', () => {
           charge_date: storedChargeDate,
         });
         await repository.saveBook(OWNER_USER_ID, {
-          ...createBookRecord({ ...second, id: 102 }),
+          ...createBookRecord({ ...second, id: 102, renewCnt: 1 }),
           charge_date: '2025-01-02 08:00:00',
         });
         await repository.saveBook(OWNER_USER_ID, createBookRecord(second));
 
         const fallback = createMockChargeHistory({
           id: 999,
+          renewCnt: 1,
           chargeDate: '2025-01-01 08:00:00',
           dischargeDate: '2025-01-11 15:00:00',
         });
@@ -1227,11 +1229,13 @@ describe('syncBooksCore return history ISBN fallback', () => {
           await repository.findByChargeId(OWNER_USER_ID, '100'),
         ).toMatchObject({
           discharge_date: fallback.dischargeDate,
+          renew_count: 1,
         });
         expect(
           await repository.findByChargeId(OWNER_USER_ID, '102'),
         ).toMatchObject({
           discharge_date: exact.dischargeDate,
+          renew_count: 1,
         });
         expect(
           await repository.findByChargeId(OWNER_USER_ID, '101'),
