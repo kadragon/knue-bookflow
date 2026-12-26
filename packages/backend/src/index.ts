@@ -277,7 +277,7 @@ async function routeAuthenticatedRequest(
   const isbnMatch = url.pathname.match(/^\/api\/isbn\/(.+)$/);
   if (isbnMatch && request.method === 'GET') {
     const isbn = decodeURIComponent(isbnMatch[1]);
-    return handleGetBookByIsbn(env, isbn);
+    return handleGetBookByIsbn(env, isbn, url.origin);
   }
 
   // Planned loans API endpoints
