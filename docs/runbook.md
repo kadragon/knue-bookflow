@@ -141,7 +141,9 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 
 - `ADMIN_EMAIL` maps to the owner, user id 1. Every row that existed before per-user separation belongs to that user.
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
-- All readers can manage their own KNUE connection. Only the owner's library jobs are active in this rollout. Sync and renewal use the saved KNUE connection or the initial legacy bindings. Telegram alerts and the calendar feed still use the owner's data. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Their planned loans and book requests are their own.
+- Readers can manage their KNUE connection and request renewal and sync with an empty `POST /trigger`. A 200 response acknowledges the request. Check the account card for the last sync result. Manual requests never send reminders or failure alerts.
+- The daily job processes up to two readers at a time. Each reader shares one KNUE login between renewal and sync. A suspended account requires verified credentials before another login. Overlapping jobs cannot claim the same account.
+- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Phase records omit reader identifiers. The legacy `renewal_logs` table and Telegram destination remain owner-only.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes every `/api/*` request fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration
@@ -201,7 +203,7 @@ Rollback: `wrangler rollback` restores the previous Worker without touching the 
 
 Keep the full URL private because it grants access to the feed. The Worker redacts query strings from request URLs in Workers logs and traces. If the URL is exposed, set a new token with the same Wrangler command and subscribe again with the new URL.
 
-The feed reads the D1 loan snapshot. During sync, the Worker compares the owner's outstanding library loans with the current Pyxis charge list. It reads return history in pages of 20 while unmatched loans remain. Older pages require an exact charge ID. For the first page, the Worker can also match a unique ISBN and charge date after checking the available history for exact matches. It records the original discharge date and leaves loans without a match open.
+The feed reads the D1 loan snapshot. During sync, the Worker compares each reader's outstanding KNUE loans with the current Pyxis charge list. It reads return history in pages of 20 while unmatched loans remain. Older pages require an exact charge ID. For the first page, the Worker can also match a unique ISBN and charge date after checking the available history for exact matches. It records the original discharge date and leaves loans without a match open.
 
 ## Common Failures
 

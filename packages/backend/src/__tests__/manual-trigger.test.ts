@@ -69,7 +69,7 @@ beforeEach(() => {
 });
 
 describe('POST /trigger', () => {
-  it('runs renewal and sync phases, responding 200 immediately', async () => {
+  it('accepts a zero-byte POST stream and runs both phases after responding 200', async () => {
     mockLibraryClient.login.mockResolvedValue(undefined);
     mockLibraryClient.getCharges.mockResolvedValue([]);
     mockCheckAndRenewBooks.mockResolvedValue([]);
@@ -84,6 +84,8 @@ describe('POST /trigger', () => {
     const worker = (await import('../index')).default;
     const request = new Request('https://example.com/trigger', {
       method: 'POST',
+      headers: { 'Content-Length': '0' },
+      body: new Uint8Array(0),
     });
 
     let waitUntilPromise: Promise<unknown> | undefined;
@@ -114,6 +116,7 @@ describe('POST /trigger', () => {
     mockLibraryClient.login.mockResolvedValue(undefined);
     mockLibraryClient.getCharges.mockResolvedValue([]);
     mockCheckAndRenewBooks.mockResolvedValue([]);
+    vi.stubGlobal('fetch', vi.fn());
     mockSyncBooksCore.mockRejectedValue(new Error('sync boom'));
 
     const worker = (await import('../index')).default;
@@ -136,6 +139,7 @@ describe('POST /trigger', () => {
       (c) => c[0].phase === 'sync',
     );
     expect(syncCall?.[0].status).toBe('failure');
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('fails the renewal phase when the library returns an incomplete loan list', async () => {
@@ -185,7 +189,9 @@ describe('POST /trigger', () => {
     );
   });
 
-  it('rejects non-admin users with 403 without starting the pipeline', async () => {
+  it('uses the member identity without logging into the owner account or notifying Telegram', async () => {
+    vi.stubGlobal('fetch', vi.fn());
+    mockSyncBooksCore.mockRejectedValueOnce(new Error('private-failure'));
     mockAuthenticateRequest.mockResolvedValue({
       ok: true,
       user: { id: 2, email: 'member@example.com', isAdmin: false },
@@ -203,8 +209,17 @@ describe('POST /trigger', () => {
       ctx,
     );
 
-    expect(response.status).toBe(403);
-    expect(ctx.waitUntil).not.toHaveBeenCalled();
-    expect(mockCronRunRepo.record).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(ctx.waitUntil).toHaveBeenCalledOnce();
+    await vi.mocked(ctx.waitUntil).mock.calls[0][0];
+    expect(mockLibraryClient.login).not.toHaveBeenCalled();
+    expect(mockSyncBooksCore).toHaveBeenCalledWith(
+      baseEnv,
+      expect.objectContaining({ userId: 2 }),
+    );
+    expect(mockCronRunRepo.record.mock.calls.map(([run]) => run.phase)).toEqual(
+      ['renewal', 'sync'],
+    );
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

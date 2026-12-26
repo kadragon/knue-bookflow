@@ -15,6 +15,7 @@ import {
 } from '../../services/book-repository';
 import type { KakaoClient } from '../../services/kakao-client';
 import { LibraryApiError, LibraryClient } from '../../services/library-client';
+import { createLibraryJob } from '../../services/library-job';
 import {
   DuplicatePlannedLoanError,
   PlannedLoanRepository,
@@ -78,6 +79,10 @@ const baseEnv: Env = {
   ENVIRONMENT: 'test',
 };
 
+function syncOwnerBooks(env: Env) {
+  return syncBooksCore(env, createLibraryJob(env, OWNER_USER_ID));
+}
+
 beforeEach(() => {
   baseEnv.DB = createSqliteD1(createMigratedDatabase());
   vi.clearAllMocks();
@@ -94,12 +99,18 @@ beforeEach(() => {
 });
 
 describe('handleSyncBooks error classification', () => {
+  it('skips a reader with no connection without using owner credentials', async () => {
+    const response = await handleSyncBooks(baseEnv, 2);
+    expect(response.status).toBe(409);
+    expect(mockLibraryClient.login).not.toHaveBeenCalled();
+  });
+
   it('returns AUTH_FAILED when library auth fails', async () => {
     mockLibraryClient.login.mockRejectedValueOnce(
       new LibraryApiError('Unauthorized', 401),
     );
 
-    const response = await handleSyncBooks(baseEnv);
+    const response = await handleSyncBooks(baseEnv, OWNER_USER_ID);
     const body = (await response.json()) as { error: string; message: string };
 
     expect(response.status).toBe(401);
@@ -112,7 +123,7 @@ describe('handleSyncBooks error classification', () => {
       new LibraryApiError('Service down', 503),
     );
 
-    const response = await handleSyncBooks(baseEnv);
+    const response = await handleSyncBooks(baseEnv, OWNER_USER_ID);
     const body = (await response.json()) as { error: string; message: string };
 
     expect(response.status).toBe(503);
@@ -125,7 +136,7 @@ describe('handleSyncBooks error classification', () => {
       new LibraryApiError('Bad request', 400),
     );
 
-    const response = await handleSyncBooks(baseEnv);
+    const response = await handleSyncBooks(baseEnv, OWNER_USER_ID);
     const body = (await response.json()) as { error: string; message: string };
 
     expect(response.status).toBe(502);
@@ -138,7 +149,7 @@ describe('handleSyncBooks error classification', () => {
       new DOMException('Aborted', 'AbortError'),
     );
 
-    const response = await handleSyncBooks(baseEnv);
+    const response = await handleSyncBooks(baseEnv, OWNER_USER_ID);
     const body = (await response.json()) as { error: string; message: string };
 
     expect(response.status).toBe(504);
@@ -149,7 +160,7 @@ describe('handleSyncBooks error classification', () => {
   it('returns UNKNOWN for unexpected errors', async () => {
     mockLibraryClient.login.mockRejectedValueOnce(new Error('boom'));
 
-    const response = await handleSyncBooks(baseEnv);
+    const response = await handleSyncBooks(baseEnv, OWNER_USER_ID);
     const body = (await response.json()) as { error: string; message: string };
 
     expect(response.status).toBe(500);
@@ -1255,7 +1266,7 @@ describe('syncBooksCore return reconciliation', () => {
           totalCount: 60,
         });
 
-      expect((await syncBooksCore(env)).returned).toBe(1);
+      expect((await syncOwnerBooks(env)).returned).toBe(1);
       expect(
         await repository.findByChargeId(OWNER_USER_ID, 'knue', '99'),
       ).toMatchObject({
@@ -1285,7 +1296,7 @@ describe('syncBooksCore return reconciliation', () => {
       ]);
 
       vi.mocked(createBookRepository).mockReturnValueOnce(repository);
-      expect((await syncBooksCore(env)).returned).toBe(0);
+      expect((await syncOwnerBooks(env)).returned).toBe(0);
       expect(mockLibraryClient.getChargeHistories).toHaveBeenCalledTimes(2);
     } finally {
       db.close();
@@ -1310,7 +1321,7 @@ describe('syncBooksCore return reconciliation', () => {
     ]);
     mockBookRepository.markLibraryLoanReturned.mockResolvedValue(true);
 
-    const summary = await syncBooksCore(baseEnv);
+    const summary = await syncOwnerBooks(baseEnv);
 
     expect(summary.total_charges).toBe(0);
     expect(summary.returned).toBe(1);
@@ -1345,7 +1356,7 @@ describe('syncBooksCore return reconciliation', () => {
           totalCount: 21,
         });
 
-      await expect(syncBooksCore(baseEnv)).rejects.toThrow(
+      await expect(syncOwnerBooks(baseEnv)).rejects.toThrow(
         'Incomplete charge history',
       );
       expect(mockBookRepository.markLibraryLoanReturned).not.toHaveBeenCalled();
@@ -1363,7 +1374,7 @@ describe('syncBooksCore return reconciliation', () => {
       totalCount: 1,
     });
 
-    expect((await syncBooksCore(baseEnv)).returned).toBe(0);
+    expect((await syncOwnerBooks(baseEnv)).returned).toBe(0);
     expect(mockBookRepository.markLibraryLoanReturned).not.toHaveBeenCalled();
   });
 });
@@ -1390,7 +1401,7 @@ describe('syncBooksCore request book sync behavior', () => {
       },
     ]);
 
-    const summary = await syncBooksCore(baseEnv);
+    const summary = await syncOwnerBooks(baseEnv);
 
     expect(summary.total_charges).toBe(0);
     expect(mockPlannedLoanRepository.createFromSync).toHaveBeenCalledWith(
@@ -1415,7 +1426,7 @@ describe('syncBooksCore request book sync behavior', () => {
     mockBookRepository.saveBook.mockResolvedValue(undefined);
     mockKakaoClient.lookupByIsbn.mockResolvedValue(null);
 
-    const summary = await syncBooksCore(baseEnv);
+    const summary = await syncOwnerBooks(baseEnv);
 
     expect(summary.total_charges).toBe(1);
     expect(summary.added).toBe(1);
@@ -1461,7 +1472,7 @@ describe('syncBooksCore request book sync behavior', () => {
     ]);
     mockBookRepository.markLibraryLoanReturned.mockResolvedValue(true);
 
-    const summary = await syncBooksCore(baseEnv);
+    const summary = await syncOwnerBooks(baseEnv);
 
     expect(mockPlannedLoanRepository.createFromSync).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ total_charges: 1, added: 1, returned: 1 });
@@ -1519,7 +1530,7 @@ describe('syncBooksCore return history ISBN fallback', () => {
           totalCount: 4,
         });
 
-        expect((await syncBooksCore(env)).returned).toBe(2);
+        expect((await syncOwnerBooks(env)).returned).toBe(2);
         expect(
           await repository.findByChargeId(OWNER_USER_ID, 'sejong', '100'),
         ).toMatchObject(sejong);
@@ -1550,7 +1561,7 @@ describe('syncBooksCore return history ISBN fallback', () => {
         ).toBe(false);
 
         vi.mocked(createBookRepository).mockReturnValueOnce(repository);
-        expect((await syncBooksCore(env)).returned).toBe(0);
+        expect((await syncOwnerBooks(env)).returned).toBe(0);
         expect(
           await repository.findByChargeId(OWNER_USER_ID, 'knue', '101'),
         ).toMatchObject({

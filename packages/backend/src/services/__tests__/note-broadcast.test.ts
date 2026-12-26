@@ -343,7 +343,7 @@ describe('broadcastDueSoonBooks', () => {
 
     await expect(
       broadcastDueSoonBooks(baseEnv, { fetchFn: mockFetch, bookRepository }),
-    ).rejects.toThrow('Telegram send failed: 500 Internal Server Error');
+    ).rejects.toThrow(/^Telegram send failed: 500$/);
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 

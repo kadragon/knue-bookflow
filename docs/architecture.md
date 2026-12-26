@@ -51,7 +51,7 @@ utils/ and types/ are leaf — they import nothing from handlers/services.
 - Handlers orchestrate request → validation (Zod) → service call → response shaping.
 - Services own the business rules (renewal eligibility, broadcast composition).
 - Repositories are the **only** modules that may touch `env.DB`.
-- User-owned data is scoped by `user_id`: every repository method on books, notes (through books), note send stats, planned loans, dismissals and book requests takes `userId`. Handlers get it from the verified Cloudflare Access identity (`services/access-auth.ts`); library sync, renewal, alerts and the calendar feed use `OWNER_USER_ID`.
+- User-owned data is scoped by `user_id`: every repository method on books, notes (through books), note send stats, planned loans, dismissals and book requests takes `userId`. Handlers get it from the verified Cloudflare Access identity (`services/access-auth.ts`); renewal and sync use the same reader ID for credentials, the job lease and every write. Only the owner can use legacy credentials and delivery.
 - External clients (`library-client`, `kakao-client`) wrap `fetch` and never touch D1.
 
 ### Cross-package boundaries
@@ -84,7 +84,7 @@ Migrations live in `packages/backend/migrations/NNNN_description.sql`. Applied l
 | -------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------- |
 | Cron `0 3 * * *` UTC (12:00 KST)                                                       | `scheduled()` in `index.ts` | Runs renewal → sync → due-soon alert in `ctx.waitUntil` |
 | `GET /api/books`, `/api/notes`, `/api/planned-loans`, `/api/search`, `/api/isbn/:isbn` | `fetch()` in `index.ts`     | All JSON; pagination via `utils/pagination.ts`          |
-| `POST /trigger`                                                                        | sync-handler                | Manual renewal → sync (admin only)                      |
+| `POST /trigger`                                                                        | `index.ts`                  | Personal renewal → sync for the verified reader         |
 | Static assets                                                                          | `[assets] ASSETS`           | Frontend dist served from Worker                        |
 
 ## Key Abstractions

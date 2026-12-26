@@ -358,15 +358,46 @@ describe('data is scoped to the signed-in user', () => {
   });
 });
 
-describe('admin-only routes', () => {
+describe('personal and admin-only routes', () => {
   it.each([
-    ['POST', '/trigger'],
     ['POST', '/api/books/sync'],
     ['GET', '/api/cron-runs'],
     ['GET', '/api/cron-runs/latest'],
   ])('returns 403 for a member on %s %s', async (method, path) => {
     const response = await call(path, { as: MEMBER, method });
     expect(response.status).toBe(403);
+  });
+
+  it.each([
+    ['/trigger?userId=1', MEMBER, undefined],
+    ['/trigger', MEMBER, { userId: OWNER_ID }],
+    ['/trigger?userId=2', ADMIN, undefined],
+    ['/api/books/sync', ADMIN, { userId: MEMBER_ID }],
+  ] as const)(
+    'rejects a caller-selected target on %s as %s',
+    async (path, as, body) => {
+      vi.mocked(ctx.waitUntil).mockClear();
+      expect((await call(path, { method: 'POST', as, body })).status).toBe(400);
+      expect(ctx.waitUntil).not.toHaveBeenCalled();
+      expect(scalar('SELECT COUNT(*) FROM cron_runs')).toBe(0);
+    },
+  );
+
+  it('accepts a signed-in reader with no account without using owner credentials', async () => {
+    vi.mocked(ctx.waitUntil).mockClear();
+    const response = await call('/trigger', { as: MEMBER, method: 'POST' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ message: 'Task triggered' });
+    await vi.mocked(ctx.waitUntil).mock.calls[0][0];
+    expect(
+      db.prepare('SELECT phase, status FROM cron_runs ORDER BY id').all(),
+    ).toEqual([
+      { phase: 'renewal', status: 'skipped' },
+      { phase: 'sync', status: 'skipped' },
+    ]);
+    expect(
+      scalar('SELECT last_sync_at FROM library_accounts WHERE user_id=1'),
+    ).toBeNull();
   });
 
   it('serves cron runs to the admin', async () => {

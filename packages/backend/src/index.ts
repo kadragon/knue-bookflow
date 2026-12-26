@@ -54,19 +54,17 @@ import {
   logRenewalResults,
   type RenewalConfig,
 } from './services';
-import {
-  createOwnerLibraryJob,
-  InactiveLibraryJob,
-} from './services/owner-library-job';
+import { createLibraryAccountRepository } from './services/library-account-repository';
+import { createLibraryJob, InactiveLibraryJob } from './services/library-job';
 import type { CronPhase, Env } from './types';
 import {
   DEFAULT_RENEWAL_DAYS_BEFORE_DUE,
   DEFAULT_RENEWAL_MAX_COUNT,
   jsonResponse,
+  OWNER_USER_ID,
 } from './utils';
 
 const ADMIN_ONLY_PATHS = new Set([
-  '/trigger',
   '/api/books/sync',
   '/api/cron-runs',
   '/api/cron-runs/latest',
@@ -109,8 +107,8 @@ async function runPhase(
       detail: result.detail,
       cron_expr: cronExpr,
     });
-  } catch (err) {
-    console.error(`[CronObs] record failed phase=${phase}:`, err);
+  } catch {
+    console.error(`[CronObs] record failed phase=${phase}`);
   }
   return result;
 }
@@ -305,9 +303,26 @@ async function routeAuthenticatedRequest(
     return handleDeleteBookRequest(env, userId, requestId);
   }
 
-  // Library-DB sync endpoint
-  if (url.pathname === '/api/books/sync' && request.method === 'POST') {
-    return handleSyncBooks(env);
+  // Neither job accepts a target. Access has already verified the caller.
+  if (
+    request.method === 'POST' &&
+    (url.pathname === '/api/books/sync' || url.pathname === '/trigger')
+  ) {
+    // workerd supplies a stream even for Content-Length: 0. Check for data
+    // without buffering an arbitrary request body.
+    if (
+      url.search ||
+      (request.body && !(await request.body.getReader().read()).done)
+    ) {
+      return jsonResponse(
+        { error: 'This operation takes no arguments' },
+        { status: 400 },
+      );
+    }
+    if (url.pathname === '/api/books/sync') return handleSyncBooks(env, userId);
+    const repo = createCronRunRepository(env.DB);
+    ctx.waitUntil(runLibraryPhases(repo, 'manual', env, userId));
+    return jsonResponse({ message: 'Task triggered' });
   }
 
   // Get single book endpoint
@@ -377,46 +392,56 @@ async function routeAuthenticatedRequest(
     return handlePracticeDraw(env, userId, request);
   }
 
-  // Manual trigger endpoint
-  // POST only - triggering task has side effects, violates REST if GET allowed
-  if (url.pathname === '/trigger' && request.method === 'POST') {
-    const repo = createCronRunRepository(env.DB as D1Database);
-    ctx.waitUntil(runLibraryPhases(repo, 'manual', env));
-    return new Response(JSON.stringify({ message: 'Task triggered' }), {
-      headers: { 'Content-Type': 'application/json' },
-    });
-  }
-
   return null;
 }
 
-/**
- * Sequential handler: renewal → sync → due-soon notification
- * Ensures renewed due dates are reflected before sending due-soon alerts.
- */
+const DAILY_READER_CONCURRENCY = 2;
+
 async function handleRenewalThenNotify(
   repo: ICronRunRepository,
   cronExpr: string,
   env: Env,
 ): Promise<void> {
-  await runLibraryPhases(repo, cronExpr, env);
-  await runPhase(repo, 'due_soon_broadcast', cronExpr, () =>
-    handleDueSoonBroadcast(env),
-  );
+  const readers = await createLibraryAccountRepository(
+    env.DB,
+  ).listDailyUserIds();
+  for (let i = 0; i < readers.length; i += DAILY_READER_CONCURRENCY) {
+    const batch = readers.slice(i, i + DAILY_READER_CONCURRENCY);
+    await Promise.all(
+      batch.map((userId) => runLibraryPhases(repo, cronExpr, env, userId)),
+    );
+  }
 }
 
-type OwnerJob = ReturnType<typeof createOwnerLibraryJob>;
+type LibraryJob = ReturnType<typeof createLibraryJob>;
 
 async function runLibraryPhases(
   repo: ICronRunRepository,
   cronExpr: string,
   env: Env,
+  userId: number,
 ) {
-  const job = createOwnerLibraryJob(env);
+  const job = createLibraryJob(env, userId);
   await runPhase(repo, 'renewal', cronExpr, () =>
     handleScheduledRenewal(env, job),
   );
-  await runPhase(repo, 'sync', cronExpr, () => handleScheduledSync(env, job));
+  const sync = await runPhase(repo, 'sync', cronExpr, () =>
+    handleScheduledSync(env, job),
+  );
+
+  // Until personal chats are linked, only the owner has a reminder destination.
+  if (cronExpr === 'manual' || userId !== OWNER_USER_ID) return;
+  if (sync.status === 'failure') await sendScheduledSyncAlert(env);
+  await runPhase(repo, 'due_soon_broadcast', cronExpr, async () => {
+    // A competing refresh may still be updating due dates. Disconnected
+    // owners continue to receive reminders for outstanding loans.
+    if (sync.status === 'skipped') {
+      const account = await createLibraryAccountRepository(env.DB).get(userId);
+      if (account?.state !== 'disconnected')
+        return { status: 'skipped', detail: 'Account unavailable' };
+    }
+    return handleDueSoonBroadcast(env);
+  });
 }
 
 const DUE_SOON_PHASE_RESULTS: Record<DueSoonBroadcastOutcome, PhaseResult> = {
@@ -441,8 +466,8 @@ async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
     const result = DUE_SOON_PHASE_RESULTS[outcome];
     console.log(`[DueSoonBroadcast] ${result.status}: ${result.detail}`);
     return result;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
+  } catch {
+    const message = 'Telegram delivery failed';
     console.error(`[DueSoonBroadcast] Broadcast failed: ${message}`);
     return { status: 'failure', detail: message };
   }
@@ -453,7 +478,7 @@ async function handleDueSoonBroadcast(env: Env): Promise<PhaseResult> {
  */
 async function handleScheduledSync(
   env: Env,
-  job: OwnerJob,
+  job: LibraryJob,
 ): Promise<PhaseResult> {
   console.log(
     `[ScheduledSync] Starting scheduled sync at ${new Date().toISOString()}`,
@@ -471,7 +496,6 @@ async function handleScheduledSync(
       return { status: 'skipped', detail: 'Account unavailable' };
     const message = 'Library sync failed';
     console.error('[ScheduledSync]', message);
-    await sendScheduledSyncAlert(env);
     return { status: 'failure', detail: message };
   }
 }
@@ -481,7 +505,7 @@ async function handleScheduledSync(
  */
 async function handleScheduledRenewal(
   env: Env,
-  job: OwnerJob,
+  job: LibraryJob,
 ): Promise<PhaseResult> {
   console.log(
     `[ScheduledRenewal] Starting scheduled renewal at ${new Date().toISOString()}`,
@@ -490,7 +514,6 @@ async function handleScheduledRenewal(
   try {
     const libraryClient = await job.client();
     const charges = await libraryClient.getCharges();
-    const bookRepository = createBookRepository(env.DB, job.id);
 
     const config: RenewalConfig = {
       maxRenewCount: DEFAULT_RENEWAL_MAX_COUNT,
@@ -499,7 +522,10 @@ async function handleScheduledRenewal(
     };
 
     const results = await checkAndRenewBooks(libraryClient, charges, config);
-    await logRenewalResults(bookRepository, results);
+    // The legacy renewal_logs table has no user column.
+    if (job.userId === OWNER_USER_ID) {
+      await logRenewalResults(createBookRepository(env.DB, job), results);
+    }
 
     const successCount = results.filter((r) => r.success).length;
     const failCount = results.filter((r) => !r.success).length;

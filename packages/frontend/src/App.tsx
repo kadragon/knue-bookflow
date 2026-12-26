@@ -549,8 +549,7 @@ function BookshelfPage() {
   const navigate = useNavigate();
   const { data, isLoading, isError, isSuccess } = useBooks();
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
-  const canTriggerRenewal =
-    me.isSuccess && me.fetchStatus === 'idle' && me.data?.isAdmin === true;
+  const canTriggerRenewal = me.isSuccess && me.fetchStatus === 'idle';
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [notification, setNotification] = useState<{
     type: 'success' | 'error';
@@ -606,13 +605,14 @@ function BookshelfPage() {
     onSuccess: () => {
       setNotification({
         type: 'success',
-        message: '워크플로우가 시작되었습니다. 완료 후 새로고침하세요.',
+        message:
+          '갱신 요청을 받았어요. 설정에서 도서관 계정의 연결 상태를 확인할 수 있어요.',
       });
     },
     onError: () => {
       setNotification({
         type: 'error',
-        message: '워크플로우 실행에 실패했습니다.',
+        message: '갱신을 요청하지 못했어요. 잠시 후 다시 시도해 주세요.',
       });
     },
   });
