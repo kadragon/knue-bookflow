@@ -26,6 +26,7 @@ import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 import { useListRemoval } from '../hooks/useListRemoval';
+import { formatAddedDate } from './formatAddedDate';
 
 // TODO: confirm the exact KNUE 희망도서 신청 (acquisition request) URL with the
 // maintainer. Until then, link to the library site so the user can submit there.
@@ -117,7 +118,7 @@ function BookRequestCard({ item, onRemove }: BookRequestCardProps) {
           color="text.disabled"
           sx={{ display: 'block', mt: 0.5 }}
         >
-          추가일: {item.createdAt ? item.createdAt.substring(0, 10) : ''}
+          추가일: {formatAddedDate(item.createdAt)}
         </Typography>
       </CardContent>
 
