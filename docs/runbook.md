@@ -89,6 +89,8 @@ Migrations are append-only — add a new numbered file under `packages/backend/m
 
 ### Deploy steps
 
+**Sejong loan sync (#318) requires a pre-merge migration.** From the reviewed branch, confirm that 0029 is applied and only `packages/backend/migrations/0030_library_sync_reason.sql` is pending. Apply 0030 to production D1 and verify its migration record **before merging**. The deployed Worker ignores the nullable column. Leave the column in place on Worker rollback. After deployment, check the Sejong card after a refresh. Report only the failure code, never page content.
+
 1. Merge the feature branch into `main` through a PR (CI must be green).
 2. Cloudflare's Git integration builds and deploys the Worker automatically — no manual `bun run deploy`.
 3. `bun run db:migrate` if any new migrations landed (not applied by the auto-deploy).
