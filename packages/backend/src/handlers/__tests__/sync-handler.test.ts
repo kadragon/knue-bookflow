@@ -987,6 +987,36 @@ describe('syncBooksCore return reconciliation', () => {
     );
   });
 
+  it.each([
+    ['overlapping pages', 20, 21],
+    ['a changed total', 22, 22],
+  ] as const)(
+    'rejects incomplete history before applying an ISBN fallback with %s',
+    async (_, lastId, initialTotal) => {
+      const loan = { charge_id: '21', isbn: '9781234567890' };
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockBookRepository.findOutstandingLibraryLoans.mockResolvedValue([loan]);
+      mockBookRepository.findByIsbnAndChargeDate.mockResolvedValue(loan);
+      mockLibraryClient.getChargeHistories
+        .mockResolvedValueOnce({
+          list: Array.from({ length: 20 }, (_, index) =>
+            createMockChargeHistory({ id: index + 1 }),
+          ),
+          totalCount: initialTotal,
+        })
+        .mockResolvedValueOnce({
+          list: [createMockChargeHistory({ id: lastId })],
+          totalCount: 21,
+        });
+
+      await expect(syncBooksCore(baseEnv)).rejects.toThrow(
+        'Incomplete charge history',
+      );
+      expect(mockBookRepository.markLibraryLoanReturned).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps an absent loan when return history does not confirm a match', async () => {
     mockLibraryClient.login.mockResolvedValue(undefined);
     mockLibraryClient.getCharges.mockResolvedValue([]);
