@@ -808,6 +808,44 @@ describe('App Component', () => {
       },
     );
 
+    it.each([
+      { index: 0, locked: true },
+      { index: 1, locked: false },
+    ])(
+      'locks the open form only while deleting its note (delete index $index)',
+      async ({ index, locked }) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+        typeContent('unsaved draft');
+        const controls = [
+          screen.getByLabelText('페이지 (선택)'),
+          contentField(),
+          screen.getByRole('button', { name: '수정' }),
+        ];
+
+        fireEvent.click(screen.getAllByLabelText('노트 삭제')[index]);
+        fireEvent.click(await screen.findByText('삭제'));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        await waitFor(() => {
+          expect(screen.getAllByLabelText('노트 수정')[index]).toHaveProperty(
+            'disabled',
+            true,
+          );
+          for (const control of controls) {
+            expect(control).toHaveProperty('disabled', locked);
+          }
+        });
+
+        writes[0].respond('Delete failed');
+        await screen.findByText('Delete failed');
+        for (const control of controls) {
+          expect(control).toHaveProperty('disabled', false);
+        }
+        expect(contentField()).toHaveProperty('value', 'unsaved draft');
+      },
+    );
+
     it('blocks editing only the note whose delete is pending', async () => {
       const writes = holdWrites();
       await openHeldNotes();

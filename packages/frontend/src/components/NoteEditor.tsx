@@ -94,6 +94,7 @@ export function NoteEditor({
     handleDiscardConfirm,
     handleDiscardCancel,
   } = editor;
+  const isFormDeleting = editingNote?.id === deletingNoteId;
 
   return (
     <>
@@ -110,7 +111,7 @@ export function NoteEditor({
                   onChange={(e) =>
                     setFormData({ ...formData, pageNumber: e.target.value })
                   }
-                  disabled={isFormSaving}
+                  disabled={isFormSaving || isFormDeleting}
                   size="small"
                   slotProps={{ htmlInput: { min: 1 } }}
                 />
@@ -123,7 +124,7 @@ export function NoteEditor({
                   onChange={(e) =>
                     setFormData({ ...formData, content: e.target.value })
                   }
-                  disabled={isFormSaving}
+                  disabled={isFormSaving || isFormDeleting}
                   required
                 />
                 <Box
@@ -132,7 +133,11 @@ export function NoteEditor({
                   <Button onClick={handleCancel} color="inherit">
                     취소
                   </Button>
-                  <Button type="submit" variant="contained" disabled={isSaving}>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    disabled={isSaving || isFormDeleting}
+                  >
                     {isSaving ? '저장 중…' : editingNote ? '수정' : '추가'}
                   </Button>
                 </Box>
