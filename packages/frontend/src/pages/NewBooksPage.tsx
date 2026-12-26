@@ -10,7 +10,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  CardMedia,
   Chip,
   CircularProgress,
   Container,
@@ -32,6 +31,7 @@ import {
   type NewBooksResponse,
 } from '../api';
 import { BookDetailModal } from '../components/BookDetailModal';
+import { CatalogCover } from '../components/CatalogCover';
 import { CatalogSelector } from '../components/CatalogSelector';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
 import { Header } from '../components/Header';
@@ -127,39 +127,7 @@ function NewBookCard({
         aria-label={`${book.title} 상세 보기`}
         disabled={!book.isbn}
       >
-        {book.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={book.coverUrl}
-            alt={book.title}
-            sx={{
-              width: 100,
-              height: 140,
-              borderRadius: 1,
-              objectFit: 'cover',
-              transition: 'transform 0.2s',
-              '&:hover': book.isbn
-                ? {
-                    transform: 'scale(1.05)',
-                  }
-                : {},
-            }}
-          />
-        ) : (
-          <Box
-            sx={{
-              width: 100,
-              height: 140,
-              borderRadius: 1,
-              bgcolor: 'action.hover',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <AutoStoriesIcon sx={{ fontSize: 40, color: 'text.disabled' }} />
-          </Box>
-        )}
+        <CatalogCover book={book} layout="new" />
       </ButtonBase>
       <CardContent
         sx={{ flexGrow: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}

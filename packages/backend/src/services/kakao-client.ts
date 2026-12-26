@@ -210,7 +210,18 @@ export class KakaoClient {
 
     try {
       const data = await this.request(params, timeoutMs, 'ISBN lookup');
-      const documents = data.documents ?? [];
+      const documents = data.documents;
+      if (
+        !Array.isArray(documents) ||
+        documents.some(
+          (doc) =>
+            typeof doc?.isbn !== 'string' ||
+            !doc.isbn.trim() ||
+            typeof doc.thumbnail !== 'string',
+        )
+      ) {
+        throw new Error('Malformed Kakao ISBN response');
+      }
       const now = Date.now();
 
       if (documents.length === 0) {

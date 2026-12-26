@@ -92,6 +92,19 @@ describe('KakaoClient', () => {
   });
 
   describe('lookupByIsbn', () => {
+    it.each([
+      {},
+      { documents: [{}] },
+      { documents: [{ isbn: sampleDoc.isbn }] },
+    ])('retries after malformed success %j', async (body) => {
+      mockFetch.mockResolvedValueOnce({ ok: true, json: async () => body });
+      await expect(client.lookupByIsbn('9780132350884')).rejects.toThrow();
+      mockDocsOnce([sampleDoc]);
+      expect((await client.lookupByIsbn('9780132350884'))?.coverUrl).toBe(
+        sampleDoc.thumbnail,
+      );
+    });
+
     it('maps a Kakao document to BookInfo', async () => {
       mockDocsOnce([sampleDoc]);
 
