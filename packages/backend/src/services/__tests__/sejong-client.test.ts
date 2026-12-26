@@ -29,6 +29,11 @@ it.each([
       ok: true,
     });
     expect(request).toHaveBeenCalledTimes(2);
+    for (const [, options] of request.mock.calls) {
+      expect(new Headers(options.headers).get('user-agent')).toBe(
+        'library-client/1.0',
+      );
+    }
     const [url, init] = request.mock.calls[0];
     expect(url).toBe(`${origin}/lgn/actionLogin2.do`);
     expect(init).toMatchObject({ method: 'POST', redirect: 'manual' });
@@ -51,6 +56,27 @@ it.each([
     );
   },
 );
+
+it.each([
+  ['login', '/html/error/block_web.jsp'],
+  ['probe', `${origin}/html/error/block_web.jsp?private`],
+])('reports a library block during %s', async (step, location) => {
+  const request = vi.fn();
+  if (step === 'probe')
+    request.mockResolvedValueOnce(new Response('ok', { headers }));
+  const blocked = new Headers(headers);
+  blocked.set('Location', location);
+  request.mockResolvedValueOnce(
+    new Response(null, { status: 302, headers: blocked }),
+  );
+  vi.stubGlobal('fetch', request);
+  expect(await verifySejongLogin(login)).toEqual({
+    ok: false,
+    error: 'LOGIN_UNCONFIRMED',
+    responseKind: 'blocked',
+  });
+  expect(request).toHaveBeenCalledTimes(step === 'probe' ? 2 : 1);
+});
 
 it.each([
   [
