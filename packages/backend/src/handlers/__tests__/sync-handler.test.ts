@@ -15,7 +15,10 @@ import {
 } from '../../services/book-repository';
 import type { KakaoClient } from '../../services/kakao-client';
 import { LibraryApiError, LibraryClient } from '../../services/library-client';
-import type { PlannedLoanRepository } from '../../services/planned-loan-repository';
+import {
+  DuplicatePlannedLoanError,
+  type PlannedLoanRepository,
+} from '../../services/planned-loan-repository';
 import type { Charge, ChargeHistory, Env } from '../../types';
 import { OWNER_USER_ID, parsePublication } from '../../utils';
 import {
@@ -608,6 +611,46 @@ describe('parsePublication', () => {
 });
 
 describe('syncRequestBooksToPlannedLoans', () => {
+  function syncWithFirstInsertFailure(error: Error) {
+    mockLibraryClient.getAllAcqRequests.mockResolvedValueOnce(
+      [10, 20].map((id) => ({
+        biblio: {
+          id,
+          titleStatement: `Book ${id}`,
+          publication: '',
+          isbn: null,
+        },
+        itemState: { code: 'ON_SHELF' },
+      })),
+    );
+    mockPlannedLoanRepository.create.mockRejectedValueOnce(error);
+    return syncRequestBooksToPlannedLoans(
+      OWNER_USER_ID,
+      mockLibraryClient,
+      mockPlannedLoanRepository,
+      mockPlannedLoanDismissalRepository,
+      createMockKakaoClient(null),
+    );
+  }
+
+  it('skips a concurrent duplicate and counts only the next insert', async () => {
+    const added = await syncWithFirstInsertFailure(
+      new DuplicatePlannedLoanError(),
+    );
+
+    expect(added).toBe(1);
+    expect(mockPlannedLoanRepository.create).toHaveBeenNthCalledWith(
+      2,
+      OWNER_USER_ID,
+      expect.objectContaining({ library_biblio_id: 20 }),
+    );
+  });
+
+  it('propagates other insert failures', async () => {
+    const error = new Error('database unavailable');
+    await expect(syncWithFirstInsertFailure(error)).rejects.toBe(error);
+  });
+
   it('adds only ON_SHELF request books and skips existing/dismissed biblios', async () => {
     const client = {
       getAllAcqRequests: vi.fn().mockResolvedValue([
