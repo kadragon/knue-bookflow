@@ -27,6 +27,28 @@ describe('deriveBookViewModel', () => {
     is_read: 0,
   };
 
+  it.each([
+    { discharge: '2025-11-22', daysLeft: 0, status: 'ok' },
+    { discharge: null, daysLeft: 1, status: 'due_soon' },
+  ])(
+    'uses the KST due day with discharge date $discharge',
+    ({ discharge, daysLeft, status }) => {
+      const view = deriveBookViewModel(
+        {
+          ...base,
+          due_date: '2025-11-24T15:00:00Z',
+          discharge_date: discharge,
+        },
+        0,
+        new Date('2025-11-23T15:00:00Z'),
+      );
+
+      expect(view.dueDate).toBe('2025-11-25');
+      expect(view.daysLeft).toBe(daysLeft);
+      expect(view.dueStatus).toBe(status);
+    },
+  );
+
   it('flags overdue when due date is in the past (KST aware)', () => {
     const view = deriveBookViewModel(base, 0, new Date('2025-11-27T00:00:00Z'));
     expect(view.dueStatus).toBe('overdue');
