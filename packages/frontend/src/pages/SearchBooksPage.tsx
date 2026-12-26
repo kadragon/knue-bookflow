@@ -10,7 +10,6 @@ import {
   ButtonBase,
   Card,
   CardContent,
-  CardMedia,
   Chip,
   CircularProgress,
   Container,
@@ -27,6 +26,7 @@ import type { ExternalSearchResultItem, Library, SearchBookItem } from '../api';
 import { searchBooks, searchExternalBooks } from '../api';
 import { buildFromExternalItem } from '../bookRequestPayload';
 import { BookDetailModal } from '../components/BookDetailModal';
+import { CatalogCover } from '../components/CatalogCover';
 import { CatalogSelector } from '../components/CatalogSelector';
 import { ExternalBookCard } from '../components/ExternalBookCard';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
@@ -129,41 +129,7 @@ function SearchBookCard({
         aria-label={`${book.title} 상세 보기`}
         disabled={!book.isbn}
       >
-        {book.coverUrl ? (
-          <CardMedia
-            component="img"
-            image={book.coverUrl}
-            alt={book.title}
-            sx={{
-              width: '100%',
-              height: '100%',
-              objectFit: 'contain',
-              borderRadius: 1,
-              transition: 'transform 0.2s',
-              '&:hover': book.isbn
-                ? {
-                    transform: 'scale(1.05)',
-                  }
-                : {},
-            }}
-          />
-        ) : (
-          <Box
-            sx={{
-              width: '100%',
-              height: '100%',
-              borderRadius: 1,
-              bgcolor: 'action.hover',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Typography variant="caption" color="text.secondary" align="center">
-              No Cover
-            </Typography>
-          </Box>
-        )}
+        <CatalogCover book={book} layout="search" />
       </ButtonBase>
       <CardContent
         sx={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 0.5 }}

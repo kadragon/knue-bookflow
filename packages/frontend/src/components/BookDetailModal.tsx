@@ -108,7 +108,7 @@ export function BookDetailModal({ isbn, onClose }: BookDetailModalProps) {
           </Box>
         )}
 
-        {isError && (
+        {(isError || data === null) && (
           <Box sx={{ textAlign: 'center', py: 4 }}>
             <Typography color="error">책 정보를 불러올 수 없습니다.</Typography>
           </Box>

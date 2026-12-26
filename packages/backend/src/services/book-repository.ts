@@ -418,7 +418,8 @@ export class BookRepository {
            AND source = 'library'
            AND discharge_date IS NULL
            AND typeof(due_date) = 'text'
-           AND (is_renewable = 0 OR renew_count >= ?)
+           AND (library = 'sejong'
+                OR (library = 'knue' AND (is_renewable = 0 OR renew_count >= ?)))
          ORDER BY title`,
       )
       .bind(userId, renewalLimit)

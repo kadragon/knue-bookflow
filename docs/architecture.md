@@ -51,7 +51,7 @@ utils/ and types/ are leaf — they import nothing from handlers/services.
 - Handlers orchestrate request → validation (Zod) → service call → response shaping.
 - Services own the business rules (renewal eligibility, broadcast composition).
 - Repositories are the **only** modules that may touch `env.DB`.
-- User-owned data is scoped by `user_id`: every repository method on books, notes (through books), note send stats, planned loans, dismissals and book requests takes `userId`. Handlers get it from the verified Cloudflare Access identity (`services/access-auth.ts`); library sync, renewal, alerts and the calendar feed use `OWNER_USER_ID`.
+- User-owned data is scoped by `user_id`: every repository method on books, notes (through books), note send stats, planned loans, dismissals and book requests takes `userId`. Handlers get it from the verified Cloudflare Access identity (`services/access-auth.ts`); library sync, renewal, alerts and the legacy calendar URL use `OWNER_USER_ID`. Personal calendar URLs resolve a token digest to one reader in `calendar_feeds`.
 - External clients (`library-client`, `kakao-client`) wrap `fetch` and never touch D1.
 
 ### Cross-package boundaries

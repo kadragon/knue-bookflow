@@ -22,6 +22,7 @@ import {
   type LibraryAccount,
   updateKnueAccount,
 } from '../api';
+import { CalendarFeedCard } from '../components/CalendarFeedCard';
 import { Header } from '../components/Header';
 import { TelegramLinkCard } from '../components/TelegramLinkCard';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
@@ -273,6 +274,7 @@ export default function LibraryAccountsPage() {
           )}
         </Box>
         <TelegramLinkCard />
+        <CalendarFeedCard />
       </Container>
     </>
   );

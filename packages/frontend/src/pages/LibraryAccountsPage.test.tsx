@@ -31,10 +31,12 @@ function accounts(state: LibraryAccount['state']) {
 
 async function openSettings(state: LibraryAccount['state']) {
   const request = vi.fn().mockResolvedValueOnce(accounts(state));
-  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
-    url === '/api/telegram/link'
+  vi.stubGlobal('fetch', (path: string, ...args: unknown[]) =>
+    path === '/api/telegram/link'
       ? Promise.resolve(Response.json({ linked: false }))
-      : request(url, init),
+      : path === '/api/calendar-feed'
+        ? Promise.resolve(Response.json({ active: false }))
+        : request(path, ...args),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

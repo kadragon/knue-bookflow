@@ -18,7 +18,10 @@ import {
   handleUpdateReadingDates,
   handleUpdateReadStatus,
 } from './handlers/books-handler';
-import { handleGetCalendarFeed } from './handlers/calendar-feed-handler';
+import {
+  handleCalendarSettings,
+  handleGetCalendarFeed,
+} from './handlers/calendar-feed-handler';
 import {
   handleGetCronRuns,
   handleGetLatestCronRuns,
@@ -235,6 +238,10 @@ async function routeAuthenticatedRequest(
     return handleTelegramLink(request, env, userId);
   }
 
+  if (url.pathname === '/api/calendar-feed') {
+    return handleCalendarSettings(request, env, userId);
+  }
+
   const accounts = url.pathname.match(
     /^\/api\/library-accounts(?:\/([^/]+))?$/,
   );
@@ -282,7 +289,7 @@ async function routeAuthenticatedRequest(
   const isbnMatch = url.pathname.match(/^\/api\/isbn\/(.+)$/);
   if (isbnMatch && request.method === 'GET') {
     const isbn = decodeURIComponent(isbnMatch[1]);
-    return handleGetBookByIsbn(env, isbn);
+    return handleGetBookByIsbn(env, isbn, url.origin);
   }
 
   // Planned loans API endpoints
