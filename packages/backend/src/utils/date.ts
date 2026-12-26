@@ -37,7 +37,9 @@ export function normalizeKstDate(
   const date = value.trim();
   if (isoDate.safeParse(date).success) return date;
 
-  const timestamp = date.replace(' ', 'T');
+  const timestamp = date
+    .replace(' ', 'T')
+    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
   if (!isoDateTime.safeParse(timestamp).success) return undefined;
   if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)) return timestamp.slice(0, 10);
 
