@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../index';
 import { DAILY_CRON } from '../services';
 import type { Env, LoginRequest } from '../types';
+import { getTodayString } from '../utils/date';
 import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
 const legacy = { loginId: 'private-legacy', password: 'private-old' };
@@ -80,7 +81,7 @@ beforeEach(() => {
       return page();
     if (url.endsWith('/sendMessage')) {
       notifications.push(String(init.body));
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, result: { message_id: 1 } });
     }
     throw new Error('Unexpected request');
   });
@@ -382,5 +383,308 @@ describe('owner KNUE jobs', () => {
     ]);
     expect(output).not.toContain('private-');
     expect(output).not.toContain(ciphertext);
+  });
+});
+
+describe('personal KNUE jobs', () => {
+  async function daily() {
+    const pending: Promise<unknown>[] = [];
+    await worker.scheduled({ cron: DAILY_CRON } as ScheduledEvent, env, {
+      waitUntil: (p: Promise<unknown>) => pending.push(p),
+    } as unknown as ExecutionContext);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+  }
+
+  beforeEach(async () => {
+    env.DEV_AUTH_EMAIL = 'member@example.com';
+    await register();
+    login.mockClear();
+  });
+
+  it('refreshes only the signed-in account and keeps direct sync on the admin', async () => {
+    charges.mockResolvedValueOnce(page()).mockResolvedValueOnce(page([charge]));
+    expect((await call('/trigger')).status).toBe(200);
+    expect(login).toHaveBeenCalledExactlyOnceWith(saved);
+    expect(charges).toHaveBeenCalledTimes(2);
+    expect(account()?.last_sync_result).toBeNull();
+    expect((await call('/api/books/sync')).status).toBe(403);
+    expect(notifications).toEqual([]);
+    env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
+    charges.mockResolvedValueOnce(
+      page([
+        { ...charge, biblio: { ...charge.biblio, titleStatement: 'owner' } },
+      ]),
+    );
+    expect((await call('/api/books/sync')).status).toBe(200);
+    expect(login).toHaveBeenLastCalledWith(legacy);
+    expect(
+      db
+        .prepare(
+          'SELECT user_id, title FROM books WHERE charge_id=42 ORDER BY user_id',
+        )
+        .all(),
+    ).toEqual([
+      { user_id: 1, title: 'owner' },
+      { user_id: 2, title: 'private-title' },
+    ]);
+  });
+
+  it('uses the stored owner snapshot when the manual refresh still holds the lease', async () => {
+    env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
+    db.prepare(`INSERT INTO books (user_id,charge_id,isbn,title,author,charge_date,due_date,renew_count)
+      VALUES(1,'42','111','old loan','A','2026-11-01',?,0)`).run(
+      getTodayString(),
+    );
+    let release!: (value: Response) => void;
+    charges.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = call('/trigger');
+    await vi.waitFor(() => expect(charges).toHaveBeenCalledOnce());
+    await daily();
+    release(page([charge]));
+    await pending;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toContain('old loan');
+    expect(
+      db
+        .prepare(
+          "SELECT status FROM cron_runs WHERE phase='due_soon_broadcast'",
+        )
+        .get()?.status,
+    ).toBe('success');
+  });
+
+  it('records a reader selection failure and still processes the owner', async () => {
+    const prepare = env.DB.prepare.bind(env.DB);
+    vi.spyOn(env.DB, 'prepare').mockImplementation((sql) => {
+      if (sql.includes('SELECT user_id FROM library_accounts'))
+        throw new Error('private-list');
+      return prepare(sql);
+    });
+    await daily();
+    expect(login).toHaveBeenCalledExactlyOnceWith(legacy);
+    expect(account()?.last_sync_result).toBe('success');
+    expect(
+      db
+        .prepare(
+          "SELECT phase,status,detail FROM cron_runs WHERE phase <> 'due_soon_broadcast' ORDER BY id",
+        )
+        .all(),
+    ).toEqual(
+      ['renewal', 'sync'].map((phase) => ({
+        phase,
+        status: 'failure',
+        detail: 'Reader selection failed',
+      })),
+    );
+    expect(notifications).toEqual([]);
+  });
+
+  it('keeps a daily failure visible after successful member and owner refreshes', async () => {
+    login.mockImplementation(async ({ loginId }) =>
+      loginId === saved.loginId
+        ? rejected()
+        : Response.json({ success: true, data: { accessToken: 'token' } }),
+    );
+    await daily();
+    login.mockImplementation(async () =>
+      Response.json({ success: true, data: { accessToken: 'token' } }),
+    );
+    await register();
+    await call('/trigger');
+    expect(
+      db.prepare('SELECT COUNT(*) AS total FROM cron_runs').get()?.total,
+    ).toBe(3);
+    env.DEV_AUTH_EMAIL = env.ADMIN_EMAIL;
+    await call('/trigger');
+    expect(
+      db.prepare('SELECT COUNT(*) AS total FROM cron_runs').get()?.total,
+    ).toBe(5);
+    const latest = await call('/api/cron-runs/latest', 'GET');
+    expect(await latest.json()).toMatchObject({
+      runs: expect.arrayContaining([
+        expect.objectContaining({
+          phase: 'sync',
+          status: 'failure',
+          cron_expr: DAILY_CRON,
+          detail: 'success=1 failure=1 skipped=0',
+        }),
+      ]),
+    });
+    expect(notifications).toEqual([]);
+  });
+
+  it('excludes a competing daily run and cancels sync on member disconnect during renewal', async () => {
+    let release!: (value: Response) => void;
+    charges.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = call('/trigger');
+    await vi.waitFor(() => expect(charges).toHaveBeenCalledOnce());
+    await daily();
+    expect(login.mock.calls).toEqual([[saved], [legacy]]);
+    expect(account()?.last_sync_result).toBe('success');
+    expect((await call(accountPath, 'DELETE')).status).toBe(200);
+    release(page([charge]));
+    await pending;
+    await call('/trigger');
+    expect(charges).toHaveBeenCalledTimes(3);
+    expect(login).toHaveBeenCalledTimes(2);
+    expect(
+      db
+        .prepare(
+          'SELECT state,last_sync_result FROM library_accounts WHERE user_id=2',
+        )
+        .get(),
+    ).toEqual({ state: 'disconnected', last_sync_result: null });
+    expect(db.prepare('SELECT * FROM books').all()).toEqual([]);
+    expect(notifications).toEqual([]);
+  });
+
+  it('bounds daily jobs, isolates sessions, and suspends a rejected reader without interrupting the next reader', async () => {
+    env.DEV_AUTH_EMAIL = 'third@example.com';
+    const third = { ...saved, loginId: 'private-third' };
+    await register(third);
+    db.exec(`INSERT INTO library_accounts (user_id,library,state,ciphertext,iv,key_version)
+      SELECT user_id,'sejong',state,ciphertext,iv,key_version FROM library_accounts WHERE user_id=3`);
+    const events: string[] = [];
+    const cookies: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (url.endsWith('/api/login')) {
+        const { loginId } = JSON.parse(String(init.body)) as LoginRequest;
+        events.push(`login ${loginId}`);
+        await gate;
+        if (loginId === saved.loginId) return rejected();
+        return Response.json(
+          { success: true, data: { accessToken: loginId } },
+          { headers: { 'Set-Cookie': `sid=${loginId}` } },
+        );
+      }
+      if (url.endsWith('/sendMessage')) {
+        notifications.push(String(init.body));
+        events.push('reminder');
+        return Response.json({ result: { message_id: 1 } });
+      }
+      const headers = new Headers(init.headers);
+      const token = headers.get('pyxis-auth-token');
+      cookies.push(`${token} ${headers.get('Cookie')}`);
+      if (url.includes('/api/renew-charges/42')) {
+        events.push(`renew ${token}`);
+        return Response.json({
+          success: true,
+          data: { renewCnt: 1, dueDate: getTodayString() },
+        });
+      }
+      if (url.includes('/api/charges?')) {
+        const renewed = events.includes(`renew ${token}`);
+        events.push(`${renewed ? 'sync' : 'check'} ${token}`);
+        return page([
+          {
+            ...charge,
+            dueDate: getTodayString(),
+            renewCnt: renewed ? 1 : 0,
+            biblio: {
+              ...charge.biblio,
+              titleStatement: token === legacy.loginId ? 'owner' : 'member',
+            },
+          },
+        ]);
+      }
+      return page();
+    });
+    const pending = daily();
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    expect(events.sort()).toEqual([
+      `login ${legacy.loginId}`,
+      `login ${saved.loginId}`,
+    ]);
+    expect(
+      db
+        .prepare(
+          'SELECT user_id FROM library_accounts WHERE job_id IS NOT NULL ORDER BY user_id',
+        )
+        .all(),
+    ).toEqual([{ user_id: 1 }, { user_id: 2 }]);
+    release();
+    await pending;
+    for (const id of [legacy.loginId, third.loginId]) {
+      expect(events.filter((e) => e.endsWith(id))).toEqual(
+        ['login', 'check', 'renew', 'sync'].map((op) => `${op} ${id}`),
+      );
+      expect(cookies.filter((c) => c.startsWith(id))).toEqual(
+        Array(4).fill(`${id} sid=${id}`),
+      );
+    }
+    expect(events.indexOf('reminder')).toBeGreaterThan(
+      events.indexOf(`sync ${legacy.loginId}`),
+    );
+    expect(events.indexOf('reminder')).toBeGreaterThan(
+      events.indexOf(`sync ${third.loginId}`),
+    );
+    expect(
+      db
+        .prepare("SELECT status,detail FROM cron_runs WHERE phase='sync'")
+        .all(),
+    ).toEqual([{ status: 'failure', detail: 'success=2 failure=1 skipped=0' }]);
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toContain('owner');
+    expect(notifications[0]).not.toContain('member');
+    expect(
+      db
+        .prepare(
+          "SELECT user_id,state,last_sync_result FROM library_accounts WHERE library='knue' ORDER BY user_id",
+        )
+        .all(),
+    ).toEqual([
+      { user_id: 1, state: 'legacy', last_sync_result: 'success' },
+      { user_id: 2, state: 'suspended', last_sync_result: 'failure' },
+      { user_id: 3, state: 'connected', last_sync_result: 'success' },
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT last_sync_result FROM library_accounts WHERE library='sejong'",
+        )
+        .get()?.last_sync_result,
+    ).toBeNull();
+    expect(
+      db
+        .prepare('SELECT user_id,title,renew_count FROM books ORDER BY user_id')
+        .all(),
+    ).toEqual([
+      { user_id: 1, title: 'owner', renew_count: 1 },
+      { user_id: 3, title: 'member', renew_count: 1 },
+    ]);
+    expect(db.prepare('SELECT charge_id FROM renewal_logs').all()).toEqual([
+      { charge_id: '42' },
+    ]);
+    env.DEV_AUTH_EMAIL = 'member@example.com';
+    await call('/trigger');
+    await daily();
+    expect(events.filter((e) => e.includes(saved.loginId))).toEqual([
+      `login ${saved.loginId}`,
+    ]);
+    expect(notifications).toHaveLength(2);
+    expect(
+      JSON.stringify([
+        db.prepare('SELECT * FROM cron_runs').all(),
+        notifications,
+        ...[console.error, console.log, console.warn].map(
+          (fn) => vi.mocked(fn).mock.calls,
+        ),
+      ]),
+    ).not.toContain('private-');
   });
 });

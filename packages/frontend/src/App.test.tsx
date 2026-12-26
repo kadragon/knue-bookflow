@@ -1492,51 +1492,51 @@ describe('App Component', () => {
     expect(screen.getByText('Bookshelf')).toBeDefined();
   });
 
-  it('shows a single manual refresh control once admin status is confirmed', async () => {
-    let resolveIdentity: (response: Response) => void = () => {};
-    const identity = new Promise<Response>((resolve) => {
-      resolveIdentity = resolve;
-    });
-    mockBooks([createBook()], identity);
-    renderApp();
+  it.each([true, false])(
+    'allows a personal refresh after verifying identity (isAdmin: %s)',
+    async (isAdmin) => {
+      let resolveIdentity: (response: Response) => void = () => {};
+      const identity = new Promise<Response>((resolve) => {
+        resolveIdentity = resolve;
+      });
+      mockBooks([createBook()], identity);
+      renderApp();
 
-    await screen.findByText('테스트책');
-    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
-
-    resolveIdentity(Response.json({ isAdmin: true }));
-    const button = await screen.findByRole('button', { name: '갱신' });
-    expect(screen.queryByTestId('RefreshIcon')).toBeNull();
-
-    fireEvent.click(button);
-    await screen.findByText(
-      '워크플로우가 시작되었습니다. 완료 후 새로고침하세요.',
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trigger',
-      expect.objectContaining({ method: 'POST' }),
-    );
-  });
-
-  it.each([
-    ['a member', { isAdmin: false }, 200, 'success'],
-    ['an identity error', { error: 'Unauthorized' }, 401, 'error'],
-  ])(
-    'hides manual refresh for %s and keeps manual registration',
-    async (_name, body, status, queryStatus) => {
-      mockBooks([createBook()], Response.json(body, { status }));
-      const queryClient = renderApp();
-
-      await waitFor(() =>
-        expect(queryClient.getQueryState(['me'])?.status).toBe(queryStatus),
-      );
+      await screen.findByText('테스트책');
       expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+
+      resolveIdentity(Response.json({ isAdmin }));
+      const button = await screen.findByRole('button', { name: '갱신' });
+      expect(screen.queryByTestId('RefreshIcon')).toBeNull();
       expect(
         screen.getAllByRole('button', { name: '직접 등록' }).length,
       ).toBeGreaterThan(0);
+
+      fireEvent.click(button);
+      await screen.findByText(
+        '갱신을 요청했어요. 설정에서 동기화가 끝났는지 확인한 뒤 책장을 새로고침해 주세요.',
+      );
+      expect(fetchMock).toHaveBeenCalledWith('/trigger', {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+      });
     },
   );
 
-  it('hides a cached admin action while checking the current identity', async () => {
+  it('hides manual refresh on identity error and keeps manual registration', async () => {
+    mockBooks(
+      [createBook()],
+      Response.json({ error: 'Unauthorized' }, { status: 401 }),
+    );
+    renderApp();
+    await screen.findByRole('button', { name: '권한 다시 확인' });
+    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: '직접 등록' }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('hides refresh while rechecking a cached admin identity for a member', async () => {
     let resolveIdentity: (response: Response) => void = () => {};
     const identity = new Promise<Response>((resolve) => {
       resolveIdentity = resolve;
@@ -1555,7 +1555,7 @@ describe('App Component', () => {
     await waitFor(() =>
       expect(queryClient.getQueryData(['me'])).toEqual({ isAdmin: false }),
     );
-    expect(screen.queryByRole('button', { name: '갱신' })).toBeNull();
+    expect(await screen.findByRole('button', { name: '갱신' })).toBeDefined();
   });
 
   it('lets an admin recover from a failed identity lookup', async () => {

@@ -221,7 +221,9 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 
 - `ADMIN_EMAIL` maps to the owner, user id 1. Every row that existed before per-user separation belongs to that user.
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
-- All readers can manage their own KNUE connection. Only the owner's library jobs are active in this rollout. Sync and renewal use the saved KNUE connection or the initial legacy bindings. Telegram alerts and the legacy calendar URL still use the owner's data. Personal calendar URLs select their own reader. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Their planned loans and book requests are their own.
+- Readers can manage their KNUE connection and request renewal and sync with an empty `POST /trigger`. A 200 response acknowledges the request. Check the account card for the last sync result. Manual requests never send reminders or failure alerts.
+- The daily job processes up to two readers at a time. Each reader shares one KNUE login between renewal and sync. A suspended account requires verified credentials before another login. Overlapping jobs cannot claim the same account.
+- Only admins can run `POST /api/books/sync` for their own account or read `/api/cron-runs*`. Daily phase records aggregate outcomes across readers without identifying them. Member refreshes do not write cron diagnostics. The latest-phase endpoint excludes manual runs. If a manual job still holds the owner lease, the scheduled reminder uses the last stored loan snapshot. The legacy `renewal_logs` table and Telegram destination remain owner-only. The legacy calendar URL uses the owner's data. Personal calendar URLs select their own reader.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes Access-protected API requests fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration

@@ -15,17 +15,17 @@ export class InactiveLibraryJob extends LibraryApiError {
 }
 
 // One lease, one private session and one login attempt across both phases.
-export function createOwnerLibraryJob(env: Env) {
+export function createLibraryJob(env: Env, userId: number) {
   const repo = createLibraryAccountRepository(env.DB);
   const id = crypto.randomUUID();
   async function check() {
-    if (!(await repo.extend(id))) throw new InactiveLibraryJob();
+    if (!(await repo.extend(userId, id))) throw new InactiveLibraryJob();
   }
   async function start() {
-    const account = await repo.claim(id);
+    const account = await repo.claim(userId, id);
     if (!account) {
-      const row = await repo.get(OWNER_USER_ID);
-      if (!row || row.state === 'suspended')
+      const row = await repo.get(userId);
+      if (row?.state === 'suspended' || (!row && userId === OWNER_USER_ID))
         throw new LibraryApiError('Library account needs attention', 401);
       throw new InactiveLibraryJob();
     }
@@ -33,7 +33,7 @@ export function createOwnerLibraryJob(env: Env) {
       const credentials =
         account.state === 'legacy'
           ? { loginId: env.LIBRARY_USER_ID, password: env.LIBRARY_PASSWORD }
-          : await decryptCredentials(env, OWNER_USER_ID, 'knue', account);
+          : await decryptCredentials(env, userId, 'knue', account);
       if (!credentials.loginId || !credentials.password)
         throw new Error('Missing legacy login');
       const client = createLibraryClient(check);
@@ -43,13 +43,14 @@ export function createOwnerLibraryJob(env: Env) {
       });
       return client;
     } catch (error) {
-      await repo.finish(id, 'failure', isLoginRejection(error));
+      await repo.finish(userId, id, 'failure', isLoginRejection(error));
       throw error;
     }
   }
   let session: ReturnType<typeof start> | undefined;
   return {
     id,
+    userId,
     check,
     async client() {
       session ??= start();
@@ -58,7 +59,10 @@ export function createOwnerLibraryJob(env: Env) {
       return client;
     },
     async finish(success: boolean) {
-      if (!(await repo.finish(id, success ? 'success' : 'failure')) && success)
+      if (
+        !(await repo.finish(userId, id, success ? 'success' : 'failure')) &&
+        success
+      )
         throw new InactiveLibraryJob();
     },
   };

@@ -19,7 +19,7 @@ import {
 import type { KakaoClient } from '../services/kakao-client';
 import type { LibraryClient } from '../services/library-client';
 import { LibraryApiError } from '../services/library-client';
-import { createOwnerLibraryJob } from '../services/owner-library-job';
+import { createLibraryJob } from '../services/library-job';
 import type { PlannedLoanDismissalRepository } from '../services/planned-loan-dismissal-repository';
 import {
   DuplicatePlannedLoanError,
@@ -35,11 +35,7 @@ import type {
   SyncResponse,
   SyncSummary,
 } from '../types';
-import {
-  KAKAO_LOOKUP_CONCURRENCY,
-  OWNER_USER_ID,
-  parsePublication,
-} from '../utils';
+import { KAKAO_LOOKUP_CONCURRENCY, parsePublication } from '../utils';
 import { normalizeKstDate } from '../utils/date';
 
 type SyncStatus = 'added' | 'updated' | 'unchanged';
@@ -98,16 +94,15 @@ function classifySyncError(error: unknown): {
 
 /**
  * Core sync logic - can be called from HTTP handler or cron.
- * The library credentials are the owner's, so every write lands on the owner.
  */
 export async function syncBooksCore(
   env: Env,
-  job = createOwnerLibraryJob(env),
+  job: ReturnType<typeof createLibraryJob>,
 ): Promise<SyncSummary> {
   const client = await job.client();
   let success = false;
   try {
-    const summary = await syncOwnerBooks(env, client, job);
+    const summary = await syncAccountBooks(env, client, job);
     success = true;
     return summary;
   } finally {
@@ -115,16 +110,16 @@ export async function syncBooksCore(
   }
 }
 
-async function syncOwnerBooks(
+async function syncAccountBooks(
   env: Env,
   libraryClient: LibraryClient,
-  job: ReturnType<typeof createOwnerLibraryJob>,
+  job: ReturnType<typeof createLibraryJob>,
 ): Promise<SyncSummary> {
-  const userId = OWNER_USER_ID;
+  const { userId } = job;
 
   const kakaoClient = createKakaoClient(env.KAKAO_REST_API_KEY);
-  const bookRepository = createBookRepository(env.DB, job.id);
-  const plannedLoanRepository = createPlannedLoanRepository(env.DB, job.id);
+  const bookRepository = createBookRepository(env.DB, job);
+  const plannedLoanRepository = createPlannedLoanRepository(env.DB, job);
   const plannedLoanDismissalRepository = createPlannedLoanDismissalRepository(
     env.DB,
   );
@@ -286,9 +281,12 @@ export async function syncRequestBooksToPlannedLoans(
 /**
  * Handle library-DB synchronization (HTTP endpoint)
  */
-export async function handleSyncBooks(env: Env): Promise<Response> {
+export async function handleSyncBooks(
+  env: Env,
+  userId: number,
+): Promise<Response> {
   try {
-    const summary = await syncBooksCore(env);
+    const summary = await syncBooksCore(env, createLibraryJob(env, userId));
 
     console.log('[SyncHandler] Sync completed with summary:', summary);
 
