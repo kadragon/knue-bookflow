@@ -58,6 +58,7 @@ describe('handlePracticeDraw', () => {
     const response = await handlePracticeDraw(baseEnv, USER_ID, makeRequest());
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     const body = await response.json<{ note: unknown; book: unknown }>();
     expect(body).toHaveProperty('note');
     expect(body).toHaveProperty('book');
@@ -77,6 +78,7 @@ describe('handlePracticeDraw', () => {
     const response = await handlePracticeDraw(baseEnv, USER_ID, makeRequest());
 
     expect(response.status).toBe(404);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
     const body = await response.json<{ error: string }>();
     expect(body.error).toBeTruthy();
   });
