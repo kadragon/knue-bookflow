@@ -1,7 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewBooksResponse } from '../../types';
 import { parsePublication } from '../../utils';
 import { handleNewBooksApi } from '../new-books-handler';
+
+const mockSejong = vi.hoisted(() => vi.fn());
+vi.mock('../../services/sejong-catalog', () => ({
+  fetchSejongCatalog: mockSejong,
+}));
 
 // Mock services
 const mockGetNewBooks = vi.fn();
@@ -46,6 +51,78 @@ describe('New Books Handler', () => {
   });
 
   describe('handleNewBooksApi', () => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it.each([30, 60, 90])(
+      'pages Sejong for %i days and passes through opaque IDs',
+      async (days) => {
+        const items = [
+          { library: 'sejong', id: 'KMO000000001', availability: null },
+        ];
+        mockSejong.mockResolvedValueOnce({ items, totalCount: 11 });
+        const response = await handleNewBooksApi(
+          new Request(
+            `http://localhost/api/new-books?library=sejong&days=${days}&max=10&offset=10`,
+          ),
+        );
+        expect(mockSejong).toHaveBeenCalledWith({ days, offset: 10 });
+        expect(mockGetNewBooks).not.toHaveBeenCalled();
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+          items,
+          meta: {
+            count: 1,
+            totalCount: 11,
+            offset: 10,
+            max: 10,
+            days,
+            hasMore: false,
+          },
+        });
+      },
+    );
+
+    it('keeps a verified empty Sejong page distinct from upstream failure', async () => {
+      const request = new Request(
+        'http://localhost/api/new-books?library=sejong',
+      );
+      mockSejong
+        .mockResolvedValueOnce({ items: [], totalCount: 0 })
+        .mockRejectedValueOnce(new Error('raw upstream details'));
+      const empty = await handleNewBooksApi(request);
+      expect(empty.status).toBe(200);
+      expect(await empty.json()).toMatchObject({
+        items: [],
+        meta: { totalCount: 0, hasMore: false },
+      });
+      const failed = await handleNewBooksApi(request);
+      expect(failed.status).toBe(502);
+      expect(await failed.json()).toEqual({
+        error: 'Failed to fetch new books',
+      });
+      expect(mockGetNewBooks).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'library=unknown',
+      'library=sejong&days=180',
+      'library=sejong&max=50',
+      'library=sejong&offset=5',
+      'library=sejong&offset=10abc',
+    ])(
+      'rejects invalid catalog parameters (%s) before fetching',
+      async (params) => {
+        const response = await handleNewBooksApi(
+          new Request(`http://localhost/api/new-books?${params}`),
+        );
+        expect(response.status).toBe(400);
+        expect(mockSejong).not.toHaveBeenCalled();
+        expect(mockGetNewBooks).not.toHaveBeenCalled();
+      },
+    );
+
     it('uses one KST date range for the query and metadata at midnight', async () => {
       vi.useFakeTimers();
       try {
@@ -175,7 +252,7 @@ describe('New Books Handler', () => {
 
     it('should respect days and max parameters', async () => {
       const request = new Request(
-        'http://localhost/api/new-books?days=60&max=10',
+        'http://localhost/api/new-books?library=knue&days=60&max=10',
       );
       mockGetNewBooks.mockResolvedValue({
         success: true,
