@@ -103,6 +103,21 @@ describe('PracticePage: daily sheet', () => {
     await screen.findByText(/새 날의 문장/);
   });
 
+  it('blocks retry while redrawing after a failed load', async () => {
+    openPage();
+    await answer(TODAY, { error: 'offline' }, 500);
+    const retry = await button('다시 시도');
+    fireEvent.click(await button('다시 뽑기'));
+    fireEvent.click(retry);
+    expect(sent()).toEqual([`GET ${REDRAW}`]);
+
+    await answer(REDRAW, sheet(redrawn));
+    await screen.findByText(/다시 뽑은 문장/);
+    // The failed query is invalidated, so it refreshes after the redraw.
+    await answer(TODAY, sheet(redrawn));
+    expect(sent()).toEqual([]);
+  });
+
   it('clears the previous sheet when a redraw finds no notes', async () => {
     await openFirstDay();
     fireEvent.click(await button('다시 뽑기'));
