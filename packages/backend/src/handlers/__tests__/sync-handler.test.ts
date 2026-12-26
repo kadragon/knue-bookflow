@@ -283,7 +283,11 @@ describe('processCharge', () => {
         );
         const otherLoan = createBookRecord(createMockCharge());
         await repository.saveBook(2, otherLoan);
-        const sejong = { ...otherLoan, library: 'sejong' as const };
+        const sejong = {
+          ...otherLoan,
+          library: 'sejong' as const,
+          title: 'Sejong Book',
+        };
         await repository.saveBook(OWNER_USER_ID, sejong);
         const client = createMockKakaoClient(null);
         vi.mocked(client.lookupByIsbn).mockImplementationOnce(async () => {
@@ -321,11 +325,12 @@ describe('processCharge', () => {
         );
         expect(
           await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
-        ).toEqual(
-          returned
+        ).toEqual([
+          { title: sejong.title, dueDate: sejong.due_date },
+          ...(returned
             ? []
-            : [{ title: mockKakaoResponse.title, dueDate: latest.dueDate }],
-        );
+            : [{ title: mockKakaoResponse.title, dueDate: latest.dueDate }]),
+        ]);
       } finally {
         db.close();
       }
@@ -1234,10 +1239,18 @@ describe('syncBooksCore return reconciliation', () => {
       await repository.saveBook(OWNER_USER_ID, {
         ...sameId,
         library: 'sejong',
+        title: 'Sejong Book',
       });
-      expect(
-        await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
-      ).toHaveLength(2);
+      const sejongEvent = { title: 'Sejong Book', dueDate: sameId.due_date };
+      const activeEvent = {
+        title: active.biblio.titleStatement,
+        dueDate: active.dueDate,
+      };
+      expect(await repository.findLoansDueForReturn(OWNER_USER_ID, 1)).toEqual([
+        sejongEvent,
+        activeEvent,
+        { title: returned.biblio.titleStatement, dueDate: returned.dueDate },
+      ]);
       vi.mocked(createBookRepository).mockReturnValueOnce(repository);
       mockLibraryClient.login.mockResolvedValue(undefined);
       mockLibraryClient.getCharges.mockResolvedValue([active]);
@@ -1272,9 +1285,10 @@ describe('syncBooksCore return reconciliation', () => {
       ).toMatchObject({
         discharge_date: '2025-01-23 15:00:00',
       });
-      expect(
-        await repository.findLoansDueForReturn(OWNER_USER_ID, 1),
-      ).toHaveLength(1);
+      expect(await repository.findLoansDueForReturn(OWNER_USER_ID, 1)).toEqual([
+        sejongEvent,
+        activeEvent,
+      ]);
       expect(
         await repository.findByChargeId(OWNER_USER_ID, 'knue', '98'),
       ).toMatchObject({ discharge_date: null });

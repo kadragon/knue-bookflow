@@ -5,6 +5,7 @@
  * Worker router, handlers and repositories over the migrated schema.
  */
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   afterEach,
@@ -147,6 +148,143 @@ function scalar(sql: string): unknown {
   const row = db.prepare(sql).get() as Record<string, unknown> | undefined;
   return row ? Object.values(row)[0] : undefined;
 }
+
+describe('personal calendar subscriptions', () => {
+  const settings = '/api/calendar-feed';
+  const feed = '/api/calendar.ics';
+  const legacy = 'synthetic-legacy';
+  const read = (token: string) => call(`${feed}?token=${token}`);
+  const issue = async (as: string, replace = false) => {
+    const response = await call(settings, {
+      as,
+      method: 'PUT',
+      body: { replace },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    const { url } = (await response.json()) as { url: string };
+    expect(url).toMatch(
+      /^https:\/\/book\.example\.com\/api\/calendar\.ics\?token=[\w-]+$/,
+    );
+    return new URL(url).searchParams.get('token') as string;
+  };
+
+  beforeEach(() => {
+    env.CALENDAR_FEED_TOKEN = legacy;
+    vi.stubGlobal('crypto', {
+      getRandomValues: crypto.getRandomValues.bind(crypto),
+      subtle: {
+        digest: crypto.subtle.digest.bind(crypto.subtle),
+        sign: crypto.subtle.sign.bind(crypto.subtle),
+        verify: crypto.subtle.verify.bind(crypto.subtle),
+        importKey: crypto.subtle.importKey.bind(crypto.subtle),
+        timingSafeEqual: (a: ArrayBuffer, b: ArrayBuffer) =>
+          timingSafeEqual(new Uint8Array(a), new Uint8Array(b)),
+      },
+    });
+  });
+
+  it('uses verified identity for writes and never returns a stored URL', async () => {
+    for (const method of ['GET', 'PUT', 'DELETE']) {
+      expect((await call(settings, { method })).status).toBe(401);
+    }
+    const status = async (as: string) => (await call(settings, { as })).json();
+    expect(await status(MEMBER)).toEqual({ active: false });
+    expect(
+      (
+        await call(settings, {
+          as: MEMBER,
+          method: 'PUT',
+          body: { replace: false, userId: OWNER_ID },
+        })
+      ).status,
+    ).toBe(400);
+    const token = await issue(MEMBER);
+    expect(await status(MEMBER)).toEqual({ active: true });
+    expect(await status(ADMIN)).toEqual({ active: false });
+    const digest = createHash('sha256').update(token).digest('base64');
+    expect(db.prepare('SELECT * FROM calendar_feeds').all()).toEqual([
+      { user_id: MEMBER_ID, token_digest: digest },
+    ]);
+    expect(() =>
+      db
+        .prepare(
+          'INSERT INTO calendar_feeds (user_id, token_digest) VALUES (1, ?)',
+        )
+        .run(digest),
+    ).toThrow(/UNIQUE/);
+    expect(
+      (
+        await call(settings, {
+          as: MEMBER,
+          method: 'PUT',
+          body: { replace: false },
+        })
+      ).status,
+    ).toBe(409);
+    expect((await read(token)).status).toBe(200);
+    await call(`${settings}?userId=2`, { as: ADMIN, method: 'DELETE' });
+    expect((await read(token)).status).toBe(200);
+  });
+
+  it('isolates both libraries and immediately invalidates replaced and revoked URLs', async () => {
+    db.exec(`INSERT INTO books (user_id, library, charge_id, title, charge_date, due_date, discharge_date, renew_count, is_renewable)
+      VALUES (1, 'sejong', 'c-1', 'Owner Sejong', '2026-11-01', '2026-11-30', NULL, 0, NULL),
+             (2, 'sejong', 'c-1', 'Member Sejong', '2026-11-01', '2026-11-30', NULL, 0, 1),
+             (2, 'sejong', 'c-2', 'Returned', '2026-11-01', '2026-11-30', '2026-11-02', 0, NULL),
+             (2, 'knue', 'c-2', 'Renewable', '2026-11-01', '2026-11-30', NULL, 0, 1)`);
+    const owner = await issue(ADMIN);
+    const member = await issue(MEMBER);
+    for (const token of [legacy, owner, member]) {
+      const reader = token === member ? 'Member' : 'Owner';
+      const response = await read(token);
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      const ics = await response.text();
+      expect(ics).toContain(
+        `SUMMARY:2권 반납\r\nDESCRIPTION:${reader} Book\\n${reader} Sejong\r\n`,
+      );
+      expect(ics).not.toMatch(/Returned|Renewable/);
+      expect(
+        (await call(`${feed}?token=${token}&token=${member}`)).status,
+      ).toBe(404);
+    }
+    const next = await issue(MEMBER, true);
+    expect(next).not.toBe(member);
+    const old = await read(member);
+    expect(old.status).toBe(404);
+    expect(old.headers.get('Cache-Control')).toBe('private, no-store');
+    expect((await read(next)).status).toBe(200);
+    expect(
+      await (await call(settings, { as: MEMBER, method: 'DELETE' })).json(),
+    ).toEqual({ active: false });
+    expect((await read(next)).status).toBe(404);
+    expect((await read(owner)).status).toBe(200);
+    await call(settings, { as: ADMIN, method: 'DELETE' });
+    expect((await read(owner)).status).toBe(404);
+    expect((await read(legacy)).status).toBe(200);
+    const newOwner = await issue(ADMIN);
+    delete env.CALENDAR_FEED_TOKEN;
+    expect((await read(legacy)).status).toBe(404);
+    expect((await read(newOwner)).status).toBe(200);
+  });
+
+  it('keeps private URLs out of logs and error responses even on lookup failure', async () => {
+    const token = await issue(MEMBER);
+    const url = `${feed}?token=${token}`;
+    vi.spyOn(env.DB, 'prepare').mockImplementation(() => {
+      throw new Error(url);
+    });
+    const response = await read(token);
+    expect(response.status).toBe(500);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.text()).not.toContain(token);
+    for (const log of [console.log, console.warn, console.error]) {
+      expect(vi.mocked(log).mock.calls.flat().map(String).join()).not.toContain(
+        token,
+      );
+    }
+  });
+});
 
 describe('Access authentication at the Worker boundary', () => {
   it.each([

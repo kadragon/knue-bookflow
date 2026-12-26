@@ -26,20 +26,15 @@ Bun 워크스페이스 하나에서 세 패키지를 관리합니다.
 | 책 검색                              | `KAKAO_REST_API_KEY`                              |
 | Telegram 알림                        | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`          |
 | Cloudflare Access 인증과 관리자 지정 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAIL` |
-| 반납 일정 구독(선택)                 | `CALENDAR_FEED_TOKEN`                             |
+| 소유자의 기존 반납 일정 구독(선택)   | `CALENDAR_FEED_TOKEN`                             |
 
 ## 반납 일정 구독
 
-마지막 동기화 시점에 대출 중인 책을 한국 시각 기준 반납일별로 묶어 종일 일정으로 표시합니다. 일정 제목은 `N권 반납`이고 설명에는 책 제목이 나옵니다. 도서관에서 연장을 허용하지 않은 책과 연장 횟수를 모두 쓴 책도 일정에 나옵니다.
+**설정 → 도서관 계정 → 반납 일정 구독**에서 **구독 주소 발급**을 누르고 창을 닫기 전에 주소를 복사하세요. Google Calendar 웹에서 **Other calendars → + → From URL**을 선택해 붙여 넣으면 됩니다. 변경 사항이 보이기까지 몇 시간이 걸릴 수 있습니다.
 
-```bash
-openssl rand -hex 32
-bun run --cwd packages/backend wrangler secret put CALENDAR_FEED_TOKEN
-```
+한국교원대학교 도서관에서 빌린 책은 연장할 수 없거나 연장 횟수를 모두 썼을 때만 일정에 표시됩니다. 국립세종도서관에서 빌린 책은 서재에 기록된 미반납 도서가 모두 포함됩니다. 한국 시각 기준으로 반납일이 같은 책은 `N권 반납`이라는 종일 일정 하나로 묶이고 설명에 책 제목이 나옵니다.
 
-Wrangler가 값을 요청하면 첫 명령으로 만든 토큰을 붙여 넣습니다. Google이 일정을 가져갈 수 있도록 [운영 안내서](docs/runbook.md#loan-due-date-calendar)에 따라 Cloudflare Access에서 `/api/calendar.ics` 경로만 로그인 예외로 지정하세요.
-
-Google Calendar 웹에서 **Other calendars → + → From URL**을 선택하고 `https://book.kadragon.work/api/calendar.ics?token=<CALENDAR_FEED_TOKEN>`의 자리표시자를 실제 토큰으로 바꿔 입력합니다. 구독 주소에는 토큰이 들어 있으므로 공유하지 마세요. Google이 자체 주기로 일정을 갱신하므로 변경 사항이 보이기까지 몇 시간이 걸릴 수 있습니다.
+주소를 아는 사람은 책 제목과 반납일을 볼 수 있습니다. 주소를 잃어버리거나 다른 사람에게 노출했다면 재발급 후 다시 구독하세요. 재발급하거나 폐기하면 이전 개인 주소는 즉시 사용할 수 없습니다. 소유자의 기존 구독 주소는 [운영 안내서](docs/runbook.md#loan-due-date-calendar)에 따라 별도로 전환합니다.
 
 ## 구현 방식
 
