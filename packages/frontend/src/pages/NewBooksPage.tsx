@@ -24,7 +24,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { getNewBooks, type NewBookItem, type NewBooksResponse } from '../api';
 import { BookDetailModal } from '../components/BookDetailModal';
 import { FeedbackSnackbar } from '../components/FeedbackSnackbar';
@@ -237,6 +237,7 @@ export default function NewBooksPage() {
     refetch,
     fetchNextPage,
     hasNextPage,
+    isFetching,
     isFetchingNextPage,
   } = useNewBooks(days, 50);
   const {
@@ -246,30 +247,22 @@ export default function NewBooksPage() {
     closeFeedback,
   } = usePlannedLoanMutation();
 
-  // Infinite scroll observer
-  const observerRef = useRef<IntersectionObserver | null>(null);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  // Filtering can unmount the trigger without changing the query.
+  const observeLoadMore = useCallback(
+    (trigger: HTMLDivElement | null) => {
+      if (!trigger || isFetching || isError) return;
 
-  useEffect(() => {
-    if (observerRef.current) observerRef.current.disconnect();
-
-    observerRef.current = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
-          fetchNextPage();
-        }
-      },
-      { threshold: 0.1 },
-    );
-
-    if (loadMoreRef.current) {
-      observerRef.current.observe(loadMoreRef.current);
-    }
-
-    return () => {
-      if (observerRef.current) observerRef.current.disconnect();
-    };
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+      const observer = new IntersectionObserver(
+        ([entry]) => {
+          if (entry.isIntersecting) void fetchNextPage();
+        },
+        { threshold: 0.1 },
+      );
+      observer.observe(trigger);
+      return () => observer.disconnect();
+    },
+    [fetchNextPage, isFetching, isError],
+  );
 
   // Merge all pages data
   const allBooks = useMemo(() => {
@@ -400,7 +393,7 @@ export default function NewBooksPage() {
             {/* Infinite scroll trigger */}
             {hasNextPage && (
               <Box
-                ref={loadMoreRef}
+                ref={observeLoadMore}
                 sx={{ display: 'flex', justifyContent: 'center', py: 4 }}
               >
                 {isFetchingNextPage && <CircularProgress />}

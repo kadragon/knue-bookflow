@@ -1,0 +1,87 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import NewBooksPage from './NewBooksPage';
+
+function page(offset: number) {
+  return Response.json({
+    items: [
+      {
+        id: offset + 1,
+        title: `Book ${offset}`,
+        author: 'Author',
+        branchVolumes: [],
+      },
+    ],
+    meta: { offset, max: 50, totalCount: 51, hasMore: offset === 0 },
+  });
+}
+
+function renderPage() {
+  let reveal: (() => void) | undefined;
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(
+        private callback: (entries: { isIntersecting: boolean }[]) => void,
+      ) {}
+      observe(target: Element) {
+        reveal = () => {
+          if (target.isConnected) this.callback([{ isIntersecting: true }]);
+        };
+      }
+      disconnect() {
+        reveal = undefined;
+      }
+    },
+  );
+  const fetchPage = vi.fn().mockResolvedValueOnce(page(0));
+  vi.stubGlobal('fetch', fetchPage);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <NewBooksPage />
+    </QueryClientProvider>,
+  );
+  return { fetchPage, scrollToEnd: () => reveal?.() };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+it('loads the next page after clearing a filter that hid all cards', async () => {
+  const { fetchPage, scrollToEnd } = renderPage();
+  fetchPage.mockResolvedValueOnce(page(50));
+  await screen.findByText('Book 0');
+  const search = screen.getByRole('textbox');
+  fireEvent.change(search, { target: { value: 'missing' } });
+  expect(screen.queryByText('Book 0')).toBeNull();
+  fireEvent.change(search, { target: { value: '' } });
+  scrollToEnd();
+  await screen.findByText('Book 50');
+  expect(screen.getByText('Book 0')).toBeTruthy();
+  scrollToEnd();
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+});
+
+it('stops automatic pagination after a failure and resumes after refresh', async () => {
+  const { fetchPage, scrollToEnd } = renderPage();
+  fetchPage
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(page(0))
+    .mockResolvedValueOnce(page(50));
+  await screen.findByText('Book 0');
+  scrollToEnd();
+  await screen.findByRole('alert');
+  expect(screen.getByText('Book 0')).toBeTruthy();
+  scrollToEnd();
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole('button', { name: '신착 도서 새로고침' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  scrollToEnd();
+  await screen.findByText('Book 50');
+  expect(fetchPage).toHaveBeenCalledTimes(4);
+});
