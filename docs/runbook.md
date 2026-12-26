@@ -100,19 +100,34 @@ Manual fallback (only if the auto-deploy is unavailable): `git pull && bun insta
 
 ## Secrets
 
-Set via Wrangler. Never commit values.
+Set secrets as Worker bindings. Never commit values.
 
-| Secret                | Used by                        |
-| --------------------- | ------------------------------ |
-| `LIBRARY_USER_ID`     | KNUE Pyxis login               |
-| `LIBRARY_PASSWORD`    | KNUE Pyxis login               |
-| `KAKAO_REST_API_KEY`  | Kakao book search (metadata)   |
-| `TELEGRAM_BOT_TOKEN`  | Telegram due-soon broadcast    |
-| `TELEGRAM_CHAT_ID`    | Default broadcast target       |
-| `CALENDAR_FEED_TOKEN` | Loan calendar URL (optional)   |
-| `ACCESS_TEAM_DOMAIN`  | Cloudflare Access JWT issuer   |
-| `ACCESS_AUD`          | Cloudflare Access JWT audience |
-| `ADMIN_EMAIL`         | Owner (admin) identity         |
+### KNUE account rollout (operator only)
+
+Before merging, keep both legacy login bindings in place and complete these steps.
+
+1. Generate 32 cryptographically random bytes privately in a password manager. Encode them as exactly 64 hexadecimal characters, without a prefix or whitespace. Never put the value in a command, log, file, ticket or pull request.
+2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Add → Secret**. Enter `LIBRARY_CREDENTIAL_KEY_V1` and the generated value. Deploy the secret to the current Worker. Reopen the settings and verify the binding name and Secret type without exposing the value.
+3. Apply `0027_library_accounts.sql` manually to production D1 before merging. Check the pending list first and apply only the approved migration. Verify the migration record and the single initial owner KNUE row in `legacy` state. The migration adds a table and leaves the deployed Worker's tables intact. Merging automatically deploys the Worker.
+
+After deployment, the owner privately registers through **설정 → 도서관 계정**. A verified save permanently retires fallback for that account, including after disconnect, rejection or a key error. Confirm a new successful sync in the connected card after **갱신** before retiring both legacy bindings and fallback code in a separate change. Leave `CALENDAR_FEED_TOKEN` intact. After registration, fix forward instead of rolling back to a Worker that ignores cutover or suspension. Preserve the table, including disconnected rows, and all keys.
+
+For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using the same private process. Never overwrite V1. Deploy support for writing the new version while retaining reads by stored version. Re-encrypt each remaining credential inside the Worker with a fresh IV, guarding against concurrent edits and disconnects. Verify each new record by decrypting it with the new key and comparing in memory. Retain all old keys until verification succeeds and no stored credential uses an old version. This release writes V1 and does not run a rotation automatically.
+
+### Worker bindings
+
+| Secret                      | Used by                        |
+| --------------------------- | ------------------------------ |
+| `LIBRARY_CREDENTIAL_KEY_V1` | KNUE credential encryption     |
+| `LIBRARY_USER_ID`           | Legacy owner login only        |
+| `LIBRARY_PASSWORD`          | Legacy owner login only        |
+| `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
+| `TELEGRAM_BOT_TOKEN`        | Telegram due-soon broadcast    |
+| `TELEGRAM_CHAT_ID`          | Default broadcast target       |
+| `CALENDAR_FEED_TOKEN`       | Loan calendar URL (optional)   |
+| `ACCESS_TEAM_DOMAIN`        | Cloudflare Access JWT issuer   |
+| `ACCESS_AUD`                | Cloudflare Access JWT audience |
+| `ADMIN_EMAIL`               | Owner (admin) identity         |
 
 ```bash
 bun run --cwd packages/backend wrangler secret put TELEGRAM_BOT_TOKEN
@@ -126,7 +141,7 @@ Cloudflare Access signs users in at the edge. The Worker then verifies the `Cf-A
 
 - `ADMIN_EMAIL` maps to the owner, user id 1. Every row that existed before per-user separation belongs to that user.
 - Any other identity gets its own `users` row on first sign-in. Books, notes, planned loans, dismissals and book requests are scoped to that row. Another user's ids return 404, or `{"success": false}` on delete.
-- Library sync, renewal, the cron pipeline, Telegram alerts and the calendar feed use the single `LIBRARY_USER_ID` account and act on the owner's data only. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Other users have no library loans, so they have no books and therefore no notes. Their planned loans and book requests are their own.
+- All readers can manage their own KNUE connection. Only the owner's library jobs are active in this rollout. Sync and renewal use the saved KNUE connection or the initial legacy bindings. Telegram alerts and the calendar feed still use the owner's data. `/trigger`, `/api/books/sync` and `/api/cron-runs*` return 403 for anyone but the admin. Their planned loans and book requests are their own.
 - Missing `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` or `ADMIN_EMAIL` makes every `/api/*` request fail with 500. A request that bypasses Access, for example through a `workers.dev` URL, gets 401.
 
 ### Zero Trust configuration
@@ -206,7 +221,7 @@ The feed reads the D1 loan snapshot. During sync, the Worker compares the owner'
 
 **Symptom:** Local dev calls fail at the LibraryClient login step.
 **Cause:** `.dev.vars` missing or wrong credentials.
-**Fix:** Verify `LIBRARY_USER_ID` / `LIBRARY_PASSWORD` in `.dev.vars`; restart `bun run dev`.
+**Fix:** Check the connection state and key binding names. A suspended account needs verified re-entry through settings. Only a legacy account uses `LIBRARY_USER_ID` and `LIBRARY_PASSWORD`.
 
 ### D1 migration fails "table already exists"
 

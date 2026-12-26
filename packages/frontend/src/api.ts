@@ -17,6 +17,7 @@ import type {
   DueStatus,
   ExternalSearchResponse,
   ExternalSearchResultItem,
+  LibraryAccount,
   LoanState,
   NewBookItem,
   NewBooksResponse,
@@ -61,6 +62,7 @@ export type {
   DueStatus,
   ExternalSearchResponse,
   ExternalSearchResultItem,
+  LibraryAccount,
   LoanState,
   NewBookItem,
   NewBooksResponse,
@@ -83,6 +85,35 @@ export const getMe = async (): Promise<{ isAdmin: boolean }> => {
     throw new Error('Failed to load current user');
   }
   return res.json();
+};
+
+export const getLibraryAccounts = async (): Promise<LibraryAccount[]> => {
+  const response = await fetch('/api/library-accounts', { cache: 'no-store' });
+  if (!response.ok) throw new ApiError('Failed to load library accounts');
+  return (await response.json()).accounts;
+};
+
+export const updateKnueAccount = async (
+  credentials: { loginId: string; password: string } | null,
+): Promise<LibraryAccount[]> => {
+  const response = await fetch(
+    '/api/library-accounts/knue',
+    credentials
+      ? {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(credentials),
+          redirect: 'error',
+        }
+      : { method: 'DELETE', redirect: 'error' },
+  );
+  if (!response.ok) {
+    throw new ApiError(
+      'Failed to update library account',
+      String(response.status),
+    );
+  }
+  return (await response.json()).accounts;
 };
 
 export const getBooks = async (): Promise<ApiResponse> => {

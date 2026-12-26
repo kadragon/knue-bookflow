@@ -214,7 +214,6 @@ export class KakaoClient {
       const now = Date.now();
 
       if (documents.length === 0) {
-        console.log(`[KakaoClient] No results found for ISBN: ${cleanIsbn}`);
         isbnCache.set(cleanIsbn, {
           value: null,
           expiresAt: now + this.cacheTtlMs,
@@ -232,7 +231,6 @@ export class KakaoClient {
           .some((part) => variants.includes(part)),
       );
       if (!doc) {
-        console.log(`[KakaoClient] No matching edition for ISBN: ${cleanIsbn}`);
         isbnCache.set(cleanIsbn, {
           value: null,
           expiresAt: now + this.cacheTtlMs,
@@ -246,14 +244,9 @@ export class KakaoClient {
         expiresAt: now + this.cacheTtlMs,
       });
 
-      console.log(`[KakaoClient] Found book: ${bookInfo.title}`);
       return bookInfo;
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Unknown error';
-      console.error(
-        `[KakaoClient] Lookup failed for ISBN ${cleanIsbn}: ${errorMessage}`,
-      );
+      console.error('[KakaoClient] Lookup failed');
       throw error;
     }
   }
