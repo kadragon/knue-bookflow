@@ -79,6 +79,117 @@ describe('deriveBookViewModel', () => {
     },
   );
 
+  describe('Sejong copy grouping', () => {
+    const sejongLoan = (
+      id: number,
+      chargeDate: string,
+      volume: string,
+      callNumber: string,
+      overrides: Partial<BookRecord> = {},
+    ): BookRecord => ({
+      ...base,
+      id,
+      library: 'sejong',
+      isbn: '',
+      charge_id: `SH1_KMO100000001:${chargeDate}:${JSON.stringify([volume, callNumber])}`,
+      charge_date: chargeDate,
+      ...overrides,
+    });
+    const shelf = (records: BookRecord[]) =>
+      buildBookShelfView(1, records, {
+        countNotesForBookIds: async () => new Map(),
+      });
+
+    it.each([
+      { difference: 'volume', second: ['2', 'F1'], isbn: '' },
+      { difference: 'volume', second: ['2', 'F1'], isbn: base.isbn },
+      { difference: 'call number', second: ['1', 'F1=2'], isbn: '' },
+      { difference: 'call number', second: ['1', 'F1=2'], isbn: base.isbn },
+    ])(
+      'shows both loans and their dates when the $difference differs with ISBN "$isbn"',
+      async ({ second: [volume, callNumber], isbn }) => {
+        const items = await shelf([
+          sejongLoan(1, '2025-11-01', '1', 'F1', {
+            isbn,
+            due_date: '2025-11-10',
+          }),
+          sejongLoan(2, '2025-11-05', volume, callNumber, {
+            isbn,
+            due_date: '2025-11-12',
+          }),
+        ]);
+        expect(items).toHaveLength(2);
+        expect(items).toMatchObject([
+          {
+            dbId: 2,
+            chargeDate: '2025-11-05',
+            dueDate: '2025-11-12',
+            loanOrdinal: 1,
+          },
+          {
+            dbId: 1,
+            chargeDate: '2025-11-01',
+            dueDate: '2025-11-10',
+            loanOrdinal: 1,
+          },
+        ]);
+      },
+    );
+
+    it.each(['', base.isbn])(
+      'counts repeat loans of one copy when the later ISBN is "%s"',
+      async (isbn) => {
+        const items = await shelf([
+          sejongLoan(1, '2025-11-01', '1', 'F1'),
+          sejongLoan(2, '2025-11-15', '1', 'F1', { isbn }),
+        ]);
+        expect(items).toHaveLength(1);
+        expect(items[0]).toMatchObject({
+          dbId: 2,
+          chargeDate: '2025-11-15',
+          loanOrdinal: 2,
+        });
+      },
+    );
+
+    it('keeps grouping KNUE loans by ISBN whatever the charge ID holds', async () => {
+      const items = await shelf([
+        sejongLoan(1, '2025-11-01', '1', 'F1', {
+          library: 'knue',
+          isbn: base.isbn,
+        }),
+        sejongLoan(2, '2025-11-15', '2', 'F2', {
+          library: 'knue',
+          isbn: base.isbn,
+        }),
+      ]);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ dbId: 2, loanOrdinal: 2 });
+    });
+  });
+
+  it.each([
+    ['2025-11-24 14:59:59', '2025-11-25', false],
+    ['2025-11-24 15:00:00', '2025-11-25', true],
+    ['2025-11-26 00:00:00', '2025-11-25', true],
+    ['2025-11-24 15:00:00', '2025-11-26', false],
+  ] as const)(
+    'checks KST import time %s and due date %s for a Sejong return',
+    (created_at, due_date, expected) => {
+      const record = {
+        ...base,
+        created_at,
+        due_date,
+        discharge_date: '2025-11-25',
+      };
+      expect(
+        deriveBookViewModel({ ...record, library: 'sejong' }).showReturnDate ??
+          false,
+      ).toBe(expected);
+      expect(deriveBookViewModel(record).showReturnDate).toBeUndefined();
+    },
+  );
+
   it('flags overdue when due date is in the past (KST aware)', () => {
     const view = deriveBookViewModel(base, 0, new Date('2025-11-27T00:00:00Z'));
     expect(view.dueStatus).toBe('overdue');

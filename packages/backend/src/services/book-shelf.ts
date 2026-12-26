@@ -39,6 +39,14 @@ function bookGroupingKey(record: BookRecord): string {
     return `manual:${record.charge_id}`;
   }
   const library = record.library ?? 'knue';
+  if (library === 'sejong') {
+    // The charge ID is recordKey:date:[volume,callNumber]. Drop the date so
+    // repeats of one copy match even when only some rows have an ISBN.
+    const copy = /^([^:]+):\d{4}-\d{2}-\d{2}:(\[.*\])$/.exec(record.charge_id);
+    if (copy) {
+      return `sejong:copy:${copy[1]}:${copy[2]}`;
+    }
+  }
   const isbn = normalizeIsbn(record.isbn);
   if (isbn) {
     return `${library}:isbn:${isbn}`;
@@ -105,6 +113,14 @@ export function deriveBookViewModel(
     source === 'library'
       ? (normalizeKstDate(record.due_date) ?? record.due_date)
       : record.due_date;
+  // Sejong history uses the return day as its required due date. A row
+  // created before that KST day was already on loan, even for an exact
+  // on-time return. Same-day imports can only confirm the return date.
+  const showReturnDate =
+    record.library === 'sejong' &&
+    record.discharge_date === dueDate &&
+    (!record.created_at ||
+      (normalizeKstDate(`${record.created_at}Z`) ?? dueDate) >= dueDate);
   const daysLeft = hasDueDate
     ? computeDaysLeft(dueDate, now, offsetMinutes)
     : 0;
@@ -135,6 +151,7 @@ export function deriveBookViewModel(
     pubDate: record.pub_date,
     chargeDate: record.charge_date,
     dueDate,
+    ...(showReturnDate && { showReturnDate }),
     dischargeDate: record.discharge_date ?? null,
     renewCount: record.renew_count,
     daysLeft,

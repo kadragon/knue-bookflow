@@ -95,6 +95,34 @@ describe('BookDetailPage optimistic read-status', () => {
     );
   }
 
+  it.each([
+    { dischargeDate: '2025-02-09', showReturnDate: true, label: '반납일' },
+    {
+      dischargeDate: '2025-02-09',
+      showReturnDate: false,
+      label: '반납 예정일',
+    },
+    { dischargeDate: null, showReturnDate: false, label: '반납 예정일' },
+  ])(
+    'shows $label for Sejong (placeholder=$showReturnDate, returned=$dischargeDate)',
+    async ({ dischargeDate, showReturnDate, label }) => {
+      const book = makeBook({
+        library: 'sejong',
+        loanState: dischargeDate ? 'returned' : 'on_loan',
+        dischargeDate,
+        showReturnDate,
+        dueDate: showReturnDate ? '2025-02-09' : '2025-02-10',
+      });
+      fetchMock.mockImplementation(async () =>
+        Response.json({ book, notes: [] }),
+      );
+      renderDetail();
+      expect(await screen.findByText(label)).toBeDefined();
+      expect(screen.getByText(book.dueDate)).toBeDefined();
+      if (showReturnDate) expect(screen.queryByText('반납 예정일')).toBeNull();
+    },
+  );
+
   it('clears the note draft on a direct switch to another cached book', () => {
     const client = new QueryClient();
     for (const dbId of [1, 2]) {
