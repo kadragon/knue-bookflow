@@ -215,7 +215,7 @@ export default function PlannedLoansPage() {
   });
   const [selectedIsbn, setSelectedIsbn] = useState<string | null>(null);
 
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, isSuccess } = useQuery({
     queryKey: ['planned-loans'],
     queryFn: getPlannedLoans,
     staleTime: 30 * 1000,
@@ -241,7 +241,7 @@ export default function PlannedLoansPage() {
           </Alert>
         )}
 
-        {!isLoading && items.length === 0 && (
+        {isSuccess && items.length === 0 && (
           <Box sx={{ textAlign: 'center', py: 8, color: 'text.secondary' }}>
             <BookmarkAddIcon sx={{ fontSize: 64, opacity: 0.3, mb: 2 }} />
             <Typography variant="h6" gutterBottom>

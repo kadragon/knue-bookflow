@@ -359,6 +359,7 @@ function NoteModal({ book, onClose }: NoteModalProps) {
   // Fetch notes using react-query
   const {
     data: notesData,
+    isSuccess,
     isLoading,
     error: fetchError,
   } = useQuery({
@@ -403,7 +404,12 @@ function NoteModal({ book, onClose }: NoteModalProps) {
           </Alert>
         )}
 
-        <NoteEditor editor={editor} notes={notes} isLoading={isLoading} />
+        <NoteEditor
+          editor={editor}
+          notes={notes}
+          isLoading={isLoading}
+          showEmptyState={isSuccess}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -530,7 +536,7 @@ function ShelfStats({
 
 function BookshelfPage() {
   const navigate = useNavigate();
-  const { data, isLoading, isError } = useBooks();
+  const { data, isLoading, isError, isSuccess } = useBooks();
   const me = useQuery({ queryKey: ['me'], queryFn: getMe });
   const canTriggerRenewal =
     me.isSuccess && me.fetchStatus === 'idle' && me.data?.isAdmin === true;
@@ -666,7 +672,7 @@ function BookshelfPage() {
           />
         )}
 
-        {!isLoading && filtered.length === 0 ? (
+        {isSuccess && filtered.length === 0 ? (
           <EmptyState />
         ) : (
           <Box
