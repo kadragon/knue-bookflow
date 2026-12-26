@@ -347,9 +347,9 @@ export async function processCharge(
     try {
       await bookRepository.saveBook(userId, record, null);
     } catch (error) {
-      // Another sync inserted this loan during metadata lookup.
-      if (error instanceof DuplicateLibraryLoanError) return 'unchanged';
-      throw error;
+      if (!(error instanceof DuplicateLibraryLoanError)) throw error;
+      const renewed = await bookRepository.applyNewerRenewal(userId, record);
+      return renewed ? 'updated' : 'unchanged';
     }
 
     return 'added';
