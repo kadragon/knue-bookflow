@@ -231,6 +231,40 @@ describe('drawPracticeNote', () => {
     }
   });
 
+  it.each([true, false])(
+    'handles deletion before recording (survivor: %s)',
+    async (hasSurvivor) => {
+      const remaining = hasSurvivor
+        ? [createCandidate({ note: { id: 2 } })]
+        : [];
+      const repo = makeFakeRepo(remaining);
+      vi.mocked(repo.getNoteCandidates).mockResolvedValueOnce([
+        createCandidate({ note: { id: 1 } }),
+        ...remaining,
+      ]);
+      vi.mocked(repo.incrementSendCount).mockResolvedValueOnce(false);
+
+      const result = await drawPracticeNote(baseEnv as never, USER_ID, {
+        repository: repo,
+        now: KST_TODAY_UTC,
+        randomFn: () => 0,
+      });
+
+      expect(result).toBe(remaining[0] ?? null);
+      expect(repo.incrementSendCount).toHaveBeenCalledTimes(
+        hasSurvivor ? 2 : 1,
+      );
+      if (hasSurvivor) {
+        expect(repo.incrementSendCount).toHaveBeenLastCalledWith(
+          USER_ID,
+          2,
+          KST_TODAY_UTC,
+          kstDayStart('2026-06-09').getTime(),
+        );
+      }
+    },
+  );
+
   it('returns null when no candidates exist', async () => {
     const repo = makeFakeRepo([]);
     const deps: NoteSelectionDeps = { repository: repo, now: KST_TODAY_UTC };
