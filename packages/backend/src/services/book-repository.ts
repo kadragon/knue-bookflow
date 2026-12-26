@@ -85,6 +85,10 @@ export class BookRepository {
             is_read = COALESCE(?, is_read),
             cover_url = COALESCE(?, cover_url),
             description = COALESCE(?, description),
+            author = COALESCE(NULLIF(author, ''), ?, author),
+            isbn13 = COALESCE(NULLIF(isbn13, ''), ?, isbn13),
+            publisher = COALESCE(NULLIF(publisher, ''), ?, publisher),
+            pub_date = COALESCE(NULLIF(pub_date, ''), ?, pub_date),
             updated_at = ?
           WHERE user_id = ? AND charge_id = ?`,
         )
@@ -96,6 +100,10 @@ export class BookRepository {
           record.is_read ?? null,
           record.cover_url ?? null,
           record.description ?? null,
+          record.author || null,
+          record.isbn13 || null,
+          record.publisher || null,
+          record.pub_date || null,
           now,
           userId,
           record.charge_id,
