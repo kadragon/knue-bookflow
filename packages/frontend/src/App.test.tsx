@@ -6,6 +6,7 @@ import {
 } from '@tanstack/react-query';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1675,6 +1676,20 @@ describe('App Component', () => {
     expect(screen.getByRole('textbox', { name: '도서 검색' })).toHaveProperty(
       'value',
       '소설',
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: '도서 검색' }), {
+      target: { value: '' },
+    });
+    cleanup();
+    renderApp();
+    await screen.findByText(/입력하면 불러온 신착 도서에서 찾아요/);
+    expect(screen.getByRole('textbox', { name: '도서 검색' })).toHaveProperty(
+      'value',
+      '',
+    );
+    expect(screen.getByRole('combobox', { name: '기간' }).textContent).toBe(
+      '최근 30일',
     );
   });
 
