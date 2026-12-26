@@ -95,11 +95,21 @@ export const getLibraryAccounts = async (): Promise<LibraryAccount[]> => {
   return (await response.json()).accounts;
 };
 
-export const updateKnueAccount = async (
+export class SejongLoginError extends ApiError {
+  constructor(
+    public readonly expired: boolean,
+    public readonly responseKind: string,
+  ) {
+    super('Failed to verify Sejong login', '502');
+  }
+}
+
+export const updateLibraryAccount = async (
+  library: Library,
   credentials: { loginId: string; password: string } | null,
 ): Promise<LibraryAccount[]> => {
   const response = await fetch(
-    '/api/library-accounts/knue',
+    `/api/library-accounts/${library}`,
     credentials
       ? {
           method: 'PUT',
@@ -110,6 +120,13 @@ export const updateKnueAccount = async (
       : { method: 'DELETE', redirect: 'error' },
   );
   if (!response.ok) {
+    if (credentials && library === 'sejong' && response.status === 502) {
+      const body = await response.json().catch(() => null);
+      throw new SejongLoginError(
+        body?.error === 'SESSION_EXPIRED',
+        typeof body?.responseKind === 'string' ? body.responseKind : '',
+      );
+    }
     throw new ApiError(
       'Failed to update library account',
       String(response.status),

@@ -1,0 +1,206 @@
+import {
+  Alert,
+  Box,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useState } from 'react';
+import {
+  ApiError,
+  type LibraryAccount,
+  SejongLoginError,
+  updateLibraryAccount,
+} from '../api';
+
+export const libraryAccountsKey = ['library-accounts'];
+const responseLabels = new Map([
+  ['redirect', '다른 페이지로 이동(리디렉션)'],
+  ['html', '웹 페이지(HTML)'],
+  ['script', '스크립트'],
+  ['alert', '알림 창'],
+  ['json', 'JSON 데이터'],
+  ['text', '일반 텍스트'],
+  ['empty', '빈 응답'],
+  ['http-error', 'HTTP 오류'],
+  ['network', '네트워크 오류'],
+]);
+
+export function LibraryAccountActions({
+  library,
+  state,
+}: Pick<LibraryAccount, 'library' | 'state'>) {
+  const sejong = library === 'sejong';
+  const name = sejong ? '국립세종도서관' : '한국교원대학교 도서관';
+  const client = useQueryClient();
+  const [dialog, setDialog] = useState<'edit' | 'disconnect' | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const saved = state === 'connected' || state === 'suspended';
+  const action = saved
+    ? '계정 수정'
+    : state === 'legacy'
+      ? '계정 등록'
+      : '계정 연결';
+  const disconnect = dialog === 'disconnect';
+
+  function close() {
+    setDialog(null);
+    setError('');
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setPending(true);
+    setError('');
+    // Read once from the form so credentials never enter React Query's mutation cache.
+    const form = new FormData(event.currentTarget);
+    event.currentTarget.reset();
+    try {
+      const accounts = await updateLibraryAccount(
+        library,
+        disconnect
+          ? null
+          : {
+              loginId: String(form.get('loginId')).trim(),
+              password: String(form.get('password')),
+            },
+      );
+      await client.cancelQueries({ queryKey: libraryAccountsKey });
+      client.setQueryData(libraryAccountsKey, accounts);
+      close();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (e instanceof SejongLoginError) {
+        const reason = e.expired
+          ? '로그인 상태가 유지되지 않았어요.'
+          : '로그인 여부를 확인하지 못했어요.';
+        const label = responseLabels.get(e.responseKind);
+        setError(
+          label ? `${reason} 로그인 요청 결과는 ${label}입니다.` : reason,
+        );
+      } else if (code === '409') {
+        setError('계정 상태가 바뀌었어요. 창을 닫고 다시 확인해 주세요.');
+        void client.invalidateQueries({ queryKey: libraryAccountsKey });
+      } else if (sejong && code === '400') {
+        setError(
+          '아이디는 영문과 숫자로 3자 이상 입력하고 비밀번호를 확인해 주세요.',
+        );
+      } else if (code === '400' || code === '422') {
+        setError('아이디와 비밀번호를 확인해 주세요.');
+        if (sejong && saved && code === '422')
+          void client.invalidateQueries({ queryKey: libraryAccountsKey });
+      } else if (code === '502') {
+        setError(
+          '로그인 여부를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        );
+      } else {
+        setError(
+          '계정 변경 결과를 확인하지 못했어요. 새로고침 후 상태를 확인해 주세요.',
+        );
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      {sejong && (
+        <Typography variant="body2">
+          대출 기록 동기화는 아직 지원하지 않아요.
+        </Typography>
+      )}
+      {state === 'legacy' && (
+        <Typography variant="body2">
+          계정을 등록하면 기존 로그인 정보는 더 이상 사용하지 않아요. 연결을
+          해제해도 기존 계정으로 돌아가지 않아요.
+        </Typography>
+      )}
+      {state === 'suspended' && (
+        <Alert severity="warning">
+          도서관에서 로그인을 거부했어요. 계정 수정에서 아이디와 비밀번호를 다시
+          입력해 주세요.
+        </Alert>
+      )}
+      <Stack direction="row" spacing={1}>
+        <Button variant="contained" onClick={() => setDialog('edit')}>
+          {action}
+        </Button>
+        {saved && (
+          <Button color="error" onClick={() => setDialog('disconnect')}>
+            연결 해제
+          </Button>
+        )}
+      </Stack>
+      {dialog && (
+        <Dialog
+          open
+          onClose={pending ? undefined : close}
+          fullWidth
+          maxWidth="xs"
+        >
+          <Box component="form" onSubmit={submit}>
+            <DialogTitle>
+              {disconnect ? '도서관 연결을 해제할까요?' : `${name} ${action}`}
+            </DialogTitle>
+            <DialogContent>
+              <Stack spacing={2}>
+                {disconnect ? (
+                  <Typography>
+                    저장한 로그인 정보를 삭제해요. 대출 기록과 노트는 그대로
+                    남아요.
+                  </Typography>
+                ) : (
+                  <>
+                    <Alert severity="info">
+                      BookFlow는 자동 로그인을 위해 아이디와 비밀번호를 암호화해
+                      저장해요. 도서관에 로그인할 때는 BookFlow가 이 정보를
+                      복호화해 사용해요.
+                    </Alert>
+                    <TextField
+                      required
+                      name="loginId"
+                      label="아이디"
+                      autoComplete="username"
+                      disabled={pending}
+                    />
+                    <TextField
+                      required
+                      name="password"
+                      type="password"
+                      label="비밀번호"
+                      autoComplete="current-password"
+                      disabled={pending}
+                    />
+                  </>
+                )}
+                {error && <Alert severity="error">{error}</Alert>}
+              </Stack>
+            </DialogContent>
+            <DialogActions>
+              <Button disabled={pending} onClick={close}>
+                취소
+              </Button>
+              <Button
+                type="submit"
+                variant="contained"
+                color={disconnect ? 'error' : 'primary'}
+                loading={pending}
+              >
+                {disconnect ? '연결 해제' : '로그인 확인 후 저장'}
+              </Button>
+            </DialogActions>
+          </Box>
+        </Dialog>
+      )}
+    </>
+  );
+}

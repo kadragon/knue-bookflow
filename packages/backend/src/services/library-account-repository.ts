@@ -1,4 +1,4 @@
-import type { LibraryAccount } from '@knue-bookflow/shared';
+import type { Library, LibraryAccount } from '@knue-bookflow/shared';
 import { OWNER_USER_ID } from '../utils';
 import type { EncryptedCredentials } from './library-credentials';
 
@@ -35,38 +35,60 @@ export function createLibraryAccountRepository(db: D1Database) {
       // Keep legacy reminders and account diagnostics even if the owner disconnected.
       return [OWNER_USER_ID, ...results.map((row) => row.user_id)];
     },
-    get(userId: number) {
+    get(userId: number, library: Library = 'knue') {
       return db
         .prepare(`SELECT state, revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult
-         FROM library_accounts WHERE user_id = ? AND library = 'knue'`)
-        .bind(userId)
+         FROM library_accounts WHERE user_id = ? AND library = ?`)
+        .bind(userId, library)
         .first<Account>();
     },
-    async save(userId: number, revision: number, value: EncryptedCredentials) {
+    async save(
+      userId: number,
+      library: Library,
+      revision: number,
+      value: EncryptedCredentials,
+    ) {
       // A first registration can race a second registration or a disconnect.
       const result = await db
         .prepare(`INSERT INTO library_accounts
         (user_id, library, state, ciphertext, iv, key_version)
-        VALUES (?, 'knue', 'connected', ?, ?, ?)
+        VALUES (?, ?, 'connected', ?, ?, ?)
         ON CONFLICT(user_id, library) DO UPDATE SET
           state = 'connected', revision = revision + 1, ciphertext = excluded.ciphertext,
           iv = excluded.iv, key_version = excluded.key_version, job_id = NULL, job_expires_at = NULL,
           last_sync_at = NULL, last_sync_result = NULL
         WHERE revision = ?`)
-        .bind(userId, value.ciphertext, value.iv, value.keyVersion, revision)
+        .bind(
+          userId,
+          library,
+          value.ciphertext,
+          value.iv,
+          value.keyVersion,
+          revision,
+        )
         .run();
       return result.meta.changes === 1;
     },
-    async disconnect(userId: number) {
+    async suspendSejong(userId: number, revision: number) {
+      const result = await db
+        .prepare(`UPDATE library_accounts SET state = 'suspended', revision = revision + 1,
+          job_id = NULL, job_expires_at = NULL
+          WHERE user_id = ? AND library = 'sejong' AND revision = ?
+          AND state IN ('connected','suspended')`)
+        .bind(userId, revision)
+        .run();
+      return result.meta.changes === 1;
+    },
+    async disconnect(userId: number, library: Library) {
       await db
         .prepare(`INSERT INTO library_accounts (user_id, library, state)
-        VALUES (?, 'knue', 'disconnected')
+        VALUES (?, ?, 'disconnected')
         ON CONFLICT(user_id, library) DO UPDATE SET
           state = 'disconnected', revision = revision + 1, ciphertext = NULL, iv = NULL,
           key_version = NULL, job_id = NULL, job_expires_at = NULL,
           last_sync_at = NULL, last_sync_result = NULL
         WHERE state <> 'legacy'`)
-        .bind(userId)
+        .bind(userId, library)
         .run();
     },
     // A cancelled HTTP request may never release its lease. Active jobs
