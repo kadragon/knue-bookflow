@@ -43,6 +43,7 @@ describe('scheduled handler', () => {
     }) as unknown as D1Database;
 
   beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn());
     // Create mock environment
     mockEnv = {
       DB: makeDbStub(),
@@ -128,7 +129,9 @@ describe('scheduled handler', () => {
     expect(mockFetch).toHaveBeenCalled();
     expect(mockFetch).toHaveBeenCalledWith(
       expect.stringContaining('sendMessage'),
-      expect.objectContaining({ body: expect.stringContaining('boom') }),
+      expect.objectContaining({
+        body: expect.stringContaining('Library sync failed'),
+      }),
     );
   });
 

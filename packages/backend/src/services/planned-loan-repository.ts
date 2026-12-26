@@ -7,6 +7,7 @@
  */
 
 import type { PlannedLoanRecord } from '../types';
+import { jobGuard } from './library-account-repository';
 
 type NewPlannedLoan = Omit<
   PlannedLoanRecord,
@@ -25,7 +26,13 @@ const PLANNED_LOAN_CONFLICT =
   /UNIQUE constraint failed: planned_loans\.user_id, planned_loans\.library_biblio_id/;
 
 export class PlannedLoanRepository {
-  constructor(private db: D1Database) {}
+  private readonly guard: ReturnType<typeof jobGuard>;
+  constructor(
+    private db: D1Database,
+    jobId?: string,
+  ) {
+    this.guard = jobGuard(jobId);
+  }
 
   async findAll(userId: number): Promise<PlannedLoanRecord[]> {
     const result = await this.db
@@ -100,7 +107,7 @@ export class PlannedLoanRepository {
       mode === 'sync'
         ? `WHERE NOT EXISTS (
            SELECT 1 FROM planned_loan_dismissals WHERE user_id = ? AND library_biblio_id = ?
-         )`
+         ) AND ${this.guard.sql}`
         : '';
     return this.db
       .prepare(
@@ -123,7 +130,9 @@ export class PlannedLoanRepository {
         record.branch_volumes,
         now,
         now,
-        ...(mode === 'sync' ? [userId, record.library_biblio_id] : []),
+        ...(mode === 'sync'
+          ? [userId, record.library_biblio_id, ...this.guard.values]
+          : []),
       )
       .first<PlannedLoanRecord>()
       .catch((error: unknown) => {
@@ -168,7 +177,7 @@ export class PlannedLoanRepository {
       return 0;
     }
 
-    const BATCH_SIZE = 99; // D1 allows 100 bound parameters per query; one is user_id
+    const BATCH_SIZE = 99 - this.guard.values.length; // D1 allows 100 bound parameters per query; one is user_id
     const statements: D1PreparedStatement[] = [];
 
     for (let i = 0; i < libraryBiblioIds.length; i += BATCH_SIZE) {
@@ -177,9 +186,9 @@ export class PlannedLoanRepository {
       statements.push(
         this.db
           .prepare(
-            `DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id IN (${placeholders})`,
+            `DELETE FROM planned_loans WHERE user_id = ? AND library_biblio_id IN (${placeholders})${this.guard.values.length ? ` AND ${this.guard.sql}` : ''}`,
           )
-          .bind(userId, ...chunk),
+          .bind(userId, ...chunk, ...this.guard.values),
       );
     }
 
@@ -190,6 +199,7 @@ export class PlannedLoanRepository {
 
 export function createPlannedLoanRepository(
   db: D1Database,
+  jobId?: string,
 ): PlannedLoanRepository {
-  return new PlannedLoanRepository(db);
+  return new PlannedLoanRepository(db, jobId);
 }

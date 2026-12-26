@@ -19,7 +19,7 @@ Invariants. Violations block commits or fail review.
 
 1. **D1 access only through `services/*-repository.ts`** — Handlers and clients call repositories; no raw `env.DB.prepare(...)` outside the repository layer. Enforced by code review + sweep grep.
 2. **D1 migrations are append-only** — Never edit a committed migration; add the next-numbered file under `packages/backend/migrations/`. Enforced by review.
-3. **Secrets only via Wrangler env binding** — `LIBRARY_USER_ID`, `LIBRARY_PASSWORD`, `KAKAO_REST_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` come from `wrangler secret put`. Hardcoded values rejected by review; `.dev.vars` is gitignored.
+3. **Secrets only via Wrangler env binding** — `LIBRARY_USER_ID`, `LIBRARY_PASSWORD`, `KAKAO_REST_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET` come from `wrangler secret put`. Hardcoded values rejected by review; `.dev.vars` is gitignored. Only encrypted per-user library credentials may reside in D1. All encryption keys and service secrets remain Worker secret bindings.
 4. **Zod validation at API boundaries** — Every handler that parses JSON body or query params validates with a Zod schema before touching repositories. Enforced by review.
 5. **Pre-commit gate is non-negotiable** — `bunx lint-staged && bun run typecheck && bun run test` runs on every commit (simple-git-hooks). Never `--no-verify`. Enforced mechanically by hook.
 

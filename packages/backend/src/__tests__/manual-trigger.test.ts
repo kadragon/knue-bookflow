@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryClient } from '../services/library-client';
 import type { Env } from '../types';
+import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
 const mockLibraryClient = {
   login: vi.fn(),
@@ -44,7 +45,7 @@ vi.mock('../handlers/sync-handler', async (importOriginal) => {
 });
 
 const baseEnv: Env = {
-  DB: {} as D1Database,
+  DB: createSqliteD1(createMigratedDatabase()),
   ASSETS: {} as Fetcher,
   KAKAO_REST_API_KEY: 'test-key',
   LIBRARY_USER_ID: 'test-user',
@@ -59,6 +60,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  baseEnv.DB = createSqliteD1(createMigratedDatabase());
   vi.clearAllMocks();
   mockAuthenticateRequest.mockResolvedValue({
     ok: true,

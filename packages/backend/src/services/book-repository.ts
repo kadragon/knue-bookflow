@@ -1,4 +1,5 @@
 import type { ReadingDates } from '@knue-bookflow/shared';
+import { jobGuard } from './library-account-repository';
 /**
  * Book Repository
  * Data access layer for D1 database operations. Every books query is scoped
@@ -54,7 +55,13 @@ async function rejectManualIsbnConflict<T>(write: Promise<T>): Promise<T> {
 }
 
 export class BookRepository {
-  constructor(private db: D1Database) {}
+  private readonly guard: ReturnType<typeof jobGuard>;
+  constructor(
+    private db: D1Database,
+    jobId?: string,
+  ) {
+    this.guard = jobGuard(jobId);
+  }
 
   /**
    * Save or update a book record
@@ -99,7 +106,7 @@ export class BookRepository {
             publisher = COALESCE(NULLIF(publisher, ''), ?, publisher),
             pub_date = COALESCE(NULLIF(pub_date, ''), ?, pub_date),
             updated_at = ?
-          WHERE user_id = ? AND charge_id = ?`,
+          WHERE user_id = ? AND charge_id = ? AND ${this.guard.sql}`,
         )
         .bind(
           knownRenewals,
@@ -119,10 +126,9 @@ export class BookRepository {
           now,
           userId,
           record.charge_id,
+          ...this.guard.values,
         )
         .run();
-
-      console.log(`[BookRepository] Updated book: ${record.title}`);
     } else {
       // Insert new record
       const insert = this.db
@@ -132,7 +138,7 @@ export class BookRepository {
             cover_url, description, pub_date, charge_date, due_date,
             discharge_date, renew_count, is_renewable, is_read, source,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${this.guard.sql}`,
         )
         .bind(
           userId,
@@ -154,6 +160,7 @@ export class BookRepository {
           record.source ?? 'library',
           now,
           now,
+          ...this.guard.values,
         )
         .run();
       if (record.source === 'manual') {
@@ -169,8 +176,6 @@ export class BookRepository {
           throw error;
         });
       }
-
-      console.log(`[BookRepository] Saved new book: ${record.title}`);
     }
   }
 
@@ -184,7 +189,7 @@ export class BookRepository {
         `UPDATE books
          SET due_date = ?, renew_count = ?, is_renewable = ?, updated_at = ?
          WHERE user_id = ? AND charge_id = ? AND source = 'library'
-           AND discharge_date IS NULL AND COALESCE(renew_count, 0) < ?`,
+           AND discharge_date IS NULL AND COALESCE(renew_count, 0) < ? AND ${this.guard.sql}`,
       )
       .bind(
         record.due_date,
@@ -194,6 +199,7 @@ export class BookRepository {
         userId,
         record.charge_id,
         record.renew_count,
+        ...this.guard.values,
       )
       .run();
 
@@ -344,7 +350,7 @@ export class BookRepository {
          SET discharge_date = ?, due_date = ?,
              renew_count = MAX(COALESCE(renew_count, 0), ?), updated_at = ?
          WHERE user_id = ? AND charge_id = ?
-           AND source = 'library' AND discharge_date IS NULL`,
+           AND source = 'library' AND discharge_date IS NULL AND ${this.guard.sql}`,
       )
       .bind(
         history.dischargeDate,
@@ -353,6 +359,7 @@ export class BookRepository {
         new Date().toISOString(),
         userId,
         chargeId,
+        ...this.guard.values,
       )
       .run();
 
@@ -443,9 +450,16 @@ export class BookRepository {
       .prepare(
         `INSERT INTO renewal_logs (
           charge_id, action, status, message, created_at
-        ) VALUES (?, ?, ?, ?, ?)`,
+        ) SELECT ?, ?, ?, ?, ? WHERE ${this.guard.sql}`,
       )
-      .bind(log.charge_id, log.action, log.status, log.message, now)
+      .bind(
+        log.charge_id,
+        log.action,
+        log.status,
+        log.message,
+        now,
+        ...this.guard.values,
+      )
       .run();
 
     console.log(
@@ -489,6 +503,9 @@ export function createBookRecord(
  * Create a book repository instance
  * @param db - D1 database binding
  */
-export function createBookRepository(db: D1Database): BookRepository {
-  return new BookRepository(db);
+export function createBookRepository(
+  db: D1Database,
+  jobId?: string,
+): BookRepository {
+  return new BookRepository(db, jobId);
 }

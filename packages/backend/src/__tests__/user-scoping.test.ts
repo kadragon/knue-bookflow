@@ -479,3 +479,131 @@ describe('repositories scope every query by user', () => {
     expect(await users.findOrCreateByEmail('new@example.com', null)).toBe(3);
   });
 });
+
+describe('library account settings', () => {
+  const path = '/api/library-accounts';
+  const credentials = {
+    loginId: 'sensitive-login',
+    password: 'sensitive-password',
+  };
+  const put = { method: 'PUT', as: MEMBER, body: credentials };
+  const verified = () =>
+    Response.json({
+      success: true,
+      data: { accessToken: 'sensitive-token', name: 'sensitive-name' },
+    });
+  const login = vi.fn<() => Promise<Response>>();
+  beforeEach(() => {
+    env.LIBRARY_CREDENTIAL_KEY_V1 = '2a'.repeat(32);
+    const certs = certsFetch(TEAM_ORIGIN, signingKey);
+    login.mockReset().mockImplementation(async () => verified());
+    vi.stubGlobal('fetch', (url: string) =>
+      url.endsWith('/api/login') ? login() : certs(url),
+    );
+  });
+
+  it('requires Access and rejects unsupported libraries and spoofed identities before login', async () => {
+    expect((await call(path)).status).toBe(401);
+    expect((await call(`${path}/sejong`, put)).status).toBe(400);
+    for (const body of [
+      { ...credentials, userId: OWNER_ID },
+      { ...credentials, password: '' },
+      { ...credentials, loginId: ' ' },
+    ]) {
+      expect((await call(`${path}/knue`, { ...put, body })).status).toBe(400);
+    }
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it('keeps accounts separate and fails closed on rejected or inconclusive edits', async () => {
+    const response = await call(`${path}/knue`, put);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({
+      accounts: [
+        {
+          library: 'knue',
+          state: 'connected',
+          lastSyncAt: null,
+          lastSyncResult: null,
+        },
+        {
+          library: 'sejong',
+          state: 'unavailable',
+          lastSyncAt: null,
+          lastSyncResult: null,
+        },
+      ],
+    });
+    expect(await (await call(path, { as: ADMIN })).json()).toMatchObject({
+      accounts: [{ state: 'legacy' }, { state: 'unavailable' }],
+    });
+    const read = () =>
+      db
+        .prepare(
+          "SELECT * FROM library_accounts WHERE user_id=2 AND library='knue'",
+        )
+        .get();
+    const before = read();
+    expect(before).toMatchObject({
+      key_version: 1,
+      iv: expect.any(String),
+      ciphertext: expect.any(String),
+    });
+    expect(JSON.stringify(before)).not.toContain('sensitive-');
+    login
+      .mockResolvedValueOnce(
+        Response.json({
+          success: false,
+          code: 'INVALID_CREDENTIALS',
+          message: 'sensitive-rejection',
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ success: true, data: { accessToken: '' } }),
+      )
+      .mockResolvedValueOnce(new Response('sensitive-html'));
+    for (const status of [422, 502, 502]) {
+      const edit = await call(`${path}/knue`, {
+        ...put,
+        body: { ...credentials, password: 'replacement' },
+      });
+      expect(edit.status).toBe(status);
+      expect(await edit.text()).not.toContain('sensitive-');
+      expect(read()).toEqual(before);
+    }
+    expect(login).toHaveBeenCalledTimes(4);
+    expect(
+      JSON.stringify(
+        [console.log, console.warn, console.error].map(
+          (fn) => vi.mocked(fn).mock.calls,
+        ),
+      ),
+    ).not.toContain('sensitive-');
+  });
+
+  it('does not restore credentials when verification completes after disconnect', async () => {
+    expect((await call(`${path}/knue`, put)).status).toBe(200);
+    let release!: (result: Response) => void;
+    login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const edit = call(`${path}/knue`, put);
+    await vi.waitFor(() => expect(login).toHaveBeenCalledTimes(2));
+    expect(
+      (await call(`${path}/knue`, { as: MEMBER, method: 'DELETE' })).ok,
+    ).toBe(true);
+    release(verified());
+    expect((await edit).status).toBe(409);
+    expect(
+      db
+        .prepare(
+          'SELECT state,ciphertext FROM library_accounts WHERE user_id=2',
+        )
+        .get(),
+    ).toEqual({ state: 'disconnected', ciphertext: null });
+  });
+});

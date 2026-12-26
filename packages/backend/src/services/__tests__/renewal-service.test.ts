@@ -60,6 +60,28 @@ function createMockCharge(
 
 describe('renewal service', () => {
   describe('logRenewalResults', () => {
+    it('keeps upstream details out of the persistent renewal log', async () => {
+      const logRenewal = vi.fn();
+      await logRenewalResults({ logRenewal } as unknown as BookRepository, [
+        {
+          chargeId: 1,
+          title: 'private-title',
+          success: true,
+          newDueDate: 'private-date',
+        },
+        {
+          chargeId: 2,
+          title: 'private-title',
+          success: false,
+          errorMessage: 'private-response',
+        },
+      ]);
+      expect(logRenewal.mock.calls.map(([entry]) => entry.message)).toEqual([
+        'Renewed',
+        'Renewal failed',
+      ]);
+      expect(JSON.stringify(logRenewal.mock.calls)).not.toContain('private-');
+    });
     // Trace: spec_id: SPEC-backend-refactor-001, task_id: TASK-078
     it('logs each renewal result using the repository', async () => {
       const results: RenewalResult[] = [
@@ -74,7 +96,7 @@ describe('renewal service', () => {
           chargeId: 2,
           title: 'Second',
           success: false,
-          errorMessage: 'Denied',
+          errorMessage: 'Denied: private-name',
         },
       ];
 
@@ -102,7 +124,7 @@ describe('renewal service', () => {
         charge_id: '2',
         action: 'renewal_attempt',
         status: 'failure',
-        message: 'Denied',
+        message: 'Renewal failed',
       });
     });
   });

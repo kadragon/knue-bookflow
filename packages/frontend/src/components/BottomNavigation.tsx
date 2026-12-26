@@ -5,6 +5,7 @@ import {
   LibraryAdd as LibraryAddIcon,
   MenuBook as MenuBookIcon,
   Search as SearchIcon,
+  Settings as SettingsIcon,
 } from '@mui/icons-material';
 import {
   BottomNavigationAction,
@@ -21,6 +22,11 @@ const navigationItems = [
   { label: '대출 예정', value: '/planned', icon: <BookmarkAddIcon /> },
   { label: '신청', value: '/requests', icon: <LibraryAddIcon /> },
   { label: '연습장', value: '/practice', icon: <CreateIcon /> },
+  {
+    label: '설정',
+    value: '/settings/library-accounts',
+    icon: <SettingsIcon />,
+  },
 ];
 
 export function BottomNavigation() {
@@ -57,7 +63,12 @@ export function BottomNavigation() {
             value={item.value}
             icon={item.icon}
             aria-current={location.pathname === item.value ? 'page' : undefined}
-            sx={{ minWidth: 0, px: 0.5 }}
+            sx={{
+              minWidth: 0,
+              px: 0,
+              whiteSpace: 'nowrap',
+              flexGrow: item.value === '/planned' ? 1.25 : 1,
+            }}
           />
         ))}
       </MuiBottomNavigation>

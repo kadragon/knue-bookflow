@@ -71,7 +71,7 @@ const baseEnv: Env = {
   LIBRARY_USER_ID: 'user',
   LIBRARY_PASSWORD: 'pass' as never,
   KAKAO_REST_API_KEY: 'key' as never,
-  DB: {} as D1Database,
+  DB: createSqliteD1(createMigratedDatabase()),
   ASSETS: {} as Fetcher,
   TELEGRAM_BOT_TOKEN: 'token',
   TELEGRAM_CHAT_ID: 'chatid',
@@ -79,6 +79,7 @@ const baseEnv: Env = {
 };
 
 beforeEach(() => {
+  baseEnv.DB = createSqliteD1(createMigratedDatabase());
   vi.clearAllMocks();
   mockLibraryClient.getChargeHistories.mockResolvedValue({
     list: [],
@@ -155,7 +156,7 @@ describe('handleSyncBooks error classification', () => {
 
     expect(response.status).toBe(500);
     expect(body.error).toBe('UNKNOWN');
-    expect(body.message).toBe('boom');
+    expect(body.message).toBe('Library sync failed');
   });
 });
 
