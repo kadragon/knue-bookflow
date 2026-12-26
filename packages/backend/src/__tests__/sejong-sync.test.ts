@@ -37,7 +37,7 @@ function list(active: boolean, dates: string[], key = 'KMO202612345') {
   ${dates
     .map(
       (date, i) => `<tr><td>${i + 1}</td>
-  <td><a href="/search/searchDetail.do?rec_key=SH9_${key}&upperMenuId=O810&menuId=${active ? 'O811' : 'O813'}&part=foo&page=myPage">private-title</a></td>
+  <td><a href="/search/searchDetail.do?rec_key=SH1_${key}&upperMenuId=O810&menuId=${active ? 'O811' : 'O813'}&part=foo&page=myPage">private-title</a></td>
   <td>1</td><td>private-author</td><td>X</td><td>${date}</td><td>${date.slice(0, 8)}28</td><td>${active ? '연장완료' : ''}</td></tr>`,
     )
     .join('')}
@@ -129,6 +129,22 @@ function books() {
     )
     .all();
 }
+
+it('keeps the full record prefix in stored loan identities', async () => {
+  current = current.replace('SH1_', 'SH2_');
+  expect((await run())?.status).toBe(200);
+  expect(
+    db
+      .prepare(
+        "SELECT charge_id FROM books WHERE library='sejong' ORDER BY charge_date",
+      )
+      .all(),
+  ).toMatchObject([
+    { charge_id: expect.stringMatching(/^SH1_KMO202612345:/) },
+    { charge_id: expect.stringMatching(/^SH1_KMO202612345:/) },
+    { charge_id: expect.stringMatching(/^SH2_KMO202612345:/) },
+  ]);
+});
 
 it('imports repeated loans once, reconciles explicit returns and scopes plan cleanup to the reader and current catalog', async () => {
   db.exec(`INSERT INTO planned_loans(user_id,library,catalog_id,source,title,author) VALUES
@@ -285,7 +301,7 @@ it('rotates bounded detail retries and saves the verified cover on repeated loan
     if (url.includes('/searchDetail.do')) {
       const key = new URL(url).searchParams.get('rec_key') ?? '';
       keys.add(key);
-      if (key === 'SH9_KMO202612345')
+      if (key === 'SH1_KMO202612345')
         return new Response(
           `<input type="hidden" id="rec_key" value="${key}"><input type="hidden" id="ISBN" value="9780132350884 9780132350884">`,
         );

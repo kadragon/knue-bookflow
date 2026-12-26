@@ -177,7 +177,7 @@ The home session inspected the user's existing session read-only. It retained no
 
 **[Current loans](https://sejong.nl.go.kr/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810).** The server renders `table.board_table` inside `form#searchVO` named `listForm`. The form posts to the same path. Hidden fields are `menuId`, `upperMenuId`, `lon_reqst_knd`, `lon_sttus_list` and `pageIndex`. Date filters are `lon_de_from` and `lon_de_to`.
 
-**[Return history](https://sejong.nl.go.kr/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810).** The form follows the same pattern with additional `main_title` and `authr` filters. The title links to another page. Its parameters were not inspected.
+**[Return history](https://sejong.nl.go.kr/html/c8/c803.jsp?menuId=O813&upperMenuId=O810&sel=O810).** The form follows the same pattern with additional `main_title` and `authr` filters. Title links use the same record key format as current loans.
 
 | Position | Current loans             | Current cell class | Return history            |
 | -------- | ------------------------- | ------------------ | ------------------------- |
@@ -191,7 +191,7 @@ The home session inspected the user's existing session read-only. It retained no
 | 8        | 대출연장                  | `state`            | Empty in the observed row |
 
 - **Completeness.** Both lists report `총 게시물 수 : N 현재 페이지 : a / b`. Only one page was available. The script defines `fn_egov_link_page`, but its role in pagination remains unconfirmed.
-- **Identity.** Current titles link to `/search/searchDetail.do` with `rec_key` (`SH9_KMO` followed by nine digits), `upperMenuId`, `menuId`, `part` and `page=myPage`. No loan ID or ISBN appeared in the row. Treat `rec_key` plus loan date as a candidate only. Check the history link and possible collisions before relying on it. Check the detail page for ISBN availability.
+- **Identity.** The current loan and all seven history titles linked to `/search/searchDetail.do` with one `rec_key` starting with `SH1_KMO` followed by nine digits. The digit in the prefix was masked in the original notes. Accept only `^SH[0-9]_KMO[0-9]{9}$`. Keep the full key with the loan date, volume and call number in the stored identity. Strip the prefix only when matching current loans to planned catalog IDs. Public catalog detail pages echo the full key in a hidden `rec_key` input and can repeat the same ISBN in a hidden `ISBN` input.
 - **Renewal.** An already renewed loan showed `연장완료` without a count. The script references `/mylib/lonReturnPostpone.do`. Its purpose, parameters and the controls for a renewable row remain unconfirmed. Keep renewal disabled pending that evidence.
 
 ### Delivery order
