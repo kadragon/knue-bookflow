@@ -438,6 +438,11 @@ describe('broadcastDueSoonBooks', () => {
       ['suspended', 'failure', '로그인 확인 필요'],
       ['connected', 'failure', '최근 동기화 실패'],
       ['connected', null, '동기화 기록 없음'],
+      [
+        'connected',
+        'success',
+        '이번 동기화 미확인 · 마지막 확인 2025\\-01\\-16',
+      ],
       ['suspended', 'success', '로그인 확인 필요 · 마지막 확인 2025\\-01\\-16'],
     ])(
       'marks only the stale library for one reader (%s, %s)',
@@ -449,7 +454,11 @@ describe('broadcastDueSoonBooks', () => {
                 lastSyncResult,
                 lastSyncAt: lastSyncResult ? '2025-01-15T16:00:00Z' : null,
               }
-            : { state: 'connected', lastSyncResult: 'success' },
+            : {
+                state: 'connected',
+                lastSyncResult: 'success',
+                lastSyncAt: '2025-01-16T03:00:01Z',
+              },
         );
         const fetchFn = vi.fn(accepted);
         const booksFor = async (id: number): Promise<BookRecord[]> => {
@@ -458,7 +467,11 @@ describe('broadcastDueSoonBooks', () => {
         };
         await broadcastDueSoonBooks(
           { ...baseEnv, DB },
-          { fetchFn, bookRepository: { findDueSoonBooks: booksFor } },
+          {
+            fetchFn,
+            syncStartedAt: Date.parse('2025-01-16T03:00:00Z'),
+            bookRepository: { findDueSoonBooks: booksFor },
+          },
         );
         const messages = fetchFn.mock.calls.map((call) =>
           JSON.parse(call[1]?.body as string),
@@ -472,6 +485,23 @@ describe('broadcastDueSoonBooks', () => {
         expect(messages[1].text).toBe(formatDueSoonMessage(await booksFor(2)));
       },
     );
+
+    it('sends stored loans before reporting an account lookup failure', async () => {
+      const DB = linksDb([], () => {
+        throw new Error('status unavailable');
+      });
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow('status unavailable');
+      expect(deliveries(fetchFn)).toEqual([['chat', 'loan1']]);
+      expect(
+        JSON.parse(fetchFn.mock.calls[0][1]?.body as string).text,
+      ).toContain('⚠️ 한국교원대학교 도서관 · 연결 상태 확인 불가');
+    });
 
     it.each(['', '20'])(
       'keeps a member chat private when the legacy value is "%s"',

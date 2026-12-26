@@ -34,19 +34,26 @@ function staleReason(
     LibraryAccount,
     'state' | 'lastSyncAt' | 'lastSyncResult'
   > | null,
+  syncStartedAt?: number,
 ) {
   if (!account || account.state === 'disconnected') return '연결 해제';
-  if (account.state === 'suspended') {
-    // Failed attempts also update lastSyncAt.
-    const checked =
-      account.lastSyncResult === 'success' &&
-      normalizeKstDate(account.lastSyncAt);
-    return checked
-      ? `로그인 확인 필요 · 마지막 확인 ${checked}`
-      : '로그인 확인 필요';
-  }
+  // Failed attempts also update lastSyncAt.
+  const checked =
+    account.lastSyncResult === 'success' &&
+    normalizeKstDate(account.lastSyncAt);
+  const lastCheck = checked ? ` · 마지막 확인 ${checked}` : '';
+  if (account.state === 'suspended') return `로그인 확인 필요${lastCheck}`;
   if (account.lastSyncResult === 'failure') return '최근 동기화 실패';
   if (!account.lastSyncResult) return '동기화 기록 없음';
+  // A lost lease can leave a previous run's success in place.
+  if (
+    syncStartedAt !== undefined &&
+    (!checked ||
+      !account.lastSyncAt ||
+      Date.parse(account.lastSyncAt) < syncStartedAt)
+  ) {
+    return `이번 동기화 미확인${lastCheck}`;
+  }
 }
 
 export function formatDueSoonMessage(
@@ -122,6 +129,7 @@ async function sendTelegramMessage(
 }
 
 export interface DueSoonBroadcastDeps {
+  syncStartedAt?: number;
   fetchFn?: typeof fetch;
   bookRepository?: {
     findDueSoonBooks(
@@ -185,7 +193,16 @@ export async function broadcastDueSoonBooks(
       );
       const warnings: string[] = [];
       for (const library of libraries) {
-        const reason = staleReason(await accounts.get(userId, library));
+        let reason: string | undefined;
+        try {
+          reason = staleReason(
+            await accounts.get(userId, library),
+            deps.syncStartedAt,
+          );
+        } catch (error) {
+          failures.push(error);
+          reason = '연결 상태 확인 불가';
+        }
         if (reason) warnings.push(`⚠️ ${libraryNames[library]} · ${reason}`);
       }
       await sendTelegramMessage(
