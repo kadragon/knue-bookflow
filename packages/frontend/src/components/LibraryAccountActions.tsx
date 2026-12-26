@@ -43,11 +43,7 @@ export function LibraryAccountActions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const saved = state === 'connected' || state === 'suspended';
-  const action = saved
-    ? '계정 수정'
-    : state === 'legacy'
-      ? '계정 등록'
-      : '계정 연결';
+  const action = saved ? '계정 수정' : '계정 연결';
   const disconnect = dialog === 'disconnect';
 
   function close() {
@@ -116,12 +112,6 @@ export function LibraryAccountActions({
       {sejong && (
         <Typography variant="body2">
           대출 기록 동기화는 아직 지원하지 않아요.
-        </Typography>
-      )}
-      {state === 'legacy' && (
-        <Typography variant="body2">
-          계정을 등록하면 기존 로그인 정보는 더 이상 사용하지 않아요. 연결을
-          해제해도 기존 계정으로 돌아가지 않아요.
         </Typography>
       )}
       {state === 'suspended' && (

@@ -464,7 +464,7 @@ export interface ApiErrorBody {
 /** Connection status only. The library login and password never leave the Worker on reads. */
 export interface LibraryAccount {
   library: 'knue' | 'sejong';
-  state: 'legacy' | 'connected' | 'suspended' | 'disconnected' | 'unavailable';
+  state: 'connected' | 'suspended' | 'disconnected' | 'unavailable';
   lastSyncAt: string | null;
   lastSyncResult: 'success' | 'failure' | null;
 }

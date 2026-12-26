@@ -21,7 +21,6 @@ import { TelegramLinkCard } from '../components/TelegramLinkCard';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
 
 const labels = {
-  legacy: '기존 계정 사용 중',
   connected: '연결됨',
   suspended: '로그인 중단',
   disconnected: '미연결',

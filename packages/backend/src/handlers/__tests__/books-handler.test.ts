@@ -180,8 +180,6 @@ describe('handleBooksApi', () => {
   const createEnv = (): Env => ({
     DB: null as unknown as D1Database,
     ASSETS: { fetch: async () => new Response('') } as unknown as Fetcher,
-    LIBRARY_USER_ID: '',
-    LIBRARY_PASSWORD: '',
     KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',
@@ -611,8 +609,6 @@ describe('book routes are scoped per user', () => {
   const env = {
     DB: null as unknown as D1Database,
     ASSETS: {} as Fetcher,
-    LIBRARY_USER_ID: '',
-    LIBRARY_PASSWORD: '',
     KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',

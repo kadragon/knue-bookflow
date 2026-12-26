@@ -22,7 +22,7 @@ Bun 워크스페이스 하나에서 세 패키지를 관리합니다.
 
 | 용도                                 | 변수                                              |
 | ------------------------------------ | ------------------------------------------------- |
-| 도서관 로그인                        | `LIBRARY_USER_ID`, `LIBRARY_PASSWORD`             |
+| 도서관 계정 암호화                   | `LIBRARY_CREDENTIAL_KEY_V1`                       |
 | 책 검색                              | `KAKAO_REST_API_KEY`                              |
 | Telegram 알림                        | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`          |
 | Cloudflare Access 인증과 관리자 지정 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAIL` |

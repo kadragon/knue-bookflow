@@ -48,8 +48,6 @@ describe('scheduled handler', () => {
     mockEnv = {
       DB: makeDbStub(),
       KAKAO_REST_API_KEY: 'test-key',
-      LIBRARY_USER_ID: 'test-user',
-      LIBRARY_PASSWORD: 'test-password',
       TELEGRAM_BOT_TOKEN: 'test-token',
       TELEGRAM_CHAT_ID: 'test-chat-id',
       ENVIRONMENT: 'test',

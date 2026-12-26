@@ -211,8 +211,6 @@ describe('broadcastDueSoonBooks', () => {
     TELEGRAM_CHAT_ID: 'chat',
     DB: {} as D1Database,
     ASSETS: {} as Fetcher,
-    LIBRARY_USER_ID: '',
-    LIBRARY_PASSWORD: '',
     KAKAO_REST_API_KEY: '',
     ENVIRONMENT: 'test',
   } as Env;

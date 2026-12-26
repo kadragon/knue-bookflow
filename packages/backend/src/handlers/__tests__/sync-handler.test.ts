@@ -4,6 +4,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveOwnerAccount } from '../../__tests__/helpers/owner-account';
 import {
   createMigratedDatabase,
   createSqliteD1,
@@ -69,8 +70,6 @@ vi.mock('../../services', async (importOriginal) => {
 });
 
 const baseEnv: Env = {
-  LIBRARY_USER_ID: 'user',
-  LIBRARY_PASSWORD: 'pass' as never,
   KAKAO_REST_API_KEY: 'key' as never,
   DB: createSqliteD1(createMigratedDatabase()),
   ASSETS: {} as Fetcher,
@@ -83,8 +82,9 @@ function syncOwnerBooks(env: Env) {
   return syncBooksCore(env, createLibraryJob(env, OWNER_USER_ID));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   baseEnv.DB = createSqliteD1(createMigratedDatabase());
+  await saveOwnerAccount(baseEnv);
   vi.clearAllMocks();
   mockLibraryClient.getChargeHistories.mockResolvedValue({
     list: [],
@@ -1214,6 +1214,7 @@ describe('syncBooksCore return reconciliation', () => {
     const db = createMigratedDatabase();
     try {
       const env = { ...baseEnv, DB: createSqliteD1(db) };
+      await saveOwnerAccount(env);
       const repository = new BookRepository(env.DB);
       const returned = createMockCharge({ id: 99, isRenewable: false });
       await repository.saveBook(OWNER_USER_ID, createBookRecord(returned));
@@ -1503,6 +1504,7 @@ describe('syncBooksCore return history ISBN fallback', () => {
       const db = createMigratedDatabase();
       try {
         const env = { ...baseEnv, DB: createSqliteD1(db) };
+        await saveOwnerAccount(env);
         const repository = new BookRepository(env.DB);
         const first = createMockCharge({ id: 100 });
         const second = createMockCharge({ id: 101, chargeDate: '2025-01-02' });

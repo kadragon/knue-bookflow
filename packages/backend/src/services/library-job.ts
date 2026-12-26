@@ -1,5 +1,4 @@
 import type { Env } from '../types';
-import { OWNER_USER_ID } from '../utils';
 import {
   createLibraryClient,
   isLoginRejection,
@@ -25,22 +24,19 @@ export function createLibraryJob(env: Env, userId: number) {
     const account = await repo.claim(userId, id);
     if (!account) {
       const row = await repo.get(userId);
-      if (row?.state === 'suspended' || (!row && userId === OWNER_USER_ID))
+      if (row?.state === 'suspended')
         throw new LibraryApiError('Library account needs attention', 401);
       throw new InactiveLibraryJob();
     }
     try {
-      const credentials =
-        account.state === 'legacy'
-          ? { loginId: env.LIBRARY_USER_ID, password: env.LIBRARY_PASSWORD }
-          : await decryptCredentials(env, userId, 'knue', account);
-      if (!credentials.loginId || !credentials.password)
-        throw new Error('Missing legacy login');
+      const credentials = await decryptCredentials(
+        env,
+        userId,
+        'knue',
+        account,
+      );
       const client = createLibraryClient(check);
-      await client.login({
-        loginId: credentials.loginId,
-        password: credentials.password,
-      });
+      await client.login(credentials);
       return client;
     } catch (error) {
       await repo.finish(userId, id, 'failure', isLoginRejection(error));

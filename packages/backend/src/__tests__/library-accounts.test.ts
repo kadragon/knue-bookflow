@@ -8,7 +8,7 @@ import type { Env, LoginRequest } from '../types';
 import { getTodayString } from '../utils/date';
 import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
-const legacy = { loginId: 'private-legacy', password: 'private-old' };
+const owner = { loginId: 'private-admin', password: 'private-owner' };
 const saved = { loginId: 'private-login', password: 'private-password' };
 const charge = {
   id: 42,
@@ -47,8 +47,6 @@ beforeEach(() => {
     ENVIRONMENT: 'development',
     ADMIN_EMAIL: 'owner@example.com',
     DEV_AUTH_EMAIL: 'owner@example.com',
-    LIBRARY_USER_ID: legacy.loginId,
-    LIBRARY_PASSWORD: legacy.password,
     LIBRARY_CREDENTIAL_KEY_V1: '45'.repeat(32),
     KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: 'test',
@@ -125,11 +123,14 @@ function account() {
 }
 
 describe('owner KNUE jobs', () => {
-  it('uses legacy credentials only until the first verified registration, even across key loss and disconnect', async () => {
+  it('requires a verified connection for owner jobs and stops on key loss or disconnect', async () => {
     login.mockResolvedValueOnce(rejected());
     expect((await call(accountPath, 'PUT', saved)).status).toBe(422);
-    expect((await call('/api/books/sync')).status).toBe(200);
-    expect(login).toHaveBeenLastCalledWith(legacy);
+    login.mockClear();
+    expect((await call('/api/books/sync')).ok).toBe(false);
+    await call('/trigger');
+    expect(login).not.toHaveBeenCalled();
+    expect(account()?.last_sync_result).toBeNull();
     await register();
     const key = env.LIBRARY_CREDENTIAL_KEY_V1;
     delete env.LIBRARY_CREDENTIAL_KEY_V1;
@@ -138,8 +139,6 @@ describe('owner KNUE jobs', () => {
     expect((await call('/api/books/sync')).ok).toBe(false);
     expect(login).not.toHaveBeenCalled();
     env.LIBRARY_CREDENTIAL_KEY_V1 = key;
-    delete env.LIBRARY_USER_ID;
-    delete env.LIBRARY_PASSWORD;
     expect((await call('/trigger')).status).toBe(200);
     expect(login).toHaveBeenCalledExactlyOnceWith(saved);
     expect(charges).toHaveBeenCalledTimes(2);
@@ -148,8 +147,6 @@ describe('owner KNUE jobs', () => {
       last_sync_result: 'success',
       last_sync_at: expect.any(String),
     });
-    env.LIBRARY_USER_ID = legacy.loginId;
-    env.LIBRARY_PASSWORD = legacy.password;
     await call(accountPath, 'DELETE');
     await call('/trigger');
     expect((await call('/api/books/sync')).ok).toBe(false);
@@ -207,18 +204,19 @@ describe('owner KNUE jobs', () => {
   ])(
     'never retries an inconclusive login in the same run or suspends it',
     async (fail) => {
-      login.mockImplementationOnce(fail);
+      await register();
+      login.mockClear().mockImplementationOnce(fail);
       await call('/trigger');
-      expect(login).toHaveBeenCalledExactlyOnceWith(legacy);
+      expect(login).toHaveBeenCalledExactlyOnceWith(saved);
       expect(account()).toMatchObject({
-        state: 'legacy',
+        state: 'connected',
         last_sync_result: 'failure',
       });
       expect(charges).not.toHaveBeenCalled();
       await call('/trigger');
       expect(login).toHaveBeenCalledTimes(2);
       expect(account()).toMatchObject({
-        state: 'legacy',
+        state: 'connected',
         last_sync_result: 'success',
       });
     },
@@ -226,7 +224,8 @@ describe('owner KNUE jobs', () => {
 
   it('recovers an interrupted job quickly and extends the lease during work', async () => {
     let release!: (response: Response) => void;
-    login.mockImplementationOnce(
+    await register();
+    login.mockClear().mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           release = resolve;
@@ -260,11 +259,11 @@ describe('owner KNUE jobs', () => {
     expect(account()).toMatchObject({ last_sync_result: 'success' });
   });
 
-  it.each(['missing', 'suspended', 'disconnected'])(
+  it.each(['unregistered', 'missing', 'suspended', 'disconnected'])(
     'reports %s credentials without a scheduled login',
     async (state) => {
-      if (state === 'missing') delete env.LIBRARY_USER_ID;
-      else {
+      if (state === 'missing') db.exec('DELETE FROM library_accounts');
+      else if (state !== 'unregistered') {
         await register();
         if (state === 'suspended') {
           login.mockResolvedValueOnce(rejected());
@@ -278,7 +277,7 @@ describe('owner KNUE jobs', () => {
       } as unknown as ExecutionContext);
       await Promise.all(pending);
       expect(login).not.toHaveBeenCalled();
-      const skipped = state === 'disconnected';
+      const skipped = state !== 'suspended';
       expect(notifications).toHaveLength(skipped ? 0 : 1);
       expect(
         db.prepare("SELECT status FROM cron_runs WHERE phase='sync'").get()
@@ -397,6 +396,7 @@ describe('personal KNUE jobs', () => {
   }
 
   beforeEach(async () => {
+    await register(owner);
     env.DEV_AUTH_EMAIL = 'member@example.com';
     await register();
     login.mockClear();
@@ -417,7 +417,7 @@ describe('personal KNUE jobs', () => {
       ]),
     );
     expect((await call('/api/books/sync')).status).toBe(200);
-    expect(login).toHaveBeenLastCalledWith(legacy);
+    expect(login).toHaveBeenLastCalledWith(owner);
     expect(
       db
         .prepare(
@@ -467,7 +467,7 @@ describe('personal KNUE jobs', () => {
       return prepare(sql);
     });
     await daily();
-    expect(login).toHaveBeenCalledExactlyOnceWith(legacy);
+    expect(login).toHaveBeenCalledExactlyOnceWith(owner);
     expect(account()?.last_sync_result).toBe('success');
     expect(
       db
@@ -530,7 +530,7 @@ describe('personal KNUE jobs', () => {
     const pending = call('/trigger');
     await vi.waitFor(() => expect(charges).toHaveBeenCalledOnce());
     await daily();
-    expect(login.mock.calls).toEqual([[saved], [legacy]]);
+    expect(login.mock.calls).toEqual([[saved], [owner]]);
     expect(account()?.last_sync_result).toBe('success');
     expect((await call(accountPath, 'DELETE')).status).toBe(200);
     release(page([charge]));
@@ -597,7 +597,7 @@ describe('personal KNUE jobs', () => {
             renewCnt: renewed ? 1 : 0,
             biblio: {
               ...charge.biblio,
-              titleStatement: token === legacy.loginId ? 'owner' : 'member',
+              titleStatement: token === owner.loginId ? 'owner' : 'member',
             },
           },
         ]);
@@ -607,7 +607,7 @@ describe('personal KNUE jobs', () => {
     const pending = daily();
     await vi.waitFor(() => expect(events).toHaveLength(2));
     expect(events.sort()).toEqual([
-      `login ${legacy.loginId}`,
+      `login ${owner.loginId}`,
       `login ${saved.loginId}`,
     ]);
     expect(
@@ -619,7 +619,7 @@ describe('personal KNUE jobs', () => {
     ).toEqual([{ user_id: 1 }, { user_id: 2 }]);
     release();
     await pending;
-    for (const id of [legacy.loginId, third.loginId]) {
+    for (const id of [owner.loginId, third.loginId]) {
       expect(events.filter((e) => e.endsWith(id))).toEqual(
         ['login', 'check', 'renew', 'sync'].map((op) => `${op} ${id}`),
       );
@@ -628,7 +628,7 @@ describe('personal KNUE jobs', () => {
       );
     }
     expect(events.indexOf('reminder')).toBeGreaterThan(
-      events.indexOf(`sync ${legacy.loginId}`),
+      events.indexOf(`sync ${owner.loginId}`),
     );
     expect(events.indexOf('reminder')).toBeGreaterThan(
       events.indexOf(`sync ${third.loginId}`),
@@ -648,7 +648,7 @@ describe('personal KNUE jobs', () => {
         )
         .all(),
     ).toEqual([
-      { user_id: 1, state: 'legacy', last_sync_result: 'success' },
+      { user_id: 1, state: 'connected', last_sync_result: 'success' },
       { user_id: 2, state: 'suspended', last_sync_result: 'failure' },
       { user_id: 3, state: 'connected', last_sync_result: 'success' },
     ]);

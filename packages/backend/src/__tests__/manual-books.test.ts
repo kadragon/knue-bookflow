@@ -81,8 +81,6 @@ beforeEach(() => {
     ASSETS: {
       fetch: async () => new Response('Not Found', { status: 404 }),
     } as unknown as Fetcher,
-    LIBRARY_USER_ID: 'library-user',
-    LIBRARY_PASSWORD: 'library-pass',
     KAKAO_REST_API_KEY: 'kakao',
     TELEGRAM_BOT_TOKEN: 'bot',
     TELEGRAM_CHAT_ID: 'chat',

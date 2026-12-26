@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LibraryClient } from '../services/library-client';
 import type { Env } from '../types';
+import { ownerLogin, saveOwnerAccount } from './helpers/owner-account';
 import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
 const mockLibraryClient = {
@@ -48,8 +49,6 @@ const baseEnv: Env = {
   DB: createSqliteD1(createMigratedDatabase()),
   ASSETS: {} as Fetcher,
   KAKAO_REST_API_KEY: 'test-key',
-  LIBRARY_USER_ID: 'test-user',
-  LIBRARY_PASSWORD: 'test-pass',
   TELEGRAM_BOT_TOKEN: 'test-token',
   TELEGRAM_CHAT_ID: 'test-chat',
   ENVIRONMENT: 'test',
@@ -59,8 +58,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   baseEnv.DB = createSqliteD1(createMigratedDatabase());
+  await saveOwnerAccount(baseEnv);
   vi.clearAllMocks();
   mockAuthenticateRequest.mockResolvedValue({
     ok: true,
@@ -103,6 +103,7 @@ describe('POST /trigger', () => {
 
     await expect(waitUntilPromise).resolves.toBeUndefined();
 
+    expect(mockLibraryClient.login).toHaveBeenCalledExactlyOnceWith(ownerLogin);
     expect(mockCronRunRepo.record).toHaveBeenCalledTimes(2);
     expect(mockCronRunRepo.record).toHaveBeenCalledWith(
       expect.objectContaining({ phase: 'renewal', cron_expr: 'manual' }),
