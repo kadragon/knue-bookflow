@@ -7,7 +7,7 @@
  */
 
 import type { Library, PlannedLoanRecord } from '../types';
-import { jobGuard } from './library-account-repository';
+import { jobGuard, type LibraryJobLease } from './library-account-repository';
 
 type NewPlannedLoan = Omit<
   PlannedLoanRecord,
@@ -29,9 +29,9 @@ export class PlannedLoanRepository {
   private readonly guard: ReturnType<typeof jobGuard>;
   constructor(
     private db: D1Database,
-    jobId?: string,
+    job?: LibraryJobLease,
   ) {
-    this.guard = jobGuard(jobId);
+    this.guard = jobGuard(job);
   }
 
   async findAll(userId: number): Promise<PlannedLoanRecord[]> {
@@ -205,7 +205,7 @@ export class PlannedLoanRepository {
 
 export function createPlannedLoanRepository(
   db: D1Database,
-  jobId?: string,
+  job?: LibraryJobLease,
 ): PlannedLoanRepository {
-  return new PlannedLoanRepository(db, jobId);
+  return new PlannedLoanRepository(db, job);
 }

@@ -66,10 +66,7 @@ async function sendTelegramMessage(
   });
 
   if (!response.ok) {
-    const details = await response.text().catch(() => '');
-    throw new Error(
-      `Telegram send failed: ${response.status} ${response.statusText} ${details}`.trim(),
-    );
+    throw new Error(`Telegram send failed: ${response.status}`);
   }
 
   const data = await response
@@ -110,31 +107,25 @@ export async function broadcastDueSoonBooks(
     return 'missing_credentials';
   }
 
-  try {
-    const kstOffsetMs = KST_OFFSET_MINUTES * 60 * 1000;
-    const today = getTodayString();
-    const futureDate = formatDate(
-      new Date(Date.now() + kstOffsetMs + DUE_SOON_BROADCAST_DAYS * DAY_MS),
+  const kstOffsetMs = KST_OFFSET_MINUTES * 60 * 1000;
+  const today = getTodayString();
+  const futureDate = formatDate(
+    new Date(Date.now() + kstOffsetMs + DUE_SOON_BROADCAST_DAYS * DAY_MS),
+  );
+  const dueSoonBooks = await bookRepository.findDueSoonBooks(
+    OWNER_USER_ID,
+    today,
+    futureDate,
+  );
+  if (dueSoonBooks.length > 0) {
+    const dueSoonMessage = formatDueSoonMessage(dueSoonBooks);
+    await sendTelegramMessage(
+      env.TELEGRAM_BOT_TOKEN,
+      env.TELEGRAM_CHAT_ID,
+      dueSoonMessage,
+      fetchFn,
     );
-    const dueSoonBooks = await bookRepository.findDueSoonBooks(
-      OWNER_USER_ID,
-      today,
-      futureDate,
-    );
-    if (dueSoonBooks.length > 0) {
-      const dueSoonMessage = formatDueSoonMessage(dueSoonBooks);
-      await sendTelegramMessage(
-        env.TELEGRAM_BOT_TOKEN,
-        env.TELEGRAM_CHAT_ID,
-        dueSoonMessage,
-        fetchFn,
-      );
-      return 'sent';
-    }
-    return 'no_due_books';
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.error(`[DueSoonBroadcast] Failed to send due-soon message: ${msg}`);
-    throw err;
+    return 'sent';
   }
+  return 'no_due_books';
 }
