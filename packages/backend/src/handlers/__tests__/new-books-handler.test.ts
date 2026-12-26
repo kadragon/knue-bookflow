@@ -46,6 +46,30 @@ describe('New Books Handler', () => {
   });
 
   describe('handleNewBooksApi', () => {
+    it('uses one KST date range for the query and metadata at midnight', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2025-12-31T15:00:00Z'));
+        mockGetNewBooks.mockResolvedValueOnce({
+          data: { totalCount: 0, list: [] },
+        });
+        const request = new Request('http://localhost/api/new-books?days=1');
+        const response = await handleNewBooksApi(request);
+
+        expect(mockGetNewBooks).toHaveBeenLastCalledWith(
+          '2025-12-31',
+          '2026-01-01',
+          50,
+          0,
+        );
+        expect(await response.json()).toMatchObject({
+          meta: { fromDate: '2025-12-31', toDate: '2026-01-01', days: 1 },
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should return new books with default parameters (TEST-new-books-002, TEST-new-books-003)', async () => {
       const request = new Request('http://localhost/api/new-books');
       mockGetNewBooks.mockResolvedValue({
