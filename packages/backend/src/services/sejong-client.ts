@@ -1,8 +1,10 @@
 import { parse } from 'parse5';
+import { CookieJar } from 'tough-cookie';
 import type { LoginRequest } from '../types';
-import { attr, descendants, label } from './sejong-html';
+import { attr, descendants, label, text } from './sejong-html';
 
 const origin = 'https://sejong.nl.go.kr';
+const loginURL = `${origin}/lgn/actionLogin2.do`;
 const loginPage = '/html/c7/c701.jsp';
 const loans = '/html/c8/c801.jsp?menuId=O811&upperMenuId=O810&sel=O810';
 
@@ -66,19 +68,43 @@ function classify(response: Response, body: string) {
   return 'text';
 }
 
-function signedOut(body: string) {
-  return (
-    /(?:^\s*|\balert\s*\(\s*['"])로그인\s*후\s*이용\s*가능\s*합니다\s*\./.test(
-      body,
-    ) ||
-    /\blocation\s*(?:\.href\s*=|\s*=|\.(?:replace|assign)\s*\()\s*['"][^'"]*\/html\/c7\/c701\.jsp/i.test(
-      body,
+function inspectPage(body: string) {
+  const elements = [...descendants(parse(body))];
+  // Only consider leading statements of inline scripts. A shared helper,
+  // commented example or inert script is not a login result.
+  const scripts = elements
+    .filter(
+      (el) =>
+        el.tagName === 'script' &&
+        attr(el, 'src') === undefined &&
+        /^(?:(?:text|application)\/javascript)?$/i.test(attr(el, 'type') ?? ''),
     )
+    .map((el) => text(el).trim());
+  const rejected = scripts.some((script) =>
+    /^(?:window\.)?alert\s*\(\s*(['"])아이디 또는 비밀번호가 일치하지 않습니다\.\1\s*\)/.test(
+      script,
+    ),
   );
+  const notice = /로그인\s*후\s*이용\s*가능\s*합니다\s*\./;
+  const signedOut =
+    scripts.some(
+      (script) =>
+        (/^(?:window\.)?alert\s*\(/.test(script) && notice.test(script)) ||
+        /^(?:(?:top|parent|window|self|document)\.)?location\s*(?:\.href\s*=|=|\.(?:replace|assign)\s*\()\s*['"][^'"]*\/html\/c7\/c701\.jsp/i.test(
+          script,
+        ),
+    ) ||
+    elements.some(
+      (el) =>
+        el.tagName !== 'script' &&
+        el.childNodes.some(
+          (child) => 'value' in child && notice.test(child.value),
+        ),
+    );
+  return { elements, rejected, signedOut };
 }
 
-function authenticated(html: string) {
-  const elements = [...descendants(parse(html))];
+function authenticated({ elements }: ReturnType<typeof inspectPage>) {
   if (
     elements.some(
       (el) =>
@@ -125,7 +151,7 @@ export async function verifySejongLogin(input: LoginRequest) {
   }
   const form = await loginForm(input);
   try {
-    const response = await fetch(`${origin}/lgn/actionLogin2.do`, {
+    const response = await fetch(loginURL, {
       method: 'POST',
       body: form,
       redirect: 'manual',
@@ -134,27 +160,22 @@ export async function verifySejongLogin(input: LoginRequest) {
     });
     const body = await response.text();
     responseKind = classify(response, body);
-    // Only an explicit credential denial at login can suspend an account.
-    if (
-      response.status === 401 ||
-      (response.ok &&
-        /^\s*<script>\s*alert\s*\(\s*(['"])아이디 또는 비밀번호가 일치하지 않습니다\.\1\s*\)\s*;?\s*<\/script>\s*$/i.test(
-          body,
-        ))
-    )
+    const result = responseKind === 'json' ? null : inspectPage(body);
+    if (response.status === 401 || (response.ok && result?.rejected))
       return failure('LOGIN_REJECTED');
     if (responseKind === 'http-error') return failure();
     if (
-      signedOut(body) ||
+      result?.signedOut ||
       response.headers.get('location')?.includes(loginPage)
     )
       return failure('SESSION_EXPIRED');
 
-    // Never follow a redirect or forward the form or cookies to its target.
-    const cookie = response.headers
-      .getSetCookie()
-      .map((value) => value.split(';', 1)[0])
-      .join('; ');
+    // A fresh jar handles session rotation, expiration and path restrictions.
+    // Only the fixed loans URL may receive cookies. Never follow redirects.
+    const jar = new CookieJar();
+    for (const value of response.headers.getSetCookie())
+      jar.setCookieSync(value, loginURL, { ignoreError: true });
+    const cookie = jar.getCookieStringSync(origin + loans);
     if (!cookie) return failure();
     const probe = await fetch(origin + loans, {
       redirect: 'manual',
@@ -165,8 +186,10 @@ export async function verifySejongLogin(input: LoginRequest) {
     if (probe.status === 401 || (probe.status >= 300 && probe.status < 400))
       return failure('SESSION_EXPIRED');
     if (probe.status !== 200) return failure();
-    const html = await probe.text();
-    if (signedOut(html)) return failure('SESSION_EXPIRED');
+    const page = await probe.text();
+    if (classify(probe, page) === 'json') return failure();
+    const html = inspectPage(page);
+    if (html.signedOut) return failure('SESSION_EXPIRED');
     return authenticated(html) ? ({ ok: true } as const) : failure();
   } catch {
     return failure();

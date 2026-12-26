@@ -7,7 +7,7 @@ const page = `<form id="searchVO" name="listForm">
 <table class="board_table"><tr><th>대출일</th><th>반납예정일</th><th>대출연장</th></tr></table></form>`;
 const headers = new Headers();
 headers.append('Set-Cookie', 'sid=private; HttpOnly; Path=/');
-headers.append('Set-Cookie', 'route=one; Secure');
+headers.append('Set-Cookie', 'route=one; Secure; Path=/');
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -84,6 +84,7 @@ it.each([
     'LOGIN_UNCONFIRMED',
   ],
   [() => new Response(''), 'LOGIN_UNCONFIRMED'],
+  [() => Response.json({ page }), 'LOGIN_UNCONFIRMED'],
   [() => new Response(page, { status: 503 }), 'LOGIN_UNCONFIRMED'],
   [
     () => {
@@ -179,5 +180,61 @@ it.each([
       error: 'LOGIN_UNCONFIRMED',
     });
     expect(request).toHaveBeenCalledOnce();
+  },
+);
+
+it.each([
+  '<script type="text/javascript">alert("아이디 또는 비밀번호가 일치하지 않습니다.");history.back();</script>',
+  `<script>alert('아이디 또는 비밀번호가 일치하지 않습니다.');location.href='/html/c7/c701.jsp';</script>`,
+])('recognizes an explicit rejection before navigation (%#)', async (body) => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(body, { headers }));
+  vi.stubGlobal('fetch', request);
+  expect(await verifySejongLogin(login)).toMatchObject({
+    ok: false,
+    error: 'LOGIN_REJECTED',
+  });
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it('sends only current cookies applicable to the loans path', async () => {
+  const rotated = new Headers();
+  for (const value of [
+    'sid=old; Path=/',
+    'sid=new; Path=/',
+    'route=gone; Path=/; Max-Age=0',
+    'extra=gone; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT',
+    'form=private; Path=/lgn',
+  ])
+    rotated.append('Set-Cookie', value);
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response('ok', { headers: rotated }))
+    .mockResolvedValueOnce(new Response(page));
+  vi.stubGlobal('fetch', request);
+  expect(await verifySejongLogin(login)).toEqual({ ok: true });
+  expect(new Headers(request.mock.calls[1][1].headers).get('cookie')).toBe(
+    'sid=new',
+  );
+});
+
+it.each([
+  [
+    '<script>function goLogin(){location.href="/html/c7/c701.jsp"}</script>',
+    true,
+  ],
+  ['<p>로그인 후 이용 가능 합니다.</p>', false],
+] as const)(
+  'distinguishes an inactive login link from visible sign-out text (%#)',
+  async (prefix, ok) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response('ok', { headers }))
+        .mockResolvedValueOnce(new Response(prefix + page)),
+    );
+    expect((await verifySejongLogin(login)).ok).toBe(ok);
   },
 );
