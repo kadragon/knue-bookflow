@@ -494,6 +494,7 @@ export default function PracticePage() {
           </Typography>
           <Button
             onClick={handleRetry}
+            disabled={redrawing}
             variant="outlined"
             size="small"
             sx={{ borderColor: 'rgba(0,0,0,0.2)', color: 'text.secondary' }}
