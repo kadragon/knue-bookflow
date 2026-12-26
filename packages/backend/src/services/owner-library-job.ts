@@ -8,23 +8,34 @@ import {
 import { createLibraryAccountRepository } from './library-account-repository';
 import { decryptCredentials } from './library-credentials';
 
+export class InactiveLibraryJob extends LibraryApiError {
+  constructor() {
+    super('Library job inactive', 409);
+  }
+}
+
 // One lease, one private session and one login attempt across both phases.
 export function createOwnerLibraryJob(env: Env) {
   const repo = createLibraryAccountRepository(env.DB);
   const id = crypto.randomUUID();
-  const stale = () => new LibraryApiError('Library account unavailable', 409);
   async function check() {
-    if (!(await repo.isCurrent(id))) throw stale();
+    if (!(await repo.extend(id))) throw new InactiveLibraryJob();
   }
   async function start() {
     const account = await repo.claim(id);
-    if (!account) throw stale();
+    if (!account) {
+      const row = await repo.get(OWNER_USER_ID);
+      if (!row || row.state === 'suspended')
+        throw new LibraryApiError('Library account needs attention', 401);
+      throw new InactiveLibraryJob();
+    }
     try {
       const credentials =
         account.state === 'legacy'
           ? { loginId: env.LIBRARY_USER_ID, password: env.LIBRARY_PASSWORD }
           : await decryptCredentials(env, OWNER_USER_ID, 'knue', account);
-      if (!credentials.loginId || !credentials.password) throw stale();
+      if (!credentials.loginId || !credentials.password)
+        throw new Error('Missing legacy login');
       const client = createLibraryClient(check);
       await client.login({
         loginId: credentials.loginId,
@@ -39,6 +50,7 @@ export function createOwnerLibraryJob(env: Env) {
   let session: ReturnType<typeof start> | undefined;
   return {
     id,
+    check,
     async client() {
       session ??= start();
       const client = await session;
@@ -47,7 +59,7 @@ export function createOwnerLibraryJob(env: Env) {
     },
     async finish(success: boolean) {
       if (!(await repo.finish(id, success ? 'success' : 'failure')) && success)
-        throw stale();
+        throw new InactiveLibraryJob();
     },
   };
 }

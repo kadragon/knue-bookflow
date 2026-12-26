@@ -155,7 +155,16 @@ describe('owner KNUE jobs', () => {
     expect(login).toHaveBeenCalledTimes(1);
   });
 
-  it.each([rejected, () => new Response(null, { status: 401 })])(
+  it.each([
+    rejected,
+    () => new Response(null, { status: 401 }),
+    () =>
+      Response.json({
+        success: false,
+        code: 'other.login.rejection',
+        message: 'private-denial',
+      }),
+  ])(
     'suspends on a definitive rejection until successful re-entry',
     async (reject) => {
       await register();
@@ -211,6 +220,69 @@ describe('owner KNUE jobs', () => {
         state: 'legacy',
         last_sync_result: 'success',
       });
+    },
+  );
+
+  it('recovers an interrupted job quickly and extends the lease during work', async () => {
+    let release!: (response: Response) => void;
+    login.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = call('/api/books/sync');
+    await vi.waitFor(() => expect(login).toHaveBeenCalledOnce());
+    const seconds = () =>
+      db
+        .prepare(
+          'SELECT job_expires_at-unixepoch() AS remaining FROM library_accounts',
+        )
+        .get()?.remaining;
+    expect(Number(seconds())).toBeLessThanOrEqual(60);
+    db.exec('UPDATE library_accounts SET job_expires_at=unixepoch()+10');
+    let finish!: (response: Response) => void;
+    charges.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    release(Response.json({ success: true, data: { accessToken: 'token' } }));
+    await vi.waitFor(() => expect(charges).toHaveBeenCalledOnce());
+    expect(Number(seconds())).toBeGreaterThan(50);
+    db.exec('UPDATE library_accounts SET job_expires_at=unixepoch()-1');
+    expect((await call('/api/books/sync')).status).toBe(200);
+    finish(page([charge]));
+    expect((await pending).ok).toBe(false);
+    expect(db.prepare('SELECT charge_id FROM books').all()).toEqual([]);
+    expect(account()).toMatchObject({ last_sync_result: 'success' });
+  });
+
+  it.each(['missing', 'suspended', 'disconnected'])(
+    'reports %s credentials without a scheduled login',
+    async (state) => {
+      if (state === 'missing') delete env.LIBRARY_USER_ID;
+      else {
+        await register();
+        if (state === 'suspended') {
+          login.mockResolvedValueOnce(rejected());
+          expect((await call('/api/books/sync')).ok).toBe(false);
+        } else await call(accountPath, 'DELETE');
+      }
+      login.mockClear();
+      const pending: Promise<unknown>[] = [];
+      await worker.scheduled({ cron: DAILY_CRON } as ScheduledEvent, env, {
+        waitUntil: (p: Promise<unknown>) => pending.push(p),
+      } as unknown as ExecutionContext);
+      await Promise.all(pending);
+      expect(login).not.toHaveBeenCalled();
+      const skipped = state === 'disconnected';
+      expect(notifications).toHaveLength(skipped ? 0 : 1);
+      expect(
+        db.prepare("SELECT status FROM cron_runs WHERE phase='sync'").get()
+          ?.status,
+      ).toBe(skipped ? 'skipped' : 'failure');
     },
   );
 

@@ -53,6 +53,23 @@ describe('LibraryClient', () => {
       );
     });
 
+    it('does not follow a login redirect with credentials', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response(null, {
+          status: 307,
+          headers: { Location: 'https://synthetic.invalid/' },
+        }),
+      );
+      await expect(
+        client.login({ loginId: 'user', password: 'pass' }),
+      ).rejects.toMatchObject({ statusCode: 307 });
+      expect(mockFetch).toHaveBeenCalledOnce();
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({ redirect: 'manual' }),
+      );
+    });
+
     it('should throw error on invalid credentials', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,

@@ -54,7 +54,10 @@ import {
   logRenewalResults,
   type RenewalConfig,
 } from './services';
-import { createOwnerLibraryJob } from './services/owner-library-job';
+import {
+  createOwnerLibraryJob,
+  InactiveLibraryJob,
+} from './services/owner-library-job';
 import type { CronPhase, Env } from './types';
 import {
   DEFAULT_RENEWAL_DAYS_BEFORE_DUE,
@@ -464,7 +467,7 @@ async function handleScheduledSync(
     );
     return { status: 'success', detail };
   } catch (error) {
-    if (error instanceof LibraryApiError && error.statusCode === 409)
+    if (error instanceof InactiveLibraryJob)
       return { status: 'skipped', detail: 'Account unavailable' };
     const message = 'Library sync failed';
     console.error('[ScheduledSync]', message);
@@ -506,7 +509,7 @@ async function handleScheduledRenewal(
       results.length === 0 ? 'skipped' : failCount > 0 ? 'failure' : 'success';
     return { status, detail };
   } catch (error) {
-    if (error instanceof LibraryApiError && error.statusCode === 409)
+    if (error instanceof InactiveLibraryJob)
       return { status: 'skipped', detail: 'Account unavailable' };
     const message =
       error instanceof LibraryApiError &&

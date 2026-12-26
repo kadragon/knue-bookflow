@@ -323,10 +323,15 @@ export class LibraryClient {
     const body = received as T;
 
     if (body?.success !== true) {
+      // A structured negative login result must stop unattended attempts,
+      // even if Pyxis changes the rejection code. Do not infer a bad password
+      // from a maintenance notice, an invalid envelope or a failed transport.
       if (
         path === '/api/login' &&
         (body?.success !== false ||
-          !['INVALID_CREDENTIALS', 'error.denied'].includes(body.code))
+          typeof body.code !== 'string' ||
+          !body.code.trim() ||
+          body.code === 'MAINTENANCE')
       ) {
         throw new LibraryApiError('Unconfirmed login', 502);
       }
@@ -410,7 +415,7 @@ export class LibraryClient {
           headers: rest.headers,
           body: rest.body,
           signal: controller.signal,
-          redirect: 'error',
+          redirect: 'manual',
         });
 
         // Retry on 5xx only if attempts remain

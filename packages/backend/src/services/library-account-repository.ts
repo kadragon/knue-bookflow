@@ -7,6 +7,7 @@ type Account = Pick<
   'state' | 'lastSyncAt' | 'lastSyncResult'
 > & { revision: number };
 
+const leaseSeconds = 60;
 const currentJob =
   "library = 'knue' AND job_id = ? AND job_expires_at > unixepoch()";
 
@@ -56,11 +57,11 @@ export function createLibraryAccountRepository(db: D1Database) {
         .bind(userId)
         .run();
     },
-    // Only the owner runs library jobs in this rollout. Reclaim abandoned jobs
-    // after the scheduled Worker lifetime, never based on isolate-local state.
+    // A cancelled HTTP request may never release its lease. Active jobs
+    // extend it before library requests and bounded metadata batches.
     claim(jobId: string) {
       return db
-        .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + 900
+        .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + ${leaseSeconds}
          WHERE user_id = ? AND library = 'knue' AND state IN ('connected','legacy')
            AND (job_id IS NULL OR job_expires_at <= unixepoch())
          RETURNING state, ciphertext, iv, key_version AS keyVersion`)
@@ -69,10 +70,10 @@ export function createLibraryAccountRepository(db: D1Database) {
           ({ state: 'connected' } & EncryptedCredentials) | { state: 'legacy' }
         >();
     },
-    async isCurrent(jobId: string) {
+    async extend(jobId: string) {
       return !!(await db
         .prepare(
-          `SELECT 1 FROM library_accounts WHERE user_id = ? AND ${currentJob}`,
+          `UPDATE library_accounts SET job_expires_at = unixepoch() + ${leaseSeconds} WHERE user_id = ? AND ${currentJob} RETURNING 1`,
         )
         .bind(OWNER_USER_ID, jobId)
         .first());

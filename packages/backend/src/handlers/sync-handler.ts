@@ -107,7 +107,7 @@ export async function syncBooksCore(
   const client = await job.client();
   let success = false;
   try {
-    const summary = await syncOwnerBooks(env, client, job.id);
+    const summary = await syncOwnerBooks(env, client, job);
     success = true;
     return summary;
   } finally {
@@ -118,13 +118,13 @@ export async function syncBooksCore(
 async function syncOwnerBooks(
   env: Env,
   libraryClient: LibraryClient,
-  jobId: string,
+  job: ReturnType<typeof createOwnerLibraryJob>,
 ): Promise<SyncSummary> {
   const userId = OWNER_USER_ID;
 
   const kakaoClient = createKakaoClient(env.KAKAO_REST_API_KEY);
-  const bookRepository = createBookRepository(env.DB, jobId);
-  const plannedLoanRepository = createPlannedLoanRepository(env.DB, jobId);
+  const bookRepository = createBookRepository(env.DB, job.id);
+  const plannedLoanRepository = createPlannedLoanRepository(env.DB, job.id);
   const plannedLoanDismissalRepository = createPlannedLoanDismissalRepository(
     env.DB,
   );
@@ -168,6 +168,7 @@ async function syncOwnerBooks(
     bookRepository,
     kakaoClient,
     plannedLoanRepository,
+    { checkAccount: job.check },
   );
 
   // Aggregate results
@@ -422,7 +423,7 @@ export async function processChargesWithPlanningCleanup(
   bookRepository: BookRepository,
   kakaoClient: KakaoClient,
   plannedLoanRepository?: PlannedLoanRepository,
-  options?: { concurrency?: number },
+  options?: { concurrency?: number; checkAccount?: () => Promise<void> },
 ): Promise<SyncStatus[]> {
   const batchSize = Math.max(
     1,
@@ -431,6 +432,7 @@ export async function processChargesWithPlanningCleanup(
   const results: SyncStatus[] = [];
 
   for (let i = 0; i < charges.length; i += batchSize) {
+    await options?.checkAccount?.();
     const batch = charges.slice(i, i + batchSize);
     const batchResults = await Promise.all(
       batch.map((charge) =>
