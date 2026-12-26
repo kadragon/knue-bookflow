@@ -51,6 +51,7 @@ export interface BookViewModel {
   pubDate: string | null;
   chargeDate: string;
   dueDate: string;
+  showReturnDate?: boolean;
   dischargeDate: string | null;
   renewCount: number;
   daysLeft: number;

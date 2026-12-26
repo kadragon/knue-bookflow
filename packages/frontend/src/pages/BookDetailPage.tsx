@@ -212,6 +212,7 @@ function BookInfoPanel({
     book.source,
   );
   const isManual = book.source === 'manual';
+  const returnDate = book.showReturnDate && book.dischargeDate;
 
   return (
     <Paper variant="outlined" sx={{ p: 3, height: '100%' }}>
@@ -327,10 +328,10 @@ function BookInfoPanel({
           ) : (
             <Box>
               <Typography variant="caption" color="text.secondary">
-                반납 예정일
+                {returnDate ? '반납일' : '반납 예정일'}
               </Typography>
               <Typography variant="body2">
-                {formatDate(book.dueDate)}
+                {formatDate(returnDate || book.dueDate)}
               </Typography>
             </Box>
           )}
