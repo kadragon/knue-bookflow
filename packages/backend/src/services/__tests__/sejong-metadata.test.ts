@@ -3,7 +3,7 @@ import { __clearKakaoIsbnCache } from '../kakao-client';
 import { lookupSejongMetadata } from '../sejong-metadata';
 
 function loan(id: number) {
-  const recordKey = `SH9_KMO10000000${id}`;
+  const recordKey = `SH1_KMO10000000${id}`;
   return {
     recordKey,
     detailUrl: `https://sejong.nl.go.kr/search/searchDetail.do?rec_key=${recordKey}`,
@@ -66,6 +66,15 @@ it('queries the shared Kakao client only for a verified edition and reuses its c
     isbn13,
     coverUrl,
   });
+});
+
+it('rejects a detail page with the same catalog ID under another prefix', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(detail(isbn13, 'SH2_KMO100000001')));
+  vi.stubGlobal('fetch', request);
+  expect((await lookupSejongMetadata([first], 'test', check)).size).toBe(0);
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it('ignores missing, invalid, ambiguous and redirected detail data', async () => {

@@ -151,7 +151,7 @@ export async function syncSejong(
     await check();
     await repo.apply(
       changes,
-      current.map((loan) => loan.recordKey.slice('SH9_'.length)),
+      current.map((loan) => loan.recordKey.split('_')[1]),
     );
   } catch (error) {
     await accounts.finish(

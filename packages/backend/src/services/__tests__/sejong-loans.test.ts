@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { fetchSejongLoans } from '../sejong-loans';
 
 const input = { loginId: 'fixture', password: 'synthetic' };
-const key = 'SH9_KMO202612345';
+const key = 'SH1_KMO202612345';
 function row(number: number, date: string, status = '') {
   return `<tr><td>${number}</td><td><a href="/search/searchDetail.do?rec_key=${key}&amp;page=myPage&amp;extra=private">Example</a></td>
     <td>1</td><td>Author</td><td>F1</td><td>${date}</td><td>2026-12-15</td><td>${status}</td></tr>`;
@@ -93,6 +93,11 @@ it.each([
   [current.replace('2026-12-11', '2026-02-29'), history, 'CURRENT_SHAPE'],
   [current, history.replace('<td></td>', ''), 'HISTORY_SHAPE'],
   [current, current, 'HISTORY_SHAPE'],
+  [current.replace(key, 'SH12_KMO202612345'), history, 'CURRENT_IDENTITY'],
+  [current.replace(key, 'SHX_KMO202612345'), history, 'CURRENT_IDENTITY'],
+  [current.replace(key, 'SH1_KMO20261234'), history, 'CURRENT_IDENTITY'],
+  [current.replace(key, 'SH1_KMO2026123456'), history, 'CURRENT_IDENTITY'],
+  [current.replace(key, 'SH1_KMA202612345'), history, 'CURRENT_IDENTITY'],
   [current.replace(key, ''), history, 'CURRENT_IDENTITY'],
   [
     current,
@@ -105,7 +110,7 @@ it.each([
     current,
     history
       .replace('2026-11-20', '2026-12-11')
-      .replace(key, 'SH9_KMO202612346'),
+      .replace(key, 'SH1_KMO202612346'),
     'AMBIGUOUS_LOAN',
   ],
   [

@@ -56,7 +56,7 @@ function detailLink(cell: Element) {
   )
     return;
   const keys = url.searchParams.getAll('rec_key');
-  if (keys.length !== 1 || !/^SH9_KMO\d{9}$/.test(keys[0])) return;
+  if (keys.length !== 1 || !/^SH\d_KMO\d{9}$/.test(keys[0])) return;
   // Never forward session or personal parameters from a private link.
   return {
     recordKey: keys[0],
