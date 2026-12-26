@@ -68,8 +68,6 @@ function makeEnv(): Env {
   return {
     DB: null as unknown as D1Database,
     ASSETS: { fetch: async () => new Response('') } as unknown as Fetcher,
-    LIBRARY_USER_ID: '',
-    LIBRARY_PASSWORD: '',
     KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',

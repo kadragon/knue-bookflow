@@ -181,8 +181,6 @@ describe('drawPracticeNote', () => {
   const baseEnv = {
     DB: {} as D1Database,
     ASSETS: {} as Fetcher,
-    LIBRARY_USER_ID: '',
-    LIBRARY_PASSWORD: '',
     KAKAO_REST_API_KEY: '',
     TELEGRAM_BOT_TOKEN: '',
     TELEGRAM_CHAT_ID: '',

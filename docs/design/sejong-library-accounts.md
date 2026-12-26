@@ -54,13 +54,9 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 
 ### Owner migration
 
-- The owner's KNUE jobs MUST retain `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` as fallback until the owner's first verified KNUE registration.
-- Other users and libraries MUST NOT use these bindings.
-- The owner card MUST distinguish legacy access from a saved connection.
-- Successful registration MUST permanently disable fallback, even after disconnect, rejection or decryption failure.
-- The operator MUST confirm successful owner sync through the saved connection before retiring the fallback.
-- After confirmation, the operator MUST remove both bindings and the fallback code.
-- Removing the KNUE fallback MUST NOT affect personal calendar subscriptions.
+- The owner confirmed successful sync through the saved KNUE connection on 2026-12-26 at 16:39 KST.
+- All KNUE jobs MUST use the reader's saved connection. A missing, disconnected or suspended account or a decryption failure MUST prevent login.
+- Retiring the login bindings MUST NOT affect personal calendar subscriptions.
 
 ### Personal jobs and library records
 
@@ -144,7 +140,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Worker tests MUST exercise two users and both libraries through `user-scoping.test.ts` and `manual-trigger.test.ts`, including spoofed targets and overlapping runs.
 - Credential tests MUST verify fresh IVs, tamper rejection, cross-user and cross-library swaps, rotation, failed edits and immediate deletion.
 - Mocked login tests MUST count attempts after rejection, transient failure, password replacement and disconnect.
-- Owner migration tests MUST cover legacy access, verified registration, disconnect without fallback and operation after binding removal.
+- Owner migration tests MUST cover an unregistered owner, verified registration, disconnect without fallback and operation after binding removal.
 - Tests MUST inspect logs and API errors for sensitive data using synthetic inputs.
 - Client and sync tests MUST use synthetic rows based on the observed current and history columns, including the empty eighth history cell.
 - Tests MUST reject false success on login redirects, login alerts, unknown empty markup, repeated pages and mismatched totals.

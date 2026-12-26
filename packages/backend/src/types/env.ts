@@ -13,8 +13,6 @@ export interface Env {
   ASSETS: Fetcher;
 
   // Secret environment variables
-  LIBRARY_USER_ID?: string;
-  LIBRARY_PASSWORD?: string;
   [binding: `LIBRARY_CREDENTIAL_KEY_V${number}`]: string | undefined;
   KAKAO_REST_API_KEY: string;
   TELEGRAM_BOT_TOKEN: string;

@@ -117,11 +117,11 @@ it.each([
   [422, /아이디와 비밀번호를 확인/],
   [502, /로그인 여부를 확인하지 못했어요/],
 ] as const)(
-  'keeps the legacy connection on failed verification (%i) and hides upstream details',
+  'keeps the saved connection on failed verification (%i) and hides upstream details',
   async (status, message) => {
-    const { request } = await openSettings('legacy');
-    expect(screen.getByText('기존 계정 사용 중')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '계정 등록' }));
+    const { request } = await openSettings('connected');
+    expect(screen.getByText('연결됨')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '계정 수정' }));
     request.mockResolvedValueOnce(
       Response.json({ message: 'private upstream data' }, { status }),
     );
@@ -130,7 +130,7 @@ it.each([
     expect(screen.queryByText(/private upstream data/)).toBeNull();
     expect(screen.getByLabelText(/비밀번호/)).toHaveProperty('value', '');
     fireEvent.click(screen.getByRole('button', { name: '취소' }));
-    expect(screen.getByText('기존 계정 사용 중')).toBeTruthy();
+    expect(screen.getByText('연결됨')).toBeTruthy();
     expect(request).toHaveBeenCalledTimes(2);
   },
 );
@@ -171,13 +171,13 @@ it('refreshes the current state when another request changed the connection duri
 });
 
 it('connects and disconnects Sejong without claiming that loans have synced', async () => {
-  const { request } = await openSettings('legacy');
-  fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
+  const { request } = await openSettings('disconnected');
+  fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[1]);
   expect(
     screen.getByRole('dialog', { name: '국립세종도서관 계정 연결' }),
   ).toBeTruthy();
   expect(screen.getByText(/자동 로그인.*복호화/)).toBeTruthy();
-  request.mockResolvedValueOnce(accounts('legacy', 'connected'));
+  request.mockResolvedValueOnce(accounts('disconnected', 'connected'));
   submitCredentials();
   expect(await screen.findByText('연결됨')).toBeTruthy();
   expect(
@@ -192,13 +192,13 @@ it('connects and disconnects Sejong without claiming that loans have synced', as
     }),
   );
   fireEvent.click(screen.getByRole('button', { name: '연결 해제' }));
-  request.mockResolvedValueOnce(accounts('legacy'));
+  request.mockResolvedValueOnce(accounts('disconnected'));
   fireEvent.click(
     within(screen.getByRole('dialog')).getByRole('button', {
       name: '연결 해제',
     }),
   );
-  expect(await screen.findByText('미연결')).toBeTruthy();
+  await waitFor(() => expect(screen.getAllByText('미연결')).toHaveLength(2));
   expect(request).toHaveBeenLastCalledWith(
     '/api/library-accounts/sejong',
     expect.objectContaining({ method: 'DELETE' }),
@@ -212,8 +212,8 @@ it.each([
 ] as const)(
   'shows only safe Sejong login diagnostics for %s (%s)',
   async (error, responseKind, diagnostic) => {
-    const { request } = await openSettings('legacy');
-    fireEvent.click(screen.getByRole('button', { name: '계정 연결' }));
+    const { request } = await openSettings('disconnected');
+    fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[1]);
     request.mockResolvedValueOnce(
       Response.json(
         { error, responseKind, message: 'private-message' },
@@ -229,18 +229,18 @@ it.each([
 );
 
 it('refreshes the suspended Sejong connection after a rejected edit and allows re-entry', async () => {
-  const { request } = await openSettings('legacy', 'connected');
+  const { request } = await openSettings('disconnected', 'connected');
   fireEvent.click(screen.getByRole('button', { name: '계정 수정' }));
   request
     .mockResolvedValueOnce(
       Response.json({ error: 'LOGIN_REJECTED' }, { status: 422 }),
     )
-    .mockResolvedValueOnce(accounts('legacy', 'suspended'));
+    .mockResolvedValueOnce(accounts('disconnected', 'suspended'));
   submitCredentials();
   expect(await screen.findByText(/아이디와 비밀번호를 확인/)).toBeTruthy();
   expect(await screen.findByText('로그인 중단')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(3);
-  request.mockResolvedValueOnce(accounts('legacy', 'connected'));
+  request.mockResolvedValueOnce(accounts('disconnected', 'connected'));
   submitCredentials();
   expect(await screen.findByText('연결됨')).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(4);

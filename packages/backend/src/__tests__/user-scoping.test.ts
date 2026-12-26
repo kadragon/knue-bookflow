@@ -34,6 +34,7 @@ import {
   type SigningKey,
   signToken,
 } from './helpers/access-jwt';
+import { saveOwnerAccount } from './helpers/owner-account';
 import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
 const TEAM_ORIGIN = 'https://bookflow-test.cloudflareaccess.com';
@@ -92,8 +93,6 @@ beforeEach(() => {
     ASSETS: {
       fetch: async () => new Response('Not Found', { status: 404 }),
     } as unknown as Fetcher,
-    LIBRARY_USER_ID: 'library-user',
-    LIBRARY_PASSWORD: 'library-pass',
     KAKAO_REST_API_KEY: 'kakao',
     TELEGRAM_BOT_TOKEN: 'bot',
     TELEGRAM_CHAT_ID: 'chat',
@@ -504,6 +503,7 @@ describe('personal and admin-only routes', () => {
   );
 
   it('accepts a signed-in reader with no account without using owner credentials', async () => {
+    await saveOwnerAccount(env);
     vi.mocked(ctx.waitUntil).mockClear();
     const response = await call('/trigger', { as: MEMBER, method: 'POST' });
     expect(response.status).toBe(200);
@@ -723,7 +723,7 @@ describe('library account settings', () => {
       ],
     });
     expect(await (await call(path, { as: ADMIN })).json()).toMatchObject({
-      accounts: [{ state: 'legacy' }, { state: 'disconnected' }],
+      accounts: [{ state: 'disconnected' }, { state: 'disconnected' }],
     });
     const read = () =>
       db
@@ -864,7 +864,7 @@ describe('library account settings', () => {
       });
       expect(JSON.stringify(row)).not.toContain('sensitive-');
       expect(await (await call(path, { as: ADMIN })).json()).toMatchObject({
-        accounts: [{ state: 'legacy' }, { state: 'disconnected' }],
+        accounts: [{ state: 'disconnected' }, { state: 'disconnected' }],
       });
       await call(sejongPath, { method: 'DELETE', as: ADMIN });
       expect(read()).toEqual(row);

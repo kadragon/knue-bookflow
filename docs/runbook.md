@@ -104,13 +104,14 @@ Set secrets as Worker bindings. Never commit values.
 
 ### KNUE account rollout (operator only)
 
-Before merging, keep both legacy login bindings in place and complete these steps.
+For a new installation, apply the database migrations and configure the credential key before connecting accounts.
 
 1. Generate 32 cryptographically random bytes privately in a password manager. Encode them as exactly 64 hexadecimal characters, without a prefix or whitespace. Never put the value in a command, log, file, ticket or pull request.
 2. In [Workers & Pages](https://developers.cloudflare.com/workers/configuration/secrets/), select **knue-bookflow → Settings → Variables and Secrets → Add → Secret**. Enter `LIBRARY_CREDENTIAL_KEY_V1` and the generated value. Deploy the secret to the current Worker. Reopen the settings and verify the binding name and Secret type without exposing the value.
-3. Apply `0027_library_accounts.sql` manually to production D1 before merging. Check the pending list first and apply only the approved migration. Verify the migration record and the single initial owner KNUE row in `legacy` state. The migration adds a table and leaves the deployed Worker's tables intact. Merging automatically deploys the Worker.
 
-After deployment, the owner privately registers through **설정 → 도서관 계정**. A verified save permanently retires fallback for that account, including after disconnect, rejection or a key error. Confirm a new successful sync in the connected card after **갱신** before retiring both legacy bindings and fallback code in a separate change. After registration, fix forward instead of rolling back to a Worker that ignores cutover or suspension. Preserve the table, including disconnected rows, and all keys.
+Connect each account through **설정 → 도서관 계정**. Preserve disconnected rows and all credential keys. Fix forward if a deployment fails.
+
+**One-time cleanup after #323.** The owner confirmed a successful saved-account sync at 16:39 KST on 2026-12-26. Once the retirement build is live, open **Workers & Pages → knue-bookflow → Settings → Variables and Secrets**, delete only `LIBRARY_USER_ID` and `LIBRARY_PASSWORD` without retrieving their values, then deploy. Use **갱신** and verify a new successful sync on the connected KNUE card.
 
 For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using the same private process. Never overwrite V1. Deploy support for writing the new version while retaining reads by stored version. Re-encrypt each remaining credential inside the Worker with a fresh IV, guarding against concurrent edits and disconnects. Verify each new record by decrypting it with the new key and comparing in memory. Retain all old keys until verification succeeds and no stored credential uses an old version. This release writes V1 and does not run a rotation automatically.
 
@@ -118,9 +119,7 @@ For rotation, add a new numbered secret (e.g. `LIBRARY_CREDENTIAL_KEY_V2`) using
 
 | Secret                      | Used by                        |
 | --------------------------- | ------------------------------ |
-| `LIBRARY_CREDENTIAL_KEY_V1` | KNUE credential encryption     |
-| `LIBRARY_USER_ID`           | Legacy owner login only        |
-| `LIBRARY_PASSWORD`          | Legacy owner login only        |
+| `LIBRARY_CREDENTIAL_KEY_V1` | Library credential encryption  |
 | `KAKAO_REST_API_KEY`        | Kakao book search (metadata)   |
 | `TELEGRAM_BOT_TOKEN`        | Telegram broadcast and getMe   |
 | `TELEGRAM_WEBHOOK_SECRET`   | Private chat linking webhook   |
@@ -296,7 +295,7 @@ Keep the existing [Access bypass](https://developers.cloudflare.com/cloudflare-o
 
 **Symptom:** Local dev calls fail at the LibraryClient login step.
 **Cause:** `.dev.vars` missing or wrong credentials.
-**Fix:** Check the connection state and key binding names. A suspended account needs verified re-entry through settings. Only a legacy account uses `LIBRARY_USER_ID` and `LIBRARY_PASSWORD`.
+**Fix:** Check the connection state and key binding names. A suspended account needs verified re-entry through settings.
 
 ### D1 migration fails "table already exists"
 

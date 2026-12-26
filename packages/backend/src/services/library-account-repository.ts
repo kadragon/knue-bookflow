@@ -37,7 +37,8 @@ export function createLibraryAccountRepository(db: D1Database) {
     },
     get(userId: number, library: Library = 'knue') {
       return db
-        .prepare(`SELECT state, revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult
+        .prepare(`SELECT CASE WHEN state = 'legacy' THEN 'disconnected' ELSE state END AS state,
+         revision, last_sync_at AS lastSyncAt, last_sync_result AS lastSyncResult
          FROM library_accounts WHERE user_id = ? AND library = ?`)
         .bind(userId, library)
         .first<Account>();
@@ -86,8 +87,7 @@ export function createLibraryAccountRepository(db: D1Database) {
         ON CONFLICT(user_id, library) DO UPDATE SET
           state = 'disconnected', revision = revision + 1, ciphertext = NULL, iv = NULL,
           key_version = NULL, job_id = NULL, job_expires_at = NULL,
-          last_sync_at = NULL, last_sync_result = NULL
-        WHERE state <> 'legacy'`)
+          last_sync_at = NULL, last_sync_result = NULL`)
         .bind(userId, library)
         .run();
     },
@@ -97,13 +97,11 @@ export function createLibraryAccountRepository(db: D1Database) {
       return db
         .prepare(`UPDATE library_accounts SET job_id = ?, job_expires_at = unixepoch() + ${leaseSeconds}
          WHERE user_id = ? AND library = 'knue'
-           AND (state = 'connected' OR (user_id = ? AND state = 'legacy'))
+           AND state = 'connected'
            AND (job_id IS NULL OR job_expires_at <= unixepoch())
-         RETURNING state, ciphertext, iv, key_version AS keyVersion`)
-        .bind(jobId, userId, OWNER_USER_ID)
-        .first<
-          ({ state: 'connected' } & EncryptedCredentials) | { state: 'legacy' }
-        >();
+         RETURNING ciphertext, iv, key_version AS keyVersion`)
+        .bind(jobId, userId)
+        .first<EncryptedCredentials>();
     },
     async extend(userId: number, jobId: string) {
       return !!(await db
