@@ -118,32 +118,31 @@ export async function drawPracticeNote(
   const current = latestDraw(candidates, dayStartMs);
   if (!force && current) return current;
 
-  const pool =
+  let pool =
     current && candidates.length > 1
       ? candidates.filter((candidate) => candidate !== current)
       : candidates;
 
-  const selected = selectNoteCandidate(pool, randomFn, {
-    now,
-    cooldownDays: deps.cooldownDays,
-  });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const selected = selectNoteCandidate(pool, randomFn, {
+      now,
+      cooldownDays: deps.cooldownDays,
+    });
+    if (!selected?.note.id) return selected;
 
-  if (!selected) {
-    return null;
-  }
-
-  if (selected.note.id) {
     const recorded = await repository.incrementSendCount(
       userId,
       selected.note.id,
       now,
       force ? undefined : dayStartMs,
     );
-    if (!recorded) {
-      // Another load won the first draw, or the selected note was deleted.
-      return latestDraw(await repository.getNoteCandidates(userId), dayStartMs);
-    }
+    if (recorded) return selected;
+
+    // Prefer a concurrent winner. Retry once if the selected note disappeared.
+    pool = await repository.getNoteCandidates(userId);
+    const winner = latestDraw(pool, dayStartMs);
+    if (winner) return winner;
   }
 
-  return selected;
+  return null;
 }
