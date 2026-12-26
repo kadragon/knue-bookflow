@@ -9,17 +9,13 @@
 import { createLibraryClient } from '../services';
 import type { NewBook } from '../types';
 import {
+  DAY_MS,
+  formatDate,
+  getTodayString,
   normalizeBranchVolumes,
   parsePaginationParams,
   parsePublication,
 } from '../utils';
-
-/**
- * Format date to YYYY-MM-DD
- */
-function formatDate(date: Date): string {
-  return date.toISOString().split('T')[0];
-}
 
 /**
  * Transform NewBook to simplified frontend format
@@ -82,14 +78,12 @@ export async function handleNewBooksApi(request: Request): Promise<Response> {
   try {
     const libraryClient = createLibraryClient();
 
-    // Calculate date range
-    const toDate = new Date();
-    const fromDate = new Date();
-    fromDate.setDate(fromDate.getDate() - days);
+    const toDate = getTodayString();
+    const fromDate = formatDate(new Date(Date.parse(toDate) - days * DAY_MS));
 
     const response = await libraryClient.getNewBooks(
-      formatDate(fromDate),
-      formatDate(toDate),
+      fromDate,
+      toDate,
       max,
       offset,
     );
@@ -108,8 +102,8 @@ export async function handleNewBooksApi(request: Request): Promise<Response> {
           max,
           hasMore,
           days,
-          fromDate: formatDate(fromDate),
-          toDate: formatDate(toDate),
+          fromDate,
+          toDate,
         },
       }),
       {
