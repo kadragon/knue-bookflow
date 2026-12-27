@@ -252,4 +252,13 @@ describe('PracticePage: daily sheet', () => {
       Reflect.deleteProperty(document, 'fonts');
     }
   });
+  it('loads the new day once on focus after a successful load', async () => {
+    await openFirstDay();
+    passMidnight();
+    fireEvent(window, new Event('visibilitychange'));
+    await answer(TODAY, sheet(newDay));
+    await screen.findByText(/새 날의 문장/);
+    expect(screen.queryByText(/첫날의 문장/)).toBeNull();
+    expect(sent()).toEqual([]);
+  });
 });
