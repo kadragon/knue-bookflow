@@ -79,7 +79,14 @@ const theme = createTheme({
         root: { display: 'inline-flex', alignItems: 'center', ...target },
       },
     },
-    MuiToggleButton: { styleOverrides: { root: { borderColor: outline } } },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          borderColor: outline,
+          '&.Mui-focusVisible': { outlineOffset: -5 },
+        },
+      },
+    },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
