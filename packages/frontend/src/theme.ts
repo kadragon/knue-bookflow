@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material/styles';
+import { PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
 
 const ground = '#241F1D';
 const surface = '#332C28';
@@ -42,6 +43,9 @@ const theme = createTheme({
     MuiCssBaseline: {
       styleOverrides: {
         body: { colorScheme: 'dark', overflowWrap: 'anywhere' },
+        '@media (max-width:899.95px)': {
+          html: { scrollPaddingBottom: PAGE_CONTAINER_PADDING_BOTTOM.xs },
+        },
         '@media print': {
           body: { colorScheme: 'light', backgroundColor: '#fff' },
         },
