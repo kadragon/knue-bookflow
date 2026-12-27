@@ -3,6 +3,7 @@ import {
   AVAILABILITY_TTL_MS,
   MAX_AVAILABILITY_CACHE_SIZE,
 } from '../utils/constants';
+import { normalizeKstDate } from '../utils/date';
 import { createLibraryClient } from './library-client';
 
 function summarizeAvailability(items: LibraryItem[]): PlannedLoanAvailability {
@@ -26,9 +27,8 @@ function summarizeAvailability(items: LibraryItem[]): PlannedLoanAvailability {
         code === 'CHARGE'
       );
     })
-    .map((item) => item.dueDate)
-    .filter((date): date is string => Boolean(date))
-    .map((date) => date.substring(0, 10))
+    .map((item) => normalizeKstDate(item.dueDate))
+    .filter((date) => date !== undefined)
     .sort();
 
   const earliestDueDate = availableItems > 0 ? null : (dueDates[0] ?? null);
