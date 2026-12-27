@@ -560,9 +560,11 @@ async function fetchAndProcessReturns(
     // Only trust the recent fallback after a complete scan across pages.
     if (
       pendingLoans.size > 0 &&
-      offset > 0 &&
-      (totalCount !== expectedTotal ||
-        (offset + list.length >= totalCount && historyIds.size < totalCount))
+      (historyIds.size > totalCount ||
+        totalCount !== expectedTotal ||
+        (offset > 0 &&
+          offset + list.length >= totalCount &&
+          historyIds.size < totalCount))
     ) {
       throw new LibraryApiError('Incomplete charge history', 502);
     }

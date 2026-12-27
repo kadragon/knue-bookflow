@@ -1514,6 +1514,31 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
+  it('rejects more distinct returns than reported before a Korean-day fallback', async () => {
+    const repository = new BookRepository(baseEnv.DB);
+    await repository.saveBook(
+      OWNER_USER_ID,
+      createBookRecord(createMockCharge()),
+    );
+    vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+    mockLibraryClient.login.mockResolvedValue(undefined);
+    mockLibraryClient.getCharges.mockResolvedValue([]);
+    mockLibraryClient.getChargeHistories.mockResolvedValue({
+      list: [
+        createMockChargeHistory({ id: 2, chargeDate: '2024-12-31T15:00:00Z' }),
+        createMockChargeHistory({ id: 3, chargeDate: '2024-12-15' }),
+      ],
+      totalCount: 1,
+    });
+
+    await expect(syncOwnerBooks(baseEnv)).rejects.toThrow(
+      'Incomplete charge history',
+    );
+    expect(
+      await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+    ).toMatchObject({ discharge_date: null });
+  });
+
   it.each([false, true])(
     'matches a stored local timestamp to UTC history only when unique (second copy: %s)',
     async (secondCopy) => {
