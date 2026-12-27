@@ -1,4 +1,4 @@
-import { LibraryAdd as LibraryAddIcon } from '@mui/icons-material';
+import LibraryAddIcon from '@mui/icons-material/LibraryAdd';
 import {
   Alert,
   Box,

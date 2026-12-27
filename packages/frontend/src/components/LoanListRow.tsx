@@ -1,4 +1,4 @@
-import { Close } from '@mui/icons-material';
+import Close from '@mui/icons-material/Close';
 import { Box, IconButton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import type { BookRequestViewModel, PlannedLoanItem } from '../api';

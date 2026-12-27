@@ -6,10 +6,8 @@
  */
 
 import type { ReadingDates } from '@knue-bookflow/shared';
-import {
-  ArrowBack as ArrowBackIcon,
-  Download as DownloadIcon,
-} from '@mui/icons-material';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import DownloadIcon from '@mui/icons-material/Download';
 import {
   Alert,
   Box,
