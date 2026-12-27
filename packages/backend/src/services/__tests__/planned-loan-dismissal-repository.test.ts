@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createPlannedLoanDismissalRepository,
   PlannedLoanDismissalRepository,
@@ -30,15 +30,9 @@ function createMockD1(): D1Database {
 }
 
 describe('PlannedLoanDismissalRepository', () => {
-  let mockDb: D1Database;
-  let repository: PlannedLoanDismissalRepository;
-
-  beforeEach(() => {
-    mockDb = createMockD1();
-    repository = new PlannedLoanDismissalRepository(mockDb);
-  });
-
   it('marks catalog id as dismissed via INSERT OR IGNORE', async () => {
+    const mockDb = createMockD1();
+    const repository = new PlannedLoanDismissalRepository(mockDb);
     const mockBind = vi.fn().mockReturnValue({
       run: vi.fn().mockResolvedValue({ meta: { changes: 1 } }),
     });
@@ -54,7 +48,9 @@ describe('PlannedLoanDismissalRepository', () => {
     expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue', '123');
   });
 
-  it('returns all dismissed catalog ids', async () => {
+  it('reads dismissed catalog ids through the database supplied to the factory', async () => {
+    const mockDb = createMockD1();
+    const repository = createPlannedLoanDismissalRepository(mockDb);
     const mockBind = vi.fn().mockReturnValue({
       all: vi.fn().mockResolvedValue({
         results: [{ catalog_id: '123' }, { catalog_id: '456' }],
