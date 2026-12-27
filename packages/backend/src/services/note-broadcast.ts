@@ -20,6 +20,7 @@ import { createLibraryAccountRepository } from './library-account-repository';
 import { libraryNames, staleReason } from './loan-freshness';
 import { createTelegramLinkRepository } from './telegram-link-repository';
 
+const TELEGRAM_TEXT_LIMIT = 4096;
 const MARKDOWN_V2_SPECIAL_CHARS = /([_*[\]()~`>#+\-=|{}.!\\])/g;
 
 export const DAILY_CRON = '0 3 * * *';
@@ -60,6 +61,29 @@ export function formatDueSoonMessage(
     );
   }
   return [header, ...items].join('\n');
+}
+
+// Split between loans so each part has its own header, complete Markdown
+// escapes and the same freshness warnings. Telegram counts the text after parsing.
+function dueSoonMessages(books: BookRecord[], warnings: string[]): string[] {
+  const text = formatDueSoonMessage(books, warnings);
+  const length = Array.from(text.replace(/\\(.)/g, '$1')).length;
+  if (length <= TELEGRAM_TEXT_LIMIT) return [text];
+
+  if (books.length === 1) {
+    // Leave room for the due date and warnings even with an oversized title.
+    const excess = length - TELEGRAM_TEXT_LIMIT;
+    const title =
+      Array.from(books[0].title)
+        .slice(0, -excess - 1)
+        .join('') + '…';
+    return [formatDueSoonMessage([{ ...books[0], title }], warnings)];
+  }
+  const middle = Math.ceil(books.length / 2);
+  return [
+    ...dueSoonMessages(books.slice(0, middle), warnings),
+    ...dueSoonMessages(books.slice(middle), warnings),
+  ];
 }
 
 async function sendTelegramMessage(
@@ -173,13 +197,19 @@ export async function broadcastDueSoonBooks(
         }
         if (reason) warnings.push(`⚠️ ${libraryNames[library]} · ${reason}`);
       }
-      await sendTelegramMessage(
-        env.TELEGRAM_BOT_TOKEN,
-        chatId,
-        formatDueSoonMessage(dueSoonBooks, warnings),
-        fetchFn,
-      );
-      outcome = 'sent';
+      for (const text of dueSoonMessages(dueSoonBooks, warnings)) {
+        try {
+          await sendTelegramMessage(
+            env.TELEGRAM_BOT_TOKEN,
+            chatId,
+            text,
+            fetchFn,
+          );
+          outcome = 'sent';
+        } catch (error) {
+          failures.push(error);
+        }
+      }
     } catch (error) {
       failures.push(error);
     }

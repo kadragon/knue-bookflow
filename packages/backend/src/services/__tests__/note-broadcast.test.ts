@@ -486,6 +486,46 @@ describe('broadcastDueSoonBooks', () => {
       },
     );
 
+    it.each([false, true])(
+      'attempts each digest part in order with its warning (first part rejected: %s)',
+      async (rejectFirst) => {
+        const [book] = await findDueSoonBooks(1);
+        const loans = Array.from({ length: 30 }, (_, index) => ({
+          ...book,
+          charge_id: String(index),
+          title: `Volume ${index + 1}: A comparative study of teaching and learning in elementary and secondary schools across the Asia-Pacific region`,
+        }));
+        const DB = linksDb([], () => null);
+        const parts: string[] = [];
+        const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
+          const { text } = JSON.parse(String(init?.body));
+          if (text.replace(/\\(.)/g, '$1').length > 4096)
+            return new Response(null, { status: 400 });
+          parts.push(text);
+          if (rejectFirst && parts.length === 1)
+            return new Response(null, { status: 503 });
+          return accepted();
+        });
+
+        const result = broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks: async () => loans } },
+        );
+        if (rejectFirst)
+          await expect(result).rejects.toThrow('Telegram send failed: 503');
+        else expect(await result).toBe('sent');
+        expect(parts.length).toBeGreaterThan(1);
+        for (const text of parts) {
+          expect(text).toContain('한국교원대학교 도서관 · 연결 해제');
+        }
+        expect(
+          parts.flatMap((text) =>
+            text.split('\n').filter((line) => line.startsWith('• ')),
+          ),
+        ).toEqual(formatDueSoonMessage(loans).split('\n').slice(2));
+      },
+    );
+
     it('sends stored loans before reporting an account lookup failure', async () => {
       const DB = linksDb([], () => {
         throw new Error('status unavailable');
