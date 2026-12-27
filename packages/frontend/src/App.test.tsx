@@ -260,6 +260,10 @@ describe('App Component', () => {
     const writes: string[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method && init.method !== 'GET') writes.push(init.method);
+      if (init?.method === 'POST')
+        return Response.json({
+          note: { id: 9, content: 'new note', pageNumber: null },
+        });
       if (url === '/api/me') return Response.json({ isAdmin: false });
       if (url === '/api/books/1/notes' || url === '/api/books/1') {
         return Response.json({ book: createBook(), notes });
@@ -722,6 +726,68 @@ describe('App Component', () => {
       expect(client.getQueryData(queryKey)).toBeUndefined();
     });
 
+    it.each(['create', 'edit', 'delete'])(
+      'keeps a confirmed %s when the notes refresh fails',
+      async (action) => {
+        const original = { id: 7, pageNumber: 2, content: 'original' };
+        const saved = {
+          id: action === 'create' ? 8 : 7,
+          pageNumber: 1,
+          content: 'saved',
+        };
+        let written = false;
+        fetchMock.mockImplementation(
+          async (url: string, init?: RequestInit) => {
+            if (init?.method && init.method !== 'GET') {
+              written = true;
+              return Response.json(
+                action === 'delete' ? { success: true } : { note: saved },
+              );
+            }
+            if (url === '/api/me') return Response.json({ isAdmin: false });
+            if (url === '/api/books')
+              return Response.json({ items: [createBook()] });
+            return written
+              ? Response.json({ error: 'offline' }, { status: 503 })
+              : Response.json({ book: createBook(), notes: [original] });
+          },
+        );
+        await openNotes();
+        const dialog = (await screen.findByText('original')).closest(
+          '.MuiDialogContent-root',
+        );
+        if (dialog) dialog.scrollTo = vi.fn();
+
+        if (action === 'delete') {
+          fireEvent.click(screen.getByLabelText('노트 삭제'));
+          fireEvent.click(await screen.findByText('삭제'));
+        } else {
+          fireEvent.click(
+            action === 'create'
+              ? screen.getByText('메모 쓰기')
+              : screen.getByLabelText('노트 수정'),
+          );
+          typeContent(saved.content);
+          fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+            target: { value: '1' },
+          });
+          fireEvent.click(
+            screen.getByText(action === 'create' ? '추가' : '수정'),
+          );
+        }
+
+        await screen.findByText(
+          path === '/' ? 'offline' : '책 정보를 불러오지 못했습니다.',
+        );
+        if (action === 'delete') {
+          expect(screen.queryByLabelText('노트 수정')).toBeNull();
+        } else {
+          fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+          expect(contentField()).toHaveProperty('value', 'saved');
+        }
+      },
+    );
+
     // Holds every write until the test answers it.
     const holdWrites = () => {
       const writes: { request: string; respond: (error?: string) => void }[] =
@@ -743,8 +809,16 @@ describe('App Component', () => {
                 }
                 if (method === 'DELETE') {
                   notes = notes.filter(({ id }) => !url.endsWith(`/${id}`));
+                  resolve(Response.json({ success: true }));
+                  return;
                 }
-                resolve(Response.json({ success: true }));
+                const { content, page_number } = JSON.parse(String(init?.body));
+                const id = method === 'POST' ? 9 : Number(url.split('/').pop());
+                resolve(
+                  Response.json({
+                    note: { id, content, pageNumber: page_number },
+                  }),
+                );
               },
             });
           });

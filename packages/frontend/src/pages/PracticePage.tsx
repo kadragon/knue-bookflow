@@ -20,6 +20,7 @@ import { Fragment, useEffect, useReducer, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { refreshBookNotes, replaceNote } from '../hooks/useNoteEditor';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
 
@@ -257,9 +258,7 @@ export default function PracticePage() {
       showSheet({ ...sheet, note: result.note }, day);
       // The sheet of the new day may show the same note.
       if (day !== getKstToday()) refreshQuery(queryClient, ['practice']);
-      refreshQuery(queryClient, ['notes', bookId]);
-      refreshQuery(queryClient, ['book', bookId]);
-      refreshQuery(queryClient, ['books']);
+      refreshBookNotes(queryClient, bookId, replaceNote(result.note));
       setEdited(null);
     }
   };
