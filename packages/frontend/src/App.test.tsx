@@ -407,6 +407,10 @@ describe('App Component', () => {
       expect(client.isMutating()).toBe(0);
       if (status === 201)
         expect(screen.getByText(/책장에 등록했습니다/)).toBeDefined();
+      else
+        expect(
+          screen.getByText(/Result A.*이미 책장에 등록한 도서입니다/),
+        ).toBeDefined();
       expect(screen.queryByText('이미 책장에 등록한 도서입니다.')).toBeNull();
       expect(screen.getByRole('dialog')).toBeDefined();
       expect(screen.getByLabelText('도서 검색')).toHaveProperty('value', 'B');

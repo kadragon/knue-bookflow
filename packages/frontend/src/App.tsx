@@ -421,6 +421,7 @@ function BookshelfPage() {
       <ManualBookRegisterDialog
         open={isRegisterOpen}
         onClose={() => setIsRegisterOpen(false)}
+        onLateError={(message) => setNotification({ type: 'error', message })}
         onRegistered={(book) => {
           setNotification({
             type: 'success',

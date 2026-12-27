@@ -37,6 +37,7 @@ interface ManualBookRegisterDialogProps {
   open: boolean;
   onClose: () => void;
   onRegistered: (book: BookItem) => void;
+  onLateError: (message: string) => void;
 }
 
 const REGISTER_KEY = ['register-manual-book'];
@@ -57,6 +58,7 @@ export function ManualBookRegisterDialog({
   open,
   onClose,
   onRegistered,
+  onLateError,
 }: ManualBookRegisterDialogProps) {
   const queryClient = useQueryClient();
   const [input, setInput] = useState('');
@@ -99,9 +101,10 @@ export function ManualBookRegisterDialog({
       onRegistered(item);
       if (startedIn === session.current) handleClose();
     },
-    onError: (error, _input, startedIn) => {
-      if (startedIn === session.current)
-        setRegisterError(registerErrorMessage(error));
+    onError: (error, item, startedIn) => {
+      const message = registerErrorMessage(error);
+      if (startedIn === session.current) setRegisterError(message);
+      else onLateError(`'${item.title}' 등록 실패 · ${message}`);
     },
   });
 

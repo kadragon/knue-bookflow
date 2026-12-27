@@ -46,6 +46,7 @@ function renderDialog(onRegistered = vi.fn()) {
           open
           onClose={vi.fn()}
           onRegistered={onRegistered}
+          onLateError={vi.fn()}
         />
       </ThemeProvider>
     </QueryClientProvider>,
