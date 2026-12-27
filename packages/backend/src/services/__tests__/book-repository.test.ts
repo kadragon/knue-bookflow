@@ -706,6 +706,34 @@ describe('createBookRepository', () => {
 });
 
 describe('findDueSoonBooks', () => {
+  it('includes stored timestamps by their Korean day at both reminder boundaries', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const repo = new BookRepository(createSqliteD1(db));
+      for (const [id, due_date] of [
+        '2025-01-14T14:59:59Z',
+        '2025-01-14T15:00:00Z',
+        '2025-01-19T15:00:00+0000',
+        '2025-01-20 12:00:00',
+        '2025-01-20T15:00:00Z',
+      ].entries()) {
+        await repo.saveBook(1, {
+          ...createBookRecord(createMockCharge({ id })),
+          due_date,
+        });
+      }
+
+      const books = await repo.findDueSoonBooks(1, '2025-01-15', '2025-01-20');
+      expect(books.map((book) => [book.charge_id, book.due_date])).toEqual([
+        ['1', '2025-01-15'],
+        ['2', '2025-01-20'],
+        ['3', '2025-01-20'],
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   let mockDb: D1Database;
   let repository: BookRepository;
 
