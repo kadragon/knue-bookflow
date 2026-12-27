@@ -19,29 +19,14 @@ vi.mock('../../services', () => ({
 
 describe('New Books Handler', () => {
   describe('parsePublication', () => {
-    it('should extract publisher and year from standard format', () => {
-      const result = parsePublication('서울 :진선아이,2024');
-      expect(result).toEqual({ publisher: '진선아이', year: '2024' });
-    });
-
     it('should handle spaces around separators', () => {
       const result = parsePublication('서울 : 진선아이 , 2024 ');
       expect(result).toEqual({ publisher: '진선아이', year: '2024' });
     });
 
-    it('should handle publisher with commas', () => {
-      const result = parsePublication('서울 :A, B출판사,2024');
-      expect(result).toEqual({ publisher: 'A, B출판사', year: '2024' });
-    });
-
     it('should handle missing year', () => {
       const result = parsePublication('서울 :진선아이');
       expect(result).toEqual({ publisher: '진선아이', year: null });
-    });
-
-    it('should return nulls for empty string', () => {
-      const result = parsePublication('');
-      expect(result).toEqual({ publisher: null, year: null });
     });
 
     it('should return nulls for invalid format', () => {

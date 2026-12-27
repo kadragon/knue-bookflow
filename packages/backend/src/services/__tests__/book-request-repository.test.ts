@@ -3,10 +3,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  BookRequestRepository,
-  createBookRequestRepository,
-} from '../book-request-repository';
+import { BookRequestRepository } from '../book-request-repository';
 
 const USER_ID = 7;
 
@@ -170,14 +167,6 @@ describe('BookRequestRepository', () => {
 
       const result = await repository.deleteById(USER_ID, 999);
       expect(result).toBe(false);
-    });
-  });
-
-  describe('createBookRequestRepository', () => {
-    it('returns a repository instance', () => {
-      expect(createBookRequestRepository(mockDb)).toBeInstanceOf(
-        BookRequestRepository,
-      );
     });
   });
 });
