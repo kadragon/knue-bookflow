@@ -16,11 +16,7 @@ import type {
   ReadStatus,
   RenewalLog,
 } from '../types';
-import {
-  getTodayString,
-  normalizeDateString,
-  normalizeKstDate,
-} from '../utils/date';
+import { getTodayString, normalizeKstDate } from '../utils/date';
 import { fromReadStatus } from '../utils/read-status';
 
 /** Thrown when a write would leave two on-loan manual books with one ISBN */
@@ -347,7 +343,13 @@ export class BookRepository {
       .prepare(
         "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
       )
-      .bind(userId, library, isbn, chargeDate, normalizeDateString(chargeDate))
+      .bind(
+        userId,
+        library,
+        isbn,
+        chargeDate,
+        normalizeKstDate(chargeDate) ?? chargeDate,
+      )
       .all<BookRecord>();
 
     return result.results.length === 1 ? result.results[0] : null;
@@ -535,7 +537,7 @@ export function createBookRecord(
   charge: Charge | ChargeHistory,
   bookInfo?: BookInfo | null,
 ): BookRecord {
-  const normalizedChargeDate = normalizeDateString(charge.chargeDate);
+  const normalizedChargeDate = normalizeKstDate(charge.chargeDate) ?? '';
   const normalizedDueDate = normalizeKstDate(charge.dueDate) ?? '';
   const isRenewable = 'isRenewable' in charge ? charge.isRenewable : undefined;
   return {

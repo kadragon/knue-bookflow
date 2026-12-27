@@ -37,7 +37,7 @@ import type {
   SyncSummary,
 } from '../types';
 import { KAKAO_LOOKUP_CONCURRENCY, parsePublication } from '../utils';
-import { normalizeDateString, normalizeKstDate } from '../utils/date';
+import { normalizeKstDate } from '../utils/date';
 
 type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
@@ -519,11 +519,9 @@ async function fetchAndProcessReturns(
         // A second copy can appear on a later page. Only the first page
         // supplies candidates, but every page can rule one out.
         const isbn = history.biblio.isbn;
-        if (isbn) {
-          const key = JSON.stringify([
-            isbn,
-            normalizeDateString(history.chargeDate),
-          ]);
+        const day = normalizeKstDate(history.chargeDate);
+        if (isbn && day) {
+          const key = JSON.stringify([isbn, day]);
           const prior = recentFallbacks.get(key);
           if (prior && prior.id !== history.id) recentFallbacks.set(key, null);
           else if (offset === 0 && prior === undefined)

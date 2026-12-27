@@ -1514,6 +1514,33 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
+  it.each([
+    ['2024-12-31T15:00:00Z', '2025-01-01'],
+    ['2025-01-01', '2024-12-31T15:00:00+0000'],
+  ])(
+    'matches checkout %s to return history %s in Korea',
+    async (checkout, history) => {
+      const repository = new BookRepository(baseEnv.DB);
+      const charge = createMockCharge({ chargeDate: checkout });
+      await repository.saveBook(OWNER_USER_ID, createBookRecord(charge));
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockLibraryClient.getChargeHistories.mockResolvedValue({
+        list: [createMockChargeHistory({ id: 999, chargeDate: history })],
+        totalCount: 1,
+      });
+
+      expect((await syncOwnerBooks(baseEnv)).returned).toBe(1);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+      ).toMatchObject({
+        charge_date: '2025-01-01',
+        discharge_date: '2025-01-20',
+      });
+    },
+  );
+
   it('leaves a loan open when two different returns match its ISBN and day', async () => {
     const repository = new BookRepository(baseEnv.DB);
     await repository.saveBook(
