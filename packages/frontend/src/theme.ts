@@ -64,7 +64,12 @@ const theme = createTheme({
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { wordBreak: 'keep-all' } },
+      styleOverrides: {
+        root: {
+          wordBreak: 'keep-all',
+          '&.MuiButton-contained.Mui-focusVisible': { outlineOffset: -5 },
+        },
+      },
     },
     MuiLink: {
       defaultProps: { color: 'info.main' },
