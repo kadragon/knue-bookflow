@@ -131,6 +131,17 @@ describe('catalog availability', () => {
     ['GET /api/search', search, 1000],
     ['GET /api/planned-loans', plannedLoans, 2000],
   ])('%s', (_route, request, base) => {
+    it('reports the earliest Korean day across time zones', async () => {
+      holdings.set(base + 5, [
+        onLoan('2026-11-29T15:00:00Z'),
+        onLoan('2026-12-01 00:00:00'),
+      ]);
+
+      expect(await request(base + 5)).toMatchObject([
+        { earliestDueDate: '2026-11-30' },
+      ]);
+    });
+
     it('counts a copy on the shelf as available and hides due dates', async () => {
       holdings.set(base + 1, [
         // isCharged decides even when the code is not a known shelf code

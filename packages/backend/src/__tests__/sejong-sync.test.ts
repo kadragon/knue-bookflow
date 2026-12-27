@@ -511,3 +511,20 @@ it.each(['/trigger', '/api/books/sync', '/api/library-accounts'])(
     expect(env.SELF?.fetch).not.toHaveBeenCalled();
   },
 );
+
+it('treats a failed history response after disconnect as cancellation', async () => {
+  const accounts = createLibraryAccountRepository(env.DB);
+  const upstream = fetch;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (!url.includes('/c803.jsp')) return upstream(url);
+    await accounts.disconnect(2, 'sejong');
+    return new Response(null, { status: 503 });
+  });
+
+  await expect(
+    syncBooksCore(env, createLibraryJob(env, 2), dispatchSejong),
+  ).rejects.toBeInstanceOf(InactiveLibraryJob);
+  expect(login).toHaveBeenCalledOnce();
+  expect((await accounts.get(2, 'sejong'))?.lastSyncResult).toBeNull();
+  expect(books()).toEqual([]);
+});

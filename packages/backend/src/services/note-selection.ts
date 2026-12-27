@@ -141,7 +141,18 @@ export async function drawPracticeNote(
     // Prefer a concurrent winner. Retry once if the selected note disappeared.
     pool = await repository.getNoteCandidates(userId);
     const winner = latestDraw(pool, dayStartMs);
-    if (winner) return winner;
+    if (winner) {
+      // An unchanged draw predates this redraw, so it did not win the race.
+      if (
+        !force ||
+        winner.note.id !== current?.note.id ||
+        winner.lastSentAt !== current?.lastSentAt ||
+        attempt === 1
+      )
+        return winner;
+      if (pool.length > 1)
+        pool = pool.filter((candidate) => candidate !== winner);
+    }
   }
 
   return null;

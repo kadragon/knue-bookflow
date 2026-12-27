@@ -345,9 +345,16 @@ export class BookRepository {
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?, ?) LIMIT 2",
       )
-      .bind(userId, library, isbn, chargeDate, normalizeDateString(chargeDate))
+      .bind(
+        userId,
+        library,
+        isbn,
+        chargeDate,
+        normalizeDateString(chargeDate),
+        normalizeKstDate(chargeDate) ?? chargeDate,
+      )
       .all<BookRecord>();
 
     return result.results.length === 1 ? result.results[0] : null;
@@ -410,12 +417,21 @@ export class BookRepository {
   ): Promise<BookRecord[]> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND discharge_date IS NULL AND due_date >= ? AND due_date <= ? ORDER BY due_date ASC",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND discharge_date IS NULL AND ((due_date >= ? AND due_date <= ?) OR length(due_date) > 10)",
       )
       .bind(userId, fromDate, toDate)
       .all<BookRecord>();
 
-    return result.results;
+    // Older timestamps can cross either end of the window in Korea.
+    return result.results
+      .flatMap((book) => {
+        const day = normalizeKstDate(book.due_date);
+        if (day && day === book.due_date) return [book]; // Already filtered by SQL.
+        return day && day >= fromDate && day <= toDate
+          ? [{ ...book, due_date: day }]
+          : [];
+      })
+      .sort((a, b) => a.due_date.localeCompare(b.due_date));
   }
 
   async findLoansDueForReturn(
@@ -526,7 +542,7 @@ export function createBookRecord(
   charge: Charge | ChargeHistory,
   bookInfo?: BookInfo | null,
 ): BookRecord {
-  const normalizedChargeDate = normalizeDateString(charge.chargeDate);
+  const normalizedChargeDate = normalizeKstDate(charge.chargeDate) ?? '';
   const normalizedDueDate = normalizeKstDate(charge.dueDate) ?? '';
   const isRenewable = 'isRenewable' in charge ? charge.isRenewable : undefined;
   return {
