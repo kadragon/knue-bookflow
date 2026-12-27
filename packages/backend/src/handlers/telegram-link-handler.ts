@@ -48,6 +48,7 @@ async function botUsername(token: string) {
     const response = await fetch(`https://api.telegram.org/bot${token}/getMe`, {
       // This Worker's compatibility date only supports manual or follow.
       redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) return null;
     const bot = botIdentity.safeParse(await response.json());

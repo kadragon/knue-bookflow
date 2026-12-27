@@ -19,6 +19,8 @@ import {
   listMigrations,
 } from './helpers/sqlite-d1';
 
+import { stalledResponse } from './helpers/stalled-response';
+
 const link = '/api/telegram/link';
 const webhook = '/api/telegram/webhook';
 const header = 'X-Telegram-Bot-Api-Secret-Token';
@@ -221,7 +223,10 @@ it('authenticates before reading JSON and fails closed without a binding', async
 it('stores only a five-minute digest and consumes it once for a private Start by the sender', async () => {
   const now = Math.floor(Date.now() / 1000);
   const token = await issue(member);
-  expect(getMe).toHaveBeenCalledWith({ redirect: 'manual' });
+  expect(getMe).toHaveBeenCalledWith({
+    redirect: 'manual',
+    signal: expect.any(AbortSignal),
+  });
   const pending = db
     .prepare(
       'SELECT token_digest,expires_at FROM telegram_links WHERE user_id=2',
@@ -289,6 +294,20 @@ it('never gives two users the same chat or reassigns it', async () => {
     { user_id: 1, chat_id: 123 },
     { user_id: 2, chat_id: expect.toBeOneOf([456, 789]) },
   ]);
+});
+
+it('returns a retryable error without issuing a link when the bot identity body stalls', async () => {
+  // Warm the Access key cache so the stalled request is Telegram's getMe.
+  await settings(owner);
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockReturnValueOnce(AbortSignal.timeout(0));
+  getMe.mockImplementationOnce(async (init) => stalledResponse(init));
+
+  expect((await settings(owner, 'POST')).status).toBe(502);
+  expect(timeout).toHaveBeenCalledWith(5000);
+  expect(links()).toEqual([]);
+  await issue(owner);
 });
 
 it('rejects unusable bot identities and redacts upstream errors', async () => {
