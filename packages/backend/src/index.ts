@@ -501,7 +501,6 @@ async function handleScheduledRenewal(
 
   try {
     const libraryClient = await job.client();
-    const charges = await libraryClient.getCharges();
 
     const config: RenewalConfig = {
       maxRenewCount: DEFAULT_RENEWAL_MAX_COUNT,
@@ -509,7 +508,11 @@ async function handleScheduledRenewal(
       minDaysRemaining: -1,
     };
 
-    const results = await checkAndRenewBooks(libraryClient, charges, config);
+    // A disconnect or edit can cancel the job during the final request.
+    const results = await libraryClient
+      .getCharges()
+      .then((charges) => checkAndRenewBooks(libraryClient, charges, config))
+      .finally(job.check);
     // The legacy renewal_logs table has no user column.
     if (job.userId === OWNER_USER_ID) {
       await logRenewalResults(createBookRepository(env.DB, job), results);
