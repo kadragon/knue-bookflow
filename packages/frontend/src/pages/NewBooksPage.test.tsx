@@ -223,3 +223,21 @@ it('distinguishes an empty Sejong catalog from an upstream failure', async () =>
   await screen.findByText(empty);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('keeps a single header refresh running on repeated taps', async () => {
+  const { fetchPage } = renderPage();
+  let finish!: (response: Response) => void;
+  fetchPage.mockReturnValueOnce(
+    new Promise<Response>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await screen.findByText('Book 0');
+  const refresh = screen.getByRole('button', { name: '신착 도서 새로고침' });
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  expect(fetchPage).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(refresh).toHaveProperty('disabled', true));
+  finish(page(0));
+  await waitFor(() => expect(refresh).toHaveProperty('disabled', false));
+});

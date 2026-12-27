@@ -152,8 +152,8 @@ export default function NewBooksPage() {
         title="찾기"
         actions={
           <IconButton
-            onClick={() => refetch()}
-            disabled={isLoading}
+            onClick={() => void refetch({ cancelRefetch: false })}
+            disabled={isFetching}
             color="inherit"
             aria-label="신착 도서 새로고침"
           >
