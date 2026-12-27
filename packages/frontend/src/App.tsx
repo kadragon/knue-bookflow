@@ -88,7 +88,8 @@ function useLoanDayRefresh() {
         refreshQuery(client, ['book']);
       }
       clearTimeout(timer);
-      timer = setTimeout(schedule, DAY_MS - (now % DAY_MS));
+      // Give the server a few seconds to cross midnight if the device clock runs fast.
+      timer = setTimeout(schedule, DAY_MS - (now % DAY_MS) + 5_000);
     };
     schedule();
     // A sleeping tab may miss the timer.
@@ -106,8 +107,8 @@ function useBooks() {
   return useQuery<ApiResponse>({
     queryKey: ['books'],
     queryFn: getBooks,
+    // A failed or early midnight read can recover on focus once stale.
     staleTime: 30 * 1000,
-    refetchOnWindowFocus: false,
   });
 }
 

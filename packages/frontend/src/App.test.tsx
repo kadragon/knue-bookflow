@@ -417,6 +417,40 @@ describe('App Component', () => {
     },
   );
 
+  it.each(['failure', 'fast clock'])(
+    'recovers a stale midnight countdown on the next focus (%s)',
+    async (cause) => {
+      const midnight = Date.parse('2027-01-01T00:00:00+09:00');
+      vi.useFakeTimers({ toFake: ['Date'], now: midnight - 10_000 });
+      try {
+        let reads = 0;
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/api/me') return Response.json({ isAdmin: false });
+          reads++;
+          if (cause === 'failure' && reads === 2)
+            return new Response(null, { status: 503 });
+          const book = createBook({
+            dueDate: '2027-01-01',
+            daysLeft: Date.now() < midnight + 5000 ? 1 : 0,
+          });
+          return Response.json({ items: [book] });
+        });
+        const client = renderApp();
+        await screen.findByText('1일');
+        vi.setSystemTime(midnight);
+        fireEvent(window, new Event('visibilitychange'));
+        await waitFor(() => expect(reads).toBe(2));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        vi.setSystemTime(midnight + 60_000);
+        fireEvent(window, new Event('visibilitychange'));
+        await screen.findByText('오늘까지');
+        expect(reads).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('shows a book registered while the first shelf load is running', async () => {
     const books = [createBook()];
     let answerFirstLoad: () => void = () => {};
