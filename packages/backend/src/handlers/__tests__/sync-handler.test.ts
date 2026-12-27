@@ -1515,6 +1515,46 @@ describe('syncBooksCore request book sync behavior', () => {
 
 describe('syncBooksCore return history ISBN fallback', () => {
   it.each([
+    ['legacy date only', false, 1],
+    ['both dates stored', true, 0],
+  ] as const)(
+    'matches a timestamp against legacy and Korean dates: %s',
+    async (_, both, expected) => {
+      const repository = new BookRepository(baseEnv.DB);
+      const legacy = createBookRecord(
+        createMockCharge({ chargeDate: '2024-12-31' }),
+      );
+      await repository.saveBook(OWNER_USER_ID, legacy);
+      if (both)
+        await repository.saveBook(
+          OWNER_USER_ID,
+          createBookRecord(createMockCharge({ id: 2 })),
+        );
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockLibraryClient.getChargeHistories.mockResolvedValue({
+        list: [
+          createMockChargeHistory({
+            id: 999,
+            chargeDate: '2024-12-31T15:00:00Z',
+          }),
+        ],
+        totalCount: 1,
+      });
+
+      expect((await syncOwnerBooks(baseEnv)).returned).toBe(expected);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+      ).toMatchObject({ discharge_date: both ? null : '2025-01-20' });
+      if (both)
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '2'),
+        ).toMatchObject({ discharge_date: null });
+    },
+  );
+
+  it.each([
     ['2024-12-31T15:00:00Z', '2025-01-01'],
     ['2025-01-01', '2024-12-31T15:00:00+0000'],
   ])(
@@ -1541,42 +1581,45 @@ describe('syncBooksCore return history ISBN fallback', () => {
     },
   );
 
-  it('leaves a loan open when two different returns match its ISBN and day', async () => {
-    const repository = new BookRepository(baseEnv.DB);
-    await repository.saveBook(
-      OWNER_USER_ID,
-      createBookRecord(createMockCharge()),
-    );
-    vi.mocked(createBookRepository).mockReturnValueOnce(repository);
-    mockLibraryClient.login.mockResolvedValue(undefined);
-    mockLibraryClient.getCharges.mockResolvedValue([]);
-    mockLibraryClient.getChargeHistories
-      .mockResolvedValueOnce({
-        list: [
-          createMockChargeHistory({ id: 20, dischargeDate: '2025-01-20' }),
-          ...Array.from({ length: 19 }, (_, i) =>
-            createMockChargeHistory({ id: 21 + i, chargeDate: '2024-12-01' }),
-          ),
-        ],
-        totalCount: 21,
-      })
-      .mockResolvedValueOnce({
-        list: [
-          createMockChargeHistory({
-            id: 40,
-            barcode: 'another-copy',
-            chargeDate: '2025-01-01 10:00:00',
-            dischargeDate: '2025-01-03',
-          }),
-        ],
-        totalCount: 21,
-      });
+  it.each(['2025-01-01 10:00:00', '2025-01-01T15:00:00Z'])(
+    'leaves a loan open when another copy at %s matches its stored day',
+    async (otherDate) => {
+      const repository = new BookRepository(baseEnv.DB);
+      await repository.saveBook(
+        OWNER_USER_ID,
+        createBookRecord(createMockCharge()),
+      );
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockLibraryClient.getChargeHistories
+        .mockResolvedValueOnce({
+          list: [
+            createMockChargeHistory({ id: 20, dischargeDate: '2025-01-20' }),
+            ...Array.from({ length: 19 }, (_, i) =>
+              createMockChargeHistory({ id: 21 + i, chargeDate: '2024-12-01' }),
+            ),
+          ],
+          totalCount: 21,
+        })
+        .mockResolvedValueOnce({
+          list: [
+            createMockChargeHistory({
+              id: 40,
+              barcode: 'another-copy',
+              chargeDate: otherDate,
+              dischargeDate: '2025-01-03',
+            }),
+          ],
+          totalCount: 21,
+        });
 
-    expect((await syncOwnerBooks(baseEnv)).returned).toBe(0);
-    expect(
-      await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
-    ).toMatchObject({ discharge_date: null });
-  });
+      expect((await syncOwnerBooks(baseEnv)).returned).toBe(0);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+      ).toMatchObject({ discharge_date: null });
+    },
+  );
 
   it.each([
     ['date-only', '2025-01-01'],

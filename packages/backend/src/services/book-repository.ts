@@ -16,7 +16,11 @@ import type {
   ReadStatus,
   RenewalLog,
 } from '../types';
-import { getTodayString, normalizeKstDate } from '../utils/date';
+import {
+  getTodayString,
+  normalizeDateString,
+  normalizeKstDate,
+} from '../utils/date';
 import { fromReadStatus } from '../utils/read-status';
 
 /** Thrown when a write would leave two on-loan manual books with one ISBN */
@@ -341,13 +345,14 @@ export class BookRepository {
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?, ?) LIMIT 2",
       )
       .bind(
         userId,
         library,
         isbn,
         chargeDate,
+        normalizeDateString(chargeDate),
         normalizeKstDate(chargeDate) ?? chargeDate,
       )
       .all<BookRecord>();
