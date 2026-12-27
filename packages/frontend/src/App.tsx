@@ -1,10 +1,8 @@
-import {
-  Add,
-  Close as CloseIcon,
-  ExpandMore,
-  Search,
-  Sync,
-} from '@mui/icons-material';
+import Add from '@mui/icons-material/Add';
+import CloseIcon from '@mui/icons-material/Close';
+import ExpandMore from '@mui/icons-material/ExpandMore';
+import Search from '@mui/icons-material/Search';
+import Sync from '@mui/icons-material/Sync';
 import {
   Alert,
   Box,

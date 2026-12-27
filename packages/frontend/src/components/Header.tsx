@@ -1,4 +1,4 @@
-import { Tune } from '@mui/icons-material';
+import Tune from '@mui/icons-material/Tune';
 import { Box, Container, IconButton, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';

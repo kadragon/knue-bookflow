@@ -1,5 +1,5 @@
 // Trace: spec_id: SPEC-book-detail-001, task_id: TASK-030
-import { Close as CloseIcon } from '@mui/icons-material';
+import CloseIcon from '@mui/icons-material/Close';
 import {
   Box,
   CircularProgress,

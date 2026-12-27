@@ -1,8 +1,6 @@
-import {
-  Close as CloseIcon,
-  LibraryAdd as LibraryAddIcon,
-  Search as SearchIcon,
-} from '@mui/icons-material';
+import CloseIcon from '@mui/icons-material/Close';
+import LibraryAddIcon from '@mui/icons-material/LibraryAdd';
+import SearchIcon from '@mui/icons-material/Search';
 import {
   Alert,
   Box,

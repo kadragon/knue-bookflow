@@ -1,9 +1,7 @@
-import {
-  BookmarkBorder,
-  EditOutlined,
-  LibraryBooksOutlined,
-  Search,
-} from '@mui/icons-material';
+import BookmarkBorder from '@mui/icons-material/BookmarkBorder';
+import EditOutlined from '@mui/icons-material/EditOutlined';
+import LibraryBooksOutlined from '@mui/icons-material/LibraryBooksOutlined';
+import Search from '@mui/icons-material/Search';
 import { Box, ButtonBase } from '@mui/material';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 

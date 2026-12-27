@@ -1,4 +1,4 @@
-import { BookmarkAdd as BookmarkAddIcon } from '@mui/icons-material';
+import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import {
   Alert,
   Box,

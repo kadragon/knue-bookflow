@@ -1,8 +1,6 @@
-import {
-  AutoStories as AutoStoriesIcon,
-  FilterAltOutlined,
-  Refresh as RefreshIcon,
-} from '@mui/icons-material';
+import AutoStoriesIcon from '@mui/icons-material/AutoStories';
+import FilterAltOutlined from '@mui/icons-material/FilterAltOutlined';
+import RefreshIcon from '@mui/icons-material/Refresh';
 import {
   Alert,
   Box,

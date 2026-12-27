@@ -1,7 +1,5 @@
-import {
-  LibraryAdd as LibraryAddIcon,
-  OpenInNew as OpenInNewIcon,
-} from '@mui/icons-material';
+import LibraryAddIcon from '@mui/icons-material/LibraryAdd';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import {
   Alert,
   Box,
