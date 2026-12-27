@@ -801,6 +801,9 @@ describe('App Component', () => {
         target: { value: 'changed' },
       });
       fireEvent.click(screen.getByText('취소'));
+      expect(document.activeElement).toBe(
+        screen.getAllByLabelText('노트 수정')[0],
+      );
       fireEvent.click(screen.getByText('메모 쓰기'));
       expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
         'value',
@@ -808,6 +811,8 @@ describe('App Component', () => {
       );
       expect(screen.getByLabelText(/내용/)).toHaveProperty('value', '');
       expect(screen.getByRole('button', { name: '추가' })).toBeDefined();
+      fireEvent.click(screen.getByText('취소'));
+      expect(document.activeElement).toBe(screen.getByText('메모 쓰기'));
       expect(writes).toEqual([]);
     });
 
