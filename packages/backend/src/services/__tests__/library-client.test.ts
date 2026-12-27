@@ -196,6 +196,15 @@ describe('LibraryClient', () => {
     };
     const firstPage = Array.from({ length: 20 }, (_, index) => index + 1);
 
+    it('rejects a nonempty loan page that reports no current loans', async () => {
+      mockChargePages(0, [[1]]);
+
+      await expect(client.getCharges()).rejects.toMatchObject({
+        message: 'Incomplete current charge list',
+        statusCode: 502,
+      });
+    });
+
     it('rejects a list where a repeated loan hides a missing one', async () => {
       mockChargePages(21, [firstPage, [20]]);
 
@@ -646,6 +655,18 @@ describe('LibraryClient', () => {
         });
       }
     };
+
+    it('rejects extra distinct requests across pages with a stable total', async () => {
+      mockRequestPages([
+        [3, [1, 2]],
+        [3, [3, 4]],
+      ]);
+
+      await expect(client.getAllAcqRequests(2)).rejects.toMatchObject({
+        message: 'Incomplete acquisition request list',
+        statusCode: 502,
+      });
+    });
 
     it('rejects a list where a repeated request hides a missing one', async () => {
       mockRequestPages([

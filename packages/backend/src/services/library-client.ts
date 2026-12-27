@@ -276,10 +276,10 @@ export class LibraryClient {
 
       offset += pageSize;
 
-      if (items.size >= totalCount) {
+      if (items.size === totalCount) {
         return [...items.values()];
       }
-      if (items.size === known) {
+      if (items.size > totalCount || items.size === known) {
         throw new LibraryApiError(incomplete, 502);
       }
     }
