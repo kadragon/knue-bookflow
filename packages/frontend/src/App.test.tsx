@@ -1854,7 +1854,9 @@ describe('App Component', () => {
       renderApp();
       fireEvent.click(await screen.findByText(`메모 ${noteCount}개`));
 
-      expect(screen.getByRole('progressbar')).toBeDefined();
+      expect(
+        screen.getByRole('progressbar', { name: '불러오는 중' }),
+      ).toBeDefined();
       expect(screen.getByText('메모 쓰기')).toBeDefined();
       expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
 

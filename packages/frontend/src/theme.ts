@@ -40,6 +40,7 @@ const theme = createTheme({
   },
   shape: { borderRadius: 6 },
   components: {
+    MuiCircularProgress: { defaultProps: { 'aria-label': '불러오는 중' } },
     MuiCssBaseline: {
       styleOverrides: {
         body: { colorScheme: 'dark', overflowWrap: 'anywhere' },

@@ -103,7 +103,7 @@ export function CalendarFeedCard() {
       </Typography>
       {error && <Alert severity="error">{error}</Alert>}
       {status.isPending ? (
-        <CircularProgress />
+        <CircularProgress aria-label="반납 일정 구독 상태 불러오는 중" />
       ) : status.isError ? (
         <Alert
           severity="error"
