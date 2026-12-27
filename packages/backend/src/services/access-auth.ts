@@ -160,6 +160,7 @@ async function fetchSigningKeys(
       );
     }
   }
+  if (keys.size === 0) throw new Error('No usable Access signing keys');
   return keys;
 }
 

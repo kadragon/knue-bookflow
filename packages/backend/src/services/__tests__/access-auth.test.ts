@@ -346,6 +346,22 @@ describe('authenticateRequest', () => {
     },
   );
 
+  it('recovers immediately when an empty key set is followed by usable certificates', async () => {
+    const d = deps();
+    d.fetchFn.mockResolvedValueOnce(Response.json({ keys: [] }));
+    const token = await signToken(signingKey, validClaims());
+    const req = request({ [ACCESS_JWT_HEADER]: token });
+
+    expect(await authenticateRequest(req, baseEnv, d)).toMatchObject({
+      ok: false,
+      status: 503,
+    });
+    expect(await authenticateRequest(req, baseEnv, d)).toMatchObject({
+      ok: true,
+    });
+    expect(d.fetchFn).toHaveBeenCalledTimes(2);
+  });
+
   it('returns 503 when the signing keys cannot be fetched', async () => {
     const token = await signToken(signingKey, validClaims());
     const result = await authenticateRequest(
