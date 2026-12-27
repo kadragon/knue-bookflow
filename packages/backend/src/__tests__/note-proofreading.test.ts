@@ -144,6 +144,29 @@ describe('reading note proofreading', () => {
     expect(note.proofread).toBeUndefined();
   });
 
+  it('keeps a newer check pending when an earlier suggestion arrives first', async () => {
+    const first = deferCheck();
+    const second = deferCheck();
+    await save();
+    await vi.waitFor(() => expect(proofread).toHaveBeenCalledTimes(1));
+    await save({ content: '수정' });
+
+    first(suggestion);
+    await jobs[0];
+    expect((await notes())[0]).toMatchObject({
+      content: '수정',
+      proofread: { status: 'pending' },
+    });
+
+    const latest = {
+      changes: [{ before: '수정', after: '수정됨' }],
+      suggested: '수정됨',
+    };
+    second(latest);
+    await ready();
+    expect((await notes())[0].proofread).toMatchObject(latest);
+  });
+
   it('drops in-flight answers after edits and deletion', async () => {
     const resolveFirst = deferCheck();
     await save();
