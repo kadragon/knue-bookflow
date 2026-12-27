@@ -12,6 +12,7 @@ import {
   certsFetch as sharedCertsFetch,
   signToken,
 } from '../../__tests__/helpers/access-jwt';
+import { stalledResponse } from '../../__tests__/helpers/stalled-response';
 import type { Env } from '../../types';
 import {
   ACCESS_JWT_HEADER,
@@ -345,6 +346,29 @@ describe('authenticateRequest', () => {
       expect(result).toMatchObject({ ok: false, status: 500 });
     },
   );
+
+  it('returns 503 when the certificate body stalls past the deadline', async () => {
+    const token = await signToken(signingKey, validClaims());
+    const d = deps();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(AbortSignal.timeout(0));
+    d.fetchFn.mockImplementationOnce(
+      async (_url: unknown, init?: RequestInit) => stalledResponse(init),
+    );
+    try {
+      const result = await authenticateRequest(
+        request({ [ACCESS_JWT_HEADER]: token }),
+        baseEnv,
+        d,
+      );
+      expect(result).toMatchObject({ ok: false, status: 503 });
+      expect(timeout).toHaveBeenCalledWith(5000);
+      expect(d.userRepository.findOrCreateByEmail).not.toHaveBeenCalled();
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 
   it('recovers immediately when an empty key set is followed by usable certificates', async () => {
     const d = deps();

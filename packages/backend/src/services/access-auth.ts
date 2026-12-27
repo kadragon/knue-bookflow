@@ -129,7 +129,9 @@ async function fetchSigningKeys(
   teamOrigin: string,
   fetchFn: typeof fetch,
 ): Promise<Map<string, CryptoKey>> {
-  const response = await fetchFn(`${teamOrigin}/cdn-cgi/access/certs`);
+  const response = await fetchFn(`${teamOrigin}/cdn-cgi/access/certs`, {
+    signal: AbortSignal.timeout(5000),
+  });
   if (!response.ok) {
     throw new Error(`Access certs request failed: ${response.status}`);
   }
