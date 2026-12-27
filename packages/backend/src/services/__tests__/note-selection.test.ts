@@ -178,6 +178,34 @@ describe('drawPracticeNote', () => {
   // KST today: 2026-06-09, use UTC noon to be safely within that KST day
   const KST_TODAY_UTC = new Date('2026-06-09T03:00:00Z'); // 12:00 KST
 
+  it('retries a forced redraw when the selected note disappears and today’s draw remains', async () => {
+    const current = createCandidate({
+      note: { id: 1 },
+      lastSentAt: '2026-06-09T00:00:00Z',
+    });
+    const deleted = createCandidate({ note: { id: 2 } });
+    const survivor = createCandidate({ note: { id: 3 } });
+    const repo = makeFakeRepo([current, survivor]);
+    vi.mocked(repo.getNoteCandidates).mockResolvedValueOnce([
+      current,
+      deleted,
+      survivor,
+    ]);
+    vi.mocked(repo.incrementSendCount).mockResolvedValueOnce(false);
+
+    const result = await drawPracticeNote(baseEnv as never, USER_ID, {
+      repository: repo,
+      now: KST_TODAY_UTC,
+      randomFn: () => 0,
+      force: true,
+    });
+
+    expect(result?.note.id).toBe(3);
+    expect(
+      vi.mocked(repo.incrementSendCount).mock.calls.map(([, id]) => id),
+    ).toEqual([2, 3]);
+  });
+
   const baseEnv = {
     DB: {} as D1Database,
     ASSETS: {} as Fetcher,
