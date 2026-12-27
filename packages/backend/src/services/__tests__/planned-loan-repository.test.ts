@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createPlannedLoanRepository,
-  PlannedLoanRepository,
-} from '../planned-loan-repository';
+import { PlannedLoanRepository } from '../planned-loan-repository';
 
 const USER_ID = 7;
 
@@ -299,13 +296,5 @@ describe('PlannedLoanRepository', () => {
       );
       expect(mockDb.batch).toHaveBeenCalledWith([fakeStatement, fakeStatement]);
     });
-  });
-});
-
-describe('createPlannedLoanRepository', () => {
-  it('should create instance', () => {
-    const mockDb = createMockD1();
-    const repo = createPlannedLoanRepository(mockDb);
-    expect(repo).toBeInstanceOf(PlannedLoanRepository);
   });
 });

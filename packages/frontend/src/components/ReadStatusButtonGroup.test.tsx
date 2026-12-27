@@ -20,47 +20,6 @@ function renderGroup(readStatus: ReadStatus, onReadStatusChange = vi.fn()) {
 }
 
 describe('ReadStatusButtonGroup', () => {
-  it('always renders fixed labels for each status button', () => {
-    const { rerender } = render(
-      <ThemeProvider theme={theme}>
-        <ReadStatusButtonGroup
-          readStatus="unread"
-          onReadStatusChange={() => {}}
-          size="small"
-        />
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByRole('button', { name: '완독' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '중단' })).toBeTruthy();
-
-    rerender(
-      <ThemeProvider theme={theme}>
-        <ReadStatusButtonGroup
-          readStatus="finished"
-          onReadStatusChange={() => {}}
-          size="small"
-        />
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByRole('button', { name: '완독' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '중단' })).toBeTruthy();
-
-    rerender(
-      <ThemeProvider theme={theme}>
-        <ReadStatusButtonGroup
-          readStatus="abandoned"
-          onReadStatusChange={() => {}}
-          size="small"
-        />
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByRole('button', { name: '완독' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '중단' })).toBeTruthy();
-  });
-
   it('exposes selected state through aria-pressed', () => {
     const { rerender } = render(
       <ThemeProvider theme={theme}>

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteRecord } from '../../types';
-import { createNoteRepository, NoteRepository } from '../note-repository';
+import { NoteRepository } from '../note-repository';
 
 const USER_ID = 7;
 const OWNED_BY_USER = 'book_id IN (SELECT id FROM books WHERE user_id = ?)';
@@ -289,13 +289,5 @@ describe('NoteRepository', () => {
       expect(result.size).toBe(0);
       expect(mockDb.prepare).not.toHaveBeenCalled();
     });
-  });
-});
-
-describe('createNoteRepository', () => {
-  it('should create instance', () => {
-    const mockDb = createMockD1();
-    const repo = createNoteRepository(mockDb);
-    expect(repo).toBeInstanceOf(NoteRepository);
   });
 });

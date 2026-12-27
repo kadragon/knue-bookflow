@@ -697,15 +697,6 @@ describe('createBookRecord', () => {
   });
 });
 
-describe('createBookRepository', () => {
-  it('should create repository instance', () => {
-    const mockDb = createMockD1();
-    const repository = createBookRepository(mockDb);
-
-    expect(repository).toBeInstanceOf(BookRepository);
-  });
-});
-
 describe('findDueSoonBooks', () => {
   it('includes stored timestamps by their Korean day at both reminder boundaries', async () => {
     const db = createMigratedDatabase();
