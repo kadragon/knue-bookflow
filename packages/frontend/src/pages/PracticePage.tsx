@@ -547,7 +547,9 @@ export default function PracticePage() {
             color="inherit"
             variant="outlined"
             onClick={handleEditStart}
-            disabled={!data || isFetching || editing || saving || redrawing}
+            disabled={
+              !data || isError || isFetching || editing || saving || redrawing
+            }
           >
             수정
           </Button>

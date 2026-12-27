@@ -440,4 +440,25 @@ describe('PracticePage note editing', () => {
     act(() => refreshQuery(queryClient, ['practice']));
     await waitFor(() => expect(editButton).toHaveProperty('disabled', true));
   });
+  it('blocks editing stale text after a failed refresh until retry succeeds', async () => {
+    const { queryClient } = renderPractice();
+    await screen.findByText(/오탈자가 있는/);
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ error: 'offline' }, { status: 503 }),
+        )
+        .mockResolvedValueOnce(
+          Response.json({ note: { ...note, content: '새 내용' }, book }),
+        ),
+    );
+    act(() => refreshQuery(queryClient, ['practice']));
+    await screen.findByText('노트를 불러오지 못했습니다.');
+    expect(screen.getByText('수정')).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByText('다시 시도'));
+    await openEditor();
+    expect(screen.getByRole('textbox')).toHaveProperty('value', '새 내용');
+  });
 });
