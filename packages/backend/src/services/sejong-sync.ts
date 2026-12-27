@@ -77,6 +77,8 @@ export async function syncSejong(
     reason = 'SYNC_FAILED';
     const result = await fetchSejongLoans(input, check);
     if (!result.ok) {
+      // The account can change while the last request is in flight.
+      await check();
       reason = result.error;
       throw new LibraryApiError(
         'Sejong sync failed',
