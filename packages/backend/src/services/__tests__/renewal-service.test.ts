@@ -10,7 +10,7 @@ import {
   DEFAULT_RENEWAL_MAX_COUNT,
 } from '../../utils';
 import type { BookRepository } from '../book-repository';
-import { LibraryApiError } from '../library-client';
+import { LibraryApiError, type LibraryClient } from '../library-client';
 import {
   checkAndRenewBooks,
   identifyRenewalCandidates,
@@ -130,6 +130,15 @@ describe('renewal service', () => {
   });
 
   describe('identifyRenewalCandidates', () => {
+    it('does not renew an invalid due timestamp by its date prefix', async () => {
+      const client = { renewCharge: vi.fn() } as unknown as LibraryClient;
+      const charges = [
+        createMockCharge({ dueDate: '2025-01-15T15:00:00+2500' }),
+      ];
+
+      expect(await checkAndRenewBooks(client, charges)).toEqual([]);
+      expect(client.renewCharge).not.toHaveBeenCalled();
+    });
     beforeEach(() => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2025-01-13')); // 2 days before default due date
