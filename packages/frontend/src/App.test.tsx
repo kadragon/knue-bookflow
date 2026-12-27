@@ -1796,6 +1796,27 @@ describe('App Component', () => {
     expect(screen.queryByText('메모 0개')).toBeNull();
   });
 
+  it('announces the visible shelf count as the search changes', async () => {
+    mockBooks([
+      createBook(),
+      createBook({
+        dbId: 2,
+        title: '완독',
+        loanState: 'returned',
+        readStatus: 'finished',
+      }),
+    ]);
+    renderApp();
+    await screen.findByTitle('테스트책');
+    fireEvent.click(screen.getByRole('button', { name: '책장 검색' }));
+    const status = screen.getByRole('status');
+    const input = screen.getByRole('textbox', { name: '검색' });
+    fireEvent.change(input, { target: { value: '완독' } });
+    expect(status.textContent).toBe('책장 검색 결과 1권');
+    fireEvent.change(input, { target: { value: '없는 제목' } });
+    expect(status.textContent).toBe('책장 검색 결과 0권');
+  });
+
   it('distinguishes a filtered shelf from an empty one', async () => {
     const book = createBook({
       loanState: 'returned',

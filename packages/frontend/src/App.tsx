@@ -21,6 +21,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import {
   focusManager,
   useMutation,
@@ -365,6 +366,11 @@ function BookshelfPage() {
         sx={{ pt: { xs: 1, md: 4 }, pb: PAGE_CONTAINER_PADDING_BOTTOM }}
       >
         {searchOpen && <FilterBar filters={filters} onChange={setFilters} />}
+        <Box role="status" sx={visuallyHidden}>
+          {searchOpen &&
+            isSuccess &&
+            `책장 검색 결과 ${loans.length + others.length + finished.length}권`}
+        </Box>
 
         {isLoading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>

@@ -153,6 +153,7 @@ describe('SearchBooksPage', () => {
         meta: { offset, max: library === 'knue' ? 20 : 10, totalCount: 21 },
       });
     let release!: (response: Response) => void;
+    let releaseSejong!: () => void;
     const pages: string[][] = [];
     const plans: unknown[] = [];
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
@@ -170,6 +171,11 @@ describe('SearchBooksPage', () => {
             release = resolve;
           });
         }
+        if (library === 'sejong' && offset === '10') {
+          return new Promise<Response>((resolve) => {
+            releaseSejong = () => resolve(result('sejong', 10));
+          });
+        }
         return result(library, Number(offset));
       },
     );
@@ -180,7 +186,12 @@ describe('SearchBooksPage', () => {
     expect(screen.getByText('대출 가능 여부 확인 불가')).toBeTruthy();
     release(result('knue', 20));
     fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    const summary = screen.getByRole('status');
+    await waitFor(() => expect(summary.getAttribute('aria-busy')).toBe('true'));
+    expect(summary.textContent).not.toContain('2페이지');
+    releaseSejong();
     await screen.findByText('sejong 10');
+    expect(summary.textContent).toContain('2페이지');
     expect(document.activeElement).toBe(screen.getByText(/검색 결과: 총 21건/));
     expect(screen.queryByText(/knue /)).toBeNull();
     fireEvent.click(
@@ -304,6 +315,9 @@ describe('SearchBooksPage', () => {
     ).toBeDefined();
     const requestButton = await screen.findByRole('button', { name: '신청' });
     await waitFor(() => expect(externalCalled).toBe(1));
+    const status = screen.getByRole('status');
+    expect(status.textContent).toContain('총 0건');
+    expect(status.textContent).toContain('외부 검색 결과 1권 표시');
     expect(screen.getByText('클린 코드(외부)')).toBeDefined();
 
     fireEvent.click(requestButton);

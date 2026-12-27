@@ -8,6 +8,7 @@ import {
   Pagination,
   Typography,
 } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
@@ -169,18 +170,19 @@ function SearchResults() {
   const summary = useRef<HTMLParagraphElement>(null);
   const offset = (pageParam - 1) * pageSize;
 
-  const { data, isLoading, isError, isSuccess, refetch } = useQuery({
-    queryKey: ['search', library, queryParam, offset],
-    queryFn: () => searchBooks(queryParam, pageSize, offset, library),
-    enabled: !!queryParam.trim(),
-    // A quick catalog round trip can leave the last successful page in memory.
-    placeholderData: (previousData, previousQuery) =>
-      pageParam > 1 &&
-      previousQuery?.queryKey[1] === library &&
-      previousQuery.queryKey[2] === queryParam
-        ? previousData
-        : undefined,
-  });
+  const { data, isLoading, isError, isSuccess, isPlaceholderData, refetch } =
+    useQuery({
+      queryKey: ['search', library, queryParam, offset],
+      queryFn: () => searchBooks(queryParam, pageSize, offset, library),
+      enabled: !!queryParam.trim(),
+      // A quick catalog round trip can leave the last successful page in memory.
+      placeholderData: (previousData, previousQuery) =>
+        pageParam > 1 &&
+        previousQuery?.queryKey[1] === library &&
+        previousQuery.queryKey[2] === queryParam
+          ? previousData
+          : undefined,
+    });
 
   const {
     mutate: planMutate,
@@ -289,22 +291,32 @@ function SearchResults() {
           </Alert>
         )}
 
+        <Box role="status" aria-busy={isPlaceholderData}>
+          {data && (isSuccess || data.meta.totalCount > 0) && (
+            <Box sx={{ mb: 3 }}>
+              <Typography
+                ref={summary}
+                tabIndex={-1}
+                variant="body2"
+                color="text.secondary"
+              >
+                &quot;{queryParam}&quot; 검색 결과: 총 {data.meta.totalCount}건
+                {data.meta.isFuzzy && ' (일부 검색어 포함)'}
+              </Typography>
+              {isSuccess && !isPlaceholderData && (
+                <Box sx={visuallyHidden}>
+                  {totalPages > 1 && `${pageParam}페이지`}
+                  {knueEmpty &&
+                    externalSuccess &&
+                    `외부 검색 결과 ${externalData.items.length}권 표시`}
+                </Box>
+              )}
+            </Box>
+          )}
+        </Box>
+
         {data && (
           <>
-            {(isSuccess || data.meta.totalCount > 0) && (
-              <Box sx={{ mb: 3 }}>
-                <Typography
-                  ref={summary}
-                  tabIndex={-1}
-                  variant="body2"
-                  color="text.secondary"
-                >
-                  &quot;{queryParam}&quot; 검색 결과: 총 {data.meta.totalCount}
-                  건{data.meta.isFuzzy && ' (일부 검색어 포함)'}
-                </Typography>
-              </Box>
-            )}
-
             {data.meta.totalCount === 0 &&
               library === 'sejong' &&
               isSuccess && (

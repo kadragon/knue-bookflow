@@ -60,7 +60,9 @@ it('loads the next page after clearing a filter that hid all cards', async () =>
   fetchPage.mockResolvedValueOnce(page(50));
   await screen.findByText('Book 0');
   const search = screen.getByRole('textbox');
+  const status = screen.getByRole('status');
   fireEvent.change(search, { target: { value: 'missing' } });
+  expect(status.textContent).toContain('51권 중 0권 표시');
   expect(screen.queryByText('Book 0')).toBeNull();
   expect(
     screen.getByText('불러온 도서 중 일치하는 책이 없습니다.'),
@@ -69,6 +71,7 @@ it('loads the next page after clearing a filter that hid all cards', async () =>
   fireEvent.change(search, { target: { value: '' } });
   scrollToEnd();
   await screen.findByText('Book 50');
+  expect(status.textContent).toContain('51권 중 2권 표시');
   expect(screen.getByText('Book 0')).toBeTruthy();
   scrollToEnd();
   expect(fetchPage).toHaveBeenCalledTimes(2);

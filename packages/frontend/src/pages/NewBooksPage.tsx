@@ -221,11 +221,16 @@ export default function NewBooksPage() {
             {library === 'knue' && <MenuItem value={180}>최근 180일</MenuItem>}
           </Select>
         </Box>
-        {filterArrivals && data?.pages[0]?.meta && (
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            {data.pages[0].meta.fromDate} ~ {data.pages[0].meta.toDate} (
-            {data.pages[0].meta.totalCount}권 중 {filteredBooks.length}권 표시)
-          </Typography>
+        {filterArrivals && (
+          <Box role="status">
+            {data?.pages[0]?.meta && (
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                {data.pages[0].meta.fromDate} ~ {data.pages[0].meta.toDate} (
+                {data.pages[0].meta.totalCount}권 중 {filteredBooks.length}권
+                표시)
+              </Typography>
+            )}
+          </Box>
         )}
         {library === 'sejong' && filteredBooks.length > 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
