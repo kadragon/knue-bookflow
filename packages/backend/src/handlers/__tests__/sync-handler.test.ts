@@ -1514,6 +1514,39 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
+  it.each([
+    ['2024-12-31', '2024-12-31T15:00:00Z', '2025-01-01'],
+    ['2025-01-01 08:00:00', '2025-01-01 08:00:00', '2025-01-01T15:00:00Z'],
+  ])(
+    'ignores a conflicting history date that cannot match the stored checkout %s',
+    async (stored, matching, other) => {
+      const repository = new BookRepository(baseEnv.DB);
+      await repository.saveBook(OWNER_USER_ID, {
+        ...createBookRecord(createMockCharge()),
+        charge_date: stored,
+      });
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockLibraryClient.getChargeHistories.mockResolvedValue({
+        list: [
+          createMockChargeHistory({ id: 2, chargeDate: matching }),
+          createMockChargeHistory({
+            id: 3,
+            chargeDate: other,
+            dischargeDate: '2025-01-03',
+          }),
+        ],
+        totalCount: 2,
+      });
+
+      expect((await syncOwnerBooks(baseEnv)).returned).toBe(1);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+      ).toMatchObject({ discharge_date: '2025-01-20' });
+    },
+  );
+
   it('rejects more distinct returns than reported before a Korean-day fallback', async () => {
     const repository = new BookRepository(baseEnv.DB);
     await repository.saveBook(

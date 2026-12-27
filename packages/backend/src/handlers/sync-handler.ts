@@ -484,16 +484,27 @@ export async function processChargesWithPlanningCleanup(
   return results;
 }
 
-// Older syncs stored the timestamp prefix instead of the Korean day.
-// Either date can identify a copy or make another candidate ambiguous.
+function fallbackKey(
+  isbn: string,
+  day: string,
+  precision: 'date' | 'timestamp',
+) {
+  return JSON.stringify([isbn, day, precision]);
+}
+
+// Date-only rows may contain a legacy prefix or a Korean day. A full
+// timestamp still identifies its Korean day without that ambiguity.
 function fallbackKeys(history: ChargeHistory): string[] {
   const isbn = history.biblio.isbn;
   const day = normalizeKstDate(history.chargeDate);
   if (!isbn || !day) return [];
+  const keys = [
+    fallbackKey(isbn, day, 'timestamp'),
+    fallbackKey(isbn, day, 'date'),
+  ];
   const prefix = normalizeDateString(history.chargeDate);
-  return (prefix === day ? [day] : [day, prefix]).map((date) =>
-    JSON.stringify([isbn, date]),
-  );
+  if (prefix !== day) keys.push(fallbackKey(isbn, prefix, 'date'));
+  return keys;
 }
 
 async function fetchAndProcessReturns(
@@ -576,8 +587,6 @@ async function fetchAndProcessReturns(
 
   // Keep the recent-history fallback after exact matches, including older pages.
   for (const history of recentFallbacks) {
-    if (fallbackKeys(history).some((key) => fallbackIds.get(key) === null))
-      continue;
     const isbn = history.biblio.isbn;
     const chargeDate = history.chargeDate;
     const possibleMatch = Array.from(pendingLoans.values()).some(
@@ -596,6 +605,14 @@ async function fetchAndProcessReturns(
       chargeDate,
     );
     if (match && pendingLoans.has(match.charge_id)) {
+      const day = normalizeKstDate(match.charge_date);
+      if (!day) continue;
+      const key = fallbackKey(
+        isbn,
+        day,
+        match.charge_date === day ? 'date' : 'timestamp',
+      );
+      if (fallbackIds.get(key) !== history.id) continue;
       if (
         await bookRepository.markLibraryLoanReturned(
           userId,
