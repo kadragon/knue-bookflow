@@ -18,7 +18,7 @@ import type {
 } from '../types';
 import {
   getTodayString,
-  normalizeDateString,
+  matchesCheckoutDate,
   normalizeKstDate,
 } from '../utils/date';
 import { fromReadStatus } from '../utils/read-status';
@@ -343,8 +343,6 @@ export class BookRepository {
     isbn: string,
     chargeDate: string,
   ): Promise<BookRecord | null> {
-    const day = normalizeKstDate(chargeDate);
-    const prefix = normalizeDateString(chargeDate);
     const result = await this.db
       .prepare(
         "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ?",
@@ -352,12 +350,9 @@ export class BookRepository {
       .bind(userId, library, isbn)
       .all<BookRecord>();
 
-    // Older rows kept either a full timestamp or just its date prefix.
     // Check every copy before deciding that a return is unambiguous.
-    const matches = result.results.filter(
-      (book) =>
-        book.charge_date === prefix ||
-        normalizeKstDate(book.charge_date) === day,
+    const matches = result.results.filter((book) =>
+      matchesCheckoutDate(book.charge_date, chargeDate),
     );
     return matches.length === 1 ? matches[0] : null;
   }
@@ -365,14 +360,14 @@ export class BookRepository {
   async findOutstandingLibraryLoans(
     userId: number,
     library: Library,
-  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn'>[]> {
+  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>[]> {
     const result = await this.db
       .prepare(
-        `SELECT charge_id, isbn FROM books
+        `SELECT charge_id, isbn, charge_date FROM books
          WHERE user_id = ? AND source = 'library' AND library = ? AND discharge_date IS NULL`,
       )
       .bind(userId, library)
-      .all<Pick<BookRecord, 'charge_id' | 'isbn'>>();
+      .all<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>>();
 
     return result.results;
   }
