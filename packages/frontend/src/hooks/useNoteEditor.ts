@@ -2,7 +2,11 @@ import type {
   CreateNoteRequest,
   UpdateNoteRequest,
 } from '@knue-bookflow/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useState } from 'react';
 import {
   createNote,
@@ -75,6 +79,43 @@ const hasUnsavedText = ({ data, initialData }: NoteForm) =>
 // Once the text is saved or its note deleted, a note waiting for an answer opens.
 const closeForm = ({ nextNote }: NoteForm) => nextNote && createForm(nextNote);
 
+// A refetch may fail. Keep confirmed changes in both existing lists so the
+// next edit cannot start from the old text. Never seed a partial list.
+export function refreshBookNotes(
+  client: QueryClient,
+  bookId: number,
+  change?: (notes: NoteItem[]) => NoteItem[],
+) {
+  for (const queryKey of [
+    ['notes', bookId],
+    ['book', bookId],
+  ]) {
+    void client.cancelQueries({ queryKey });
+    if (change) {
+      client.setQueryData<NotesResponse>(
+        queryKey,
+        (data) => data && { ...data, notes: change(data.notes) },
+      );
+    }
+    void client.invalidateQueries({ queryKey });
+  }
+  refreshQuery(client, ['books']);
+}
+
+export function replaceNote(saved: NoteItem) {
+  return (notes: NoteItem[]) =>
+    notes
+      .map((note) =>
+        note.id === saved.id && !(note.updatedAt > saved.updatedAt)
+          ? saved
+          : note,
+      )
+      .sort(byPage);
+}
+
+const byPage = (a: NoteItem, b: NoteItem) =>
+  (a.pageNumber ?? 0) - (b.pageNumber ?? 0) || a.id - b.id;
+
 export function useNoteEditor(bookId: number) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<NoteForm | null>(null);
@@ -83,10 +124,8 @@ export function useNoteEditor(bookId: number) {
   const [error, setError] = useState<Error | null>(null);
 
   // Every query that shows notes, whichever page the note is changed on.
-  const refreshNotes = () => {
-    refreshQuery(queryClient, ['notes', bookId]);
-    refreshQuery(queryClient, ['book', bookId]);
-    refreshQuery(queryClient, ['books']);
+  const refreshNotes = (change?: (notes: NoteItem[]) => NoteItem[]) => {
+    refreshBookNotes(queryClient, bookId, change);
     refreshQuery(queryClient, ['practice']);
   };
 
@@ -112,8 +151,12 @@ export function useNoteEditor(bookId: number) {
     ...reportError,
     mutationFn: ({ data }: { session: symbol; data: CreateNoteRequest }) =>
       createNote(bookId, data),
-    onSuccess: (_result, { session }) => {
-      refreshNotes();
+    onSuccess: ({ note }, { session }) => {
+      refreshNotes((notes) =>
+        notes.some((item) => item.id === note.id)
+          ? notes
+          : [...notes, note].sort(byPage),
+      );
       closeSession(session);
     },
   });
@@ -128,8 +171,8 @@ export function useNoteEditor(bookId: number) {
       noteId: number;
       data: UpdateNoteRequest;
     }) => updateNote(noteId, data),
-    onSuccess: (_result, { session }) => {
-      refreshNotes();
+    onSuccess: ({ note }, { session }) => {
+      refreshNotes(replaceNote(note));
       closeSession(session);
     },
   });
@@ -146,37 +189,26 @@ export function useNoteEditor(bookId: number) {
       version: string;
       content?: string;
     }) => updateNote(noteId, { proofread_version: version, content }),
-    onSuccess: ({ note }, { version }) => {
-      // Retire the reviewed version immediately, even if the next read fails.
-      for (const key of [
-        ['notes', bookId],
-        ['book', bookId],
-      ]) {
-        void queryClient.cancelQueries({ queryKey: key });
-        queryClient.setQueryData<NotesResponse>(
-          key,
-          (data) =>
-            data && {
-              ...data,
-              notes: data.notes.map((current) =>
-                current.id === note.id &&
-                current.proofread?.status === 'ready' &&
-                current.proofread.version === version
-                  ? note
-                  : current,
-              ),
-            },
-        );
-      }
+    onSettled: (result, _error, { version }) => {
+      refreshNotes(
+        result &&
+          ((notes) =>
+            notes.map((current) =>
+              current.id === result.note.id &&
+              current.proofread?.status === 'ready' &&
+              current.proofread.version === version
+                ? result.note
+                : current,
+            )),
+      );
     },
-    onSettled: refreshNotes,
   });
 
   const deleteMutation = useMutation({
     ...reportError,
     mutationFn: (noteId: number) => deleteNote(noteId),
     onSuccess: (_result, noteId) => {
-      refreshNotes();
+      refreshNotes((notes) => notes.filter((note) => note.id !== noteId));
       setForm((current) =>
         current?.note?.id === noteId ? closeForm(current) : current,
       );

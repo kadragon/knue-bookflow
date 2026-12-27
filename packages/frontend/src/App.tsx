@@ -21,7 +21,12 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  focusManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Route,
@@ -61,15 +66,49 @@ import NewBooksPage from './pages/NewBooksPage';
 import PlannedLoansPage from './pages/PlannedLoansPage';
 import PracticePage from './pages/PracticePage';
 import SearchBooksPage from './pages/SearchBooksPage';
+import { refreshQuery } from './refreshQuery';
 
 // Trace: spec_id: SPEC-frontend-001, SPEC-notes-002, SPEC-scheduler-001, task_id: TASK-019, TASK-023, TASK-029, TASK-070
+
+// The API computes daysLeft for the Korean calendar day of each request.
+const DAY_MS = 86_400_000;
+const kstTime = () => Date.now() + 9 * 60 * 60 * 1000;
+
+function useLoanDayRefresh() {
+  const client = useQueryClient();
+  useEffect(() => {
+    let day = Math.floor(kstTime() / DAY_MS);
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const now = kstTime();
+      const today = Math.floor(now / DAY_MS);
+      if (day !== today) {
+        day = today;
+        refreshQuery(client, ['books']);
+        refreshQuery(client, ['book']);
+      }
+      clearTimeout(timer);
+      // Give the server a few seconds to cross midnight if the device clock runs fast.
+      timer = setTimeout(schedule, DAY_MS - (now % DAY_MS) + 5_000);
+    };
+    schedule();
+    // A sleeping tab may miss the timer.
+    const unsubscribe = focusManager.subscribe((focused) => {
+      if (focused) schedule();
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [client]);
+}
 
 function useBooks() {
   return useQuery<ApiResponse>({
     queryKey: ['books'],
     queryFn: getBooks,
+    // A failed or early midnight read can recover on focus once stale.
     staleTime: 30 * 1000,
-    refetchOnWindowFocus: false,
   });
 }
 
@@ -383,8 +422,8 @@ function BookshelfPage() {
       <ManualBookRegisterDialog
         open={isRegisterOpen}
         onClose={() => setIsRegisterOpen(false)}
+        onLateError={(message) => setNotification({ type: 'error', message })}
         onRegistered={(book) => {
-          setIsRegisterOpen(false);
           setNotification({
             type: 'success',
             message: `'${book.title}'을(를) 책장에 등록했습니다.`,
@@ -397,6 +436,7 @@ function BookshelfPage() {
 
 // Trace: spec_id: SPEC-book-detail-001, SPEC-new-books-001, SPEC-search-001, SPEC-loan-plan-001, task_id: TASK-030, TASK-new-books, TASK-search, TASK-043
 export default function App() {
+  useLoanDayRefresh();
   const { pathname } = useLocation();
   const previousPage = useRef(pathname);
   useEffect(() => {

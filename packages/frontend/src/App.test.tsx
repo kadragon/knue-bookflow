@@ -260,6 +260,10 @@ describe('App Component', () => {
     const writes: string[] = [];
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method && init.method !== 'GET') writes.push(init.method);
+      if (init?.method === 'POST')
+        return Response.json({
+          note: { id: 9, content: 'new note', pageNumber: null },
+        });
       if (url === '/api/me') return Response.json({ isAdmin: false });
       if (url === '/api/books/1/notes' || url === '/api/books/1') {
         return Response.json({ book: createBook(), notes });
@@ -308,6 +312,144 @@ describe('App Component', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText('new note')).toBeDefined();
   });
+
+  it.each(['/', '/books/1'])(
+    'refreshes the loan countdown on %s when returning after KST midnight',
+    async (path) => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-12-31T23:59:50+09:00'),
+      });
+      try {
+        const midnight = Date.parse('2027-01-01T00:00:00+09:00');
+        const loads = vi.fn(() =>
+          createBook({
+            dueDate: '2027-01-01',
+            daysLeft: Date.now() < midnight ? 1 : 0,
+          }),
+        );
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/api/me') return Response.json({ isAdmin: false });
+          const book = loads();
+          return Response.json({ items: [book], book, notes: [] });
+        });
+        window.history.replaceState(null, '', path);
+        renderApp();
+        await screen.findByText(path === '/' ? '1일' : '1일 남음');
+        fireEvent(window, new Event('visibilitychange'));
+        vi.setSystemTime(midnight + 1000);
+        fireEvent(window, new Event('visibilitychange'));
+        await screen.findByText('오늘까지');
+        expect(loads).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([201, 409])(
+    'keeps a late registration response (%i) out of the reopened dialog',
+    async (status) => {
+      let finish!: (response: Response) => void;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (url.startsWith('/api/external-search')) {
+          const first = url.includes('query=A');
+          return Response.json({
+            items: [
+              {
+                isbn13: first ? '9780000000002' : '9780000000003',
+                title: first ? 'Result A' : 'Result B',
+                author: '',
+              },
+            ],
+            meta: { totalResults: 1 },
+          });
+        }
+        if (init?.method === 'POST')
+          return new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+        return Response.json({ items: [] });
+      });
+      const client = renderApp();
+      const search = async (query: string) => {
+        fireEvent.click(screen.getByLabelText('직접 등록'));
+        fireEvent.change(screen.getByLabelText('도서 검색'), {
+          target: { value: query },
+        });
+        fireEvent.click(screen.getByRole('button', { name: '검색' }));
+        await screen.findByText(`Result ${query}`);
+      };
+      await search('A');
+      fireEvent.click(screen.getByRole('button', { name: '등록' }));
+      await waitFor(() => expect(finish).toBeDefined());
+      fireEvent.click(screen.getByLabelText('직접 등록 창 닫기'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await search('B');
+      // Let the dialog's exit transition finish if the late response closed it.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await act(async () => {
+          finish(
+            Response.json(
+              status === 201
+                ? { item: createBook() }
+                : { code: 'DUPLICATE_MANUAL_BOOK' },
+              { status },
+            ),
+          );
+          await vi.advanceTimersByTimeAsync(500);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(client.isMutating()).toBe(0);
+      if (status === 201)
+        expect(screen.getByText(/책장에 등록했습니다/)).toBeDefined();
+      else
+        expect(
+          screen.getByText(/Result A.*이미 책장에 등록한 도서입니다/),
+        ).toBeDefined();
+      expect(screen.queryByText('이미 책장에 등록한 도서입니다.')).toBeNull();
+      expect(screen.getByRole('dialog')).toBeDefined();
+      expect(screen.getByLabelText('도서 검색')).toHaveProperty('value', 'B');
+    },
+  );
+
+  it.each(['failure', 'fast clock'])(
+    'recovers a stale midnight countdown on the next focus (%s)',
+    async (cause) => {
+      const midnight = Date.parse('2027-01-01T00:00:00+09:00');
+      vi.useFakeTimers({ toFake: ['Date'], now: midnight - 10_000 });
+      try {
+        let reads = 0;
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/api/me') return Response.json({ isAdmin: false });
+          reads++;
+          if (cause === 'failure' && reads === 2)
+            return new Response(null, { status: 503 });
+          const book = createBook({
+            dueDate: '2027-01-01',
+            daysLeft: Date.now() < midnight + 5000 ? 1 : 0,
+          });
+          return Response.json({ items: [book] });
+        });
+        const client = renderApp();
+        await screen.findByText('1일');
+        vi.setSystemTime(midnight);
+        fireEvent(window, new Event('visibilitychange'));
+        await waitFor(() => expect(reads).toBe(2));
+        await waitFor(() => expect(client.isFetching()).toBe(0));
+        vi.setSystemTime(midnight + 60_000);
+        fireEvent(window, new Event('visibilitychange'));
+        await screen.findByText('오늘까지');
+        expect(reads).toBe(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('shows a book registered while the first shelf load is running', async () => {
     const books = [createBook()];
@@ -722,6 +864,68 @@ describe('App Component', () => {
       expect(client.getQueryData(queryKey)).toBeUndefined();
     });
 
+    it.each(['create', 'edit', 'delete'])(
+      'keeps a confirmed %s when the notes refresh fails',
+      async (action) => {
+        const original = { id: 7, pageNumber: 2, content: 'original' };
+        const saved = {
+          id: action === 'create' ? 8 : 7,
+          pageNumber: 1,
+          content: 'saved',
+        };
+        let written = false;
+        fetchMock.mockImplementation(
+          async (url: string, init?: RequestInit) => {
+            if (init?.method && init.method !== 'GET') {
+              written = true;
+              return Response.json(
+                action === 'delete' ? { success: true } : { note: saved },
+              );
+            }
+            if (url === '/api/me') return Response.json({ isAdmin: false });
+            if (url === '/api/books')
+              return Response.json({ items: [createBook()] });
+            return written
+              ? Response.json({ error: 'offline' }, { status: 503 })
+              : Response.json({ book: createBook(), notes: [original] });
+          },
+        );
+        await openNotes();
+        const dialog = (await screen.findByText('original')).closest(
+          '.MuiDialogContent-root',
+        );
+        if (dialog) dialog.scrollTo = vi.fn();
+
+        if (action === 'delete') {
+          fireEvent.click(screen.getByLabelText('노트 삭제'));
+          fireEvent.click(await screen.findByText('삭제'));
+        } else {
+          fireEvent.click(
+            action === 'create'
+              ? screen.getByText('메모 쓰기')
+              : screen.getByLabelText('노트 수정'),
+          );
+          typeContent(saved.content);
+          fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+            target: { value: '1' },
+          });
+          fireEvent.click(
+            screen.getByText(action === 'create' ? '추가' : '수정'),
+          );
+        }
+
+        await screen.findByText(
+          path === '/' ? 'offline' : '책 정보를 불러오지 못했습니다.',
+        );
+        if (action === 'delete') {
+          expect(screen.queryByLabelText('노트 수정')).toBeNull();
+        } else {
+          fireEvent.click(screen.getAllByLabelText('노트 수정')[0]);
+          expect(contentField()).toHaveProperty('value', 'saved');
+        }
+      },
+    );
+
     // Holds every write until the test answers it.
     const holdWrites = () => {
       const writes: { request: string; respond: (error?: string) => void }[] =
@@ -743,8 +947,16 @@ describe('App Component', () => {
                 }
                 if (method === 'DELETE') {
                   notes = notes.filter(({ id }) => !url.endsWith(`/${id}`));
+                  resolve(Response.json({ success: true }));
+                  return;
                 }
-                resolve(Response.json({ success: true }));
+                const { content, page_number } = JSON.parse(String(init?.body));
+                const id = method === 'POST' ? 9 : Number(url.split('/').pop());
+                resolve(
+                  Response.json({
+                    note: { id, content, pageNumber: page_number },
+                  }),
+                );
               },
             });
           });

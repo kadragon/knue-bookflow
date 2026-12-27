@@ -20,6 +20,7 @@ import { Fragment, useEffect, useReducer, useState } from 'react';
 import { getPracticeNote, updateNote } from '../api';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
+import { refreshBookNotes, replaceNote } from '../hooks/useNoteEditor';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
 
@@ -189,13 +190,12 @@ export default function PracticePage() {
     retry: false,
   });
 
-  // Switch query keys before retrying a failed load across midnight.
+  // A successful sheet stays fresh indefinitely, even across midnight.
   useEffect(() => {
-    if (!isError) return;
     return focusManager.subscribe((focused) => {
       if (focused && sheetDay !== getKstToday()) renderCurrentDay();
     });
-  }, [isError, sheetDay]);
+  }, [sheetDay]);
 
   // A load that began earlier must not replace the sheet. If a note was written
   // on another page since the last load, the sheet may be out of date as well.
@@ -257,9 +257,7 @@ export default function PracticePage() {
       showSheet({ ...sheet, note: result.note }, day);
       // The sheet of the new day may show the same note.
       if (day !== getKstToday()) refreshQuery(queryClient, ['practice']);
-      refreshQuery(queryClient, ['notes', bookId]);
-      refreshQuery(queryClient, ['book', bookId]);
-      refreshQuery(queryClient, ['books']);
+      refreshBookNotes(queryClient, bookId, replaceNote(result.note));
       setEdited(null);
     }
   };
@@ -548,7 +546,9 @@ export default function PracticePage() {
             color="inherit"
             variant="outlined"
             onClick={handleEditStart}
-            disabled={!data || isFetching || editing || saving || redrawing}
+            disabled={
+              !data || isError || isFetching || editing || saving || redrawing
+            }
           >
             수정
           </Button>

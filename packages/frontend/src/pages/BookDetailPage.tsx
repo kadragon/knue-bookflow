@@ -384,8 +384,8 @@ export default function BookDetailPage() {
     queryFn: () => getBook(bookId),
     refetchInterval: proofreadInterval,
     enabled: bookId > 0,
+    // A failed or early midnight read can recover on focus once stale.
     staleTime: 30 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   const readStatusMutation = useReadStatusMutation({

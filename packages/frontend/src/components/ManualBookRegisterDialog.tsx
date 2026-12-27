@@ -21,7 +21,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ApiError,
   type BookItem,
@@ -37,6 +37,7 @@ interface ManualBookRegisterDialogProps {
   open: boolean;
   onClose: () => void;
   onRegistered: (book: BookItem) => void;
+  onLateError: (message: string) => void;
 }
 
 const REGISTER_KEY = ['register-manual-book'];
@@ -57,6 +58,7 @@ export function ManualBookRegisterDialog({
   open,
   onClose,
   onRegistered,
+  onLateError,
 }: ManualBookRegisterDialogProps) {
   const queryClient = useQueryClient();
   const [input, setInput] = useState('');
@@ -80,15 +82,30 @@ export function ManualBookRegisterDialog({
   const canGoBack = offset > 0;
   const canGoNext = offset + SEARCH_PAGE_SIZE < totalResults;
 
+  // Results from an earlier search must not close a reopened dialog or
+  // attach their error to a different book.
+  const session = useRef(0);
+  const handleClose = () => {
+    session.current++;
+    setRegisterError(null);
+    onClose();
+  };
+
   const registerMutation = useMutation({
     mutationKey: REGISTER_KEY,
     mutationFn: (item: ExternalSearchResultItem) =>
       createManualBook(buildManualBookFromExternalItem(item)),
-    onSuccess: ({ item }) => {
+    onMutate: () => session.current,
+    onSuccess: ({ item }, _input, startedIn) => {
       refreshQuery(queryClient, ['books']);
       onRegistered(item);
+      if (startedIn === session.current) handleClose();
     },
-    onError: (error) => setRegisterError(registerErrorMessage(error)),
+    onError: (error, item, startedIn) => {
+      const message = registerErrorMessage(error);
+      if (startedIn === session.current) setRegisterError(message);
+      else onLateError(`'${item.title}' 등록 실패 · ${message}`);
+    },
   });
 
   const handleSearch = (e: React.FormEvent) => {
@@ -101,23 +118,20 @@ export function ManualBookRegisterDialog({
       void refetch();
       return;
     }
+    session.current++;
     setQuery(trimmed);
     setOffset(0);
   };
 
   const handlePageChange = (nextOffset: number) => {
     setRegisterError(null);
+    session.current++;
     setOffset(nextOffset);
   };
 
   const handleRegister = (item: ExternalSearchResultItem) => {
     setRegisterError(null);
     registerMutation.mutate(item);
-  };
-
-  const handleClose = () => {
-    setRegisterError(null);
-    onClose();
   };
 
   return (
