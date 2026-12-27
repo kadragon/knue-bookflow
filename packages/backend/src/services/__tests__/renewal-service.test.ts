@@ -328,7 +328,7 @@ describe('renewal service', () => {
       expect(charges[0].renewCnt).toBe(0);
     });
 
-    describe('when the renewal response is lost', () => {
+    describe('when the renewal response needs confirmation', () => {
       const charge = createMockCharge({
         id: 1,
         dueDate: '2025-01-15',
@@ -375,6 +375,44 @@ describe('renewal service', () => {
           expect(renewCharge).toHaveBeenCalledTimes(1);
         },
       );
+
+      it('does not credit a different loan when the target disappeared', async () => {
+        renewCharge.mockRejectedValue(lost);
+        getCharges.mockResolvedValue([{ ...renewed, id: 2 }]);
+
+        expect(await run()).toMatchObject([{ chargeId: 1, success: false }]);
+        expect(renewCharge).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['unchanged count', { ...renewed, renewCnt: 0 }],
+        ['different loan', { ...renewed, id: 2 }],
+        ['invalid due date', { ...renewed, dueDate: '2025-02-30' }],
+      ])(
+        'does not report or repeat an unconfirmed success (%s)',
+        async (_, data) => {
+          renewCharge.mockResolvedValue({ success: true, data });
+          getCharges.mockResolvedValue([charge]);
+
+          expect(await run()).toMatchObject([{ chargeId: 1, success: false }]);
+          expect(renewCharge).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('recovers an incomplete success from the matching loan without resending', async () => {
+        renewCharge.mockResolvedValue({ success: true, data: {} });
+        getCharges.mockResolvedValue([renewed]);
+
+        expect(await run()).toMatchObject([
+          {
+            chargeId: 1,
+            success: true,
+            newRenewCount: 1,
+            newDueDate: renewed.dueDate,
+          },
+        ]);
+        expect(renewCharge).toHaveBeenCalledTimes(1);
+      });
 
       it('resends once when the loan was not renewed', async () => {
         renewCharge

@@ -89,27 +89,36 @@ async function renewLoan(
   client: LibraryClient,
   charge: Charge,
 ): Promise<Pick<Charge, 'dueDate' | 'renewCnt'>> {
-  let responseLost = false;
+  function confirmed(data: Pick<Charge, 'renewCnt' | 'dueDate'>) {
+    return (
+      Number.isInteger(data?.renewCnt) &&
+      data.renewCnt > charge.renewCnt &&
+      typeof data.dueDate === 'string' &&
+      normalizeKstDate(data.dueDate) !== undefined
+    );
+  }
 
   for (let resent = false; ; resent = true) {
+    let failure: unknown;
+    let retryable = false;
     try {
-      return (await client.renewCharge(charge.id)).data;
+      const { data } = await client.renewCharge(charge.id);
+      if ((data?.id === undefined || data.id === charge.id) && confirmed(data))
+        return data;
+      // A positive acknowledgement is never a reason to send another POST.
+      failure = new LibraryApiError('Unconfirmed renewal', 502);
     } catch (error) {
-      const outcomeUnknown = isOutcomeUnknown(error);
-      responseLost ||= outcomeUnknown;
-      if (!responseLost) throw error;
-
-      let current: Charge | undefined;
-      try {
-        current = (await client.getCharges()).find(
-          ({ id }) => id === charge.id,
-        );
-      } catch {
-        console.error('[RenewalService] Could not confirm renewal');
-      }
-      if (current && current.renewCnt > charge.renewCnt) return current;
-      if (!current || !outcomeUnknown || resent) throw error;
+      retryable = isOutcomeUnknown(error);
+      if (!retryable && !resent) throw error;
+      failure = error;
     }
+
+    const current = (await client.getCharges()).find(
+      ({ id }) => id === charge.id,
+    );
+    if (current && confirmed(current)) return current;
+    if (!retryable || resent || current?.renewCnt !== charge.renewCnt)
+      throw failure;
   }
 }
 

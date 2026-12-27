@@ -194,6 +194,17 @@ it('imports repeated loans once, reconciles explicit returns and scopes plan cle
   });
 });
 
+it('keeps a plan to borrow a previously returned book again', async () => {
+  current = list(true, ['2026-12-01'], 'KMO202699999');
+  db.exec(`INSERT INTO planned_loans(user_id,library,catalog_id,source,title,author)
+    VALUES (2,'sejong','KMO202612345','search','a','b')`);
+
+  expect((await run())?.status).toBe(200);
+  expect(db.prepare('SELECT catalog_id FROM planned_loans').all()).toEqual([
+    { catalog_id: 'KMO202612345' },
+  ]);
+});
+
 it('keeps the snapshot and returns only a safe account reason until a successful sync', async () => {
   await run();
   const before = books();

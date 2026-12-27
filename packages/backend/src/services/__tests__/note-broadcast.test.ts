@@ -486,6 +486,24 @@ describe('broadcastDueSoonBooks', () => {
       },
     );
 
+    it('fits a single oversized title without dropping the due date or warning', async () => {
+      const [book] = await findDueSoonBooks(1);
+      const loan = { ...book, title: 'A_'.repeat(2500) };
+      const fetchFn = vi.fn(accepted);
+      await broadcastDueSoonBooks(
+        { ...baseEnv, DB: linksDb([], () => null) },
+        { fetchFn, bookRepository: { findDueSoonBooks: async () => [loan] } },
+      );
+
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      const { text } = JSON.parse(String(fetchFn.mock.calls[0][1]?.body));
+      const plain = text.replace(/\\(.)/g, '$1');
+      expect(Array.from(plain).length).toBeLessThanOrEqual(4096);
+      expect(plain).toContain('A_A_');
+      expect(plain).toContain(book.due_date);
+      expect(plain).toContain('연결 해제');
+    });
+
     it.each([false, true])(
       'attempts each digest part in order with its warning (first part rejected: %s)',
       async (rejectFirst) => {
