@@ -343,21 +343,23 @@ export class BookRepository {
     isbn: string,
     chargeDate: string,
   ): Promise<BookRecord | null> {
+    const day = normalizeKstDate(chargeDate);
+    const prefix = normalizeDateString(chargeDate);
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ?",
       )
-      .bind(
-        userId,
-        library,
-        isbn,
-        chargeDate,
-        normalizeDateString(chargeDate),
-        normalizeKstDate(chargeDate) ?? chargeDate,
-      )
+      .bind(userId, library, isbn)
       .all<BookRecord>();
 
-    return result.results.length === 1 ? result.results[0] : null;
+    // Older rows kept either a full timestamp or just its date prefix.
+    // Check every copy before deciding that a return is unambiguous.
+    const matches = result.results.filter(
+      (book) =>
+        book.charge_date === prefix ||
+        normalizeKstDate(book.charge_date) === day,
+    );
+    return matches.length === 1 ? matches[0] : null;
   }
 
   async findOutstandingLibraryLoans(

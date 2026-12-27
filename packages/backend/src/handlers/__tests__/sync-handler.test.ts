@@ -1514,6 +1514,43 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
+  it.each([false, true])(
+    'matches a stored local timestamp to UTC history only when unique (second copy: %s)',
+    async (secondCopy) => {
+      const repository = new BookRepository(baseEnv.DB);
+      await repository.saveBook(OWNER_USER_ID, {
+        ...createBookRecord(createMockCharge()),
+        charge_date: '2025-01-01 08:00:00',
+      });
+      if (secondCopy)
+        await repository.saveBook(
+          OWNER_USER_ID,
+          createBookRecord(createMockCharge({ id: 2 })),
+        );
+      vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+      mockLibraryClient.login.mockResolvedValue(undefined);
+      mockLibraryClient.getCharges.mockResolvedValue([]);
+      mockLibraryClient.getChargeHistories.mockResolvedValue({
+        list: [
+          createMockChargeHistory({
+            id: 999,
+            chargeDate: '2024-12-31T23:00:00Z',
+          }),
+        ],
+        totalCount: 1,
+      });
+
+      expect((await syncOwnerBooks(baseEnv)).returned).toBe(secondCopy ? 0 : 1);
+      expect(
+        await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+      ).toMatchObject({ discharge_date: secondCopy ? null : '2025-01-20' });
+      if (secondCopy)
+        expect(
+          await repository.findByChargeId(OWNER_USER_ID, 'knue', '2'),
+        ).toMatchObject({ discharge_date: null });
+    },
+  );
+
   it.each([
     ['legacy date only', false, 1],
     ['both dates stored', true, 0],
