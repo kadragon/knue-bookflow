@@ -20,6 +20,11 @@ export function createLibraryJob(env: Env, userId: number) {
   async function check() {
     if (!(await repo.extend(userId, id))) throw new InactiveLibraryJob();
   }
+  async function finish(success: boolean, rejected = false) {
+    const result = success ? 'success' : 'failure';
+    if (!(await repo.finish(userId, id, result, rejected)))
+      throw new InactiveLibraryJob();
+  }
   async function start() {
     const account = await repo.claim(userId, id);
     if (!account) {
@@ -39,7 +44,7 @@ export function createLibraryJob(env: Env, userId: number) {
       await client.login(credentials);
       return client;
     } catch (error) {
-      await repo.finish(userId, id, 'failure', isLoginRejection(error));
+      await finish(false, isLoginRejection(error));
       throw error;
     }
   }
@@ -54,12 +59,6 @@ export function createLibraryJob(env: Env, userId: number) {
       await check();
       return client;
     },
-    async finish(success: boolean) {
-      if (
-        !(await repo.finish(userId, id, success ? 'success' : 'failure')) &&
-        success
-      )
-        throw new InactiveLibraryJob();
-    },
+    finish,
   };
 }

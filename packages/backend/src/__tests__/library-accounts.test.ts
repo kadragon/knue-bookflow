@@ -286,6 +286,44 @@ describe('owner KNUE jobs', () => {
     },
   );
 
+  it.each(['login', 'renewal', 'sync'])(
+    'skips a late %s failure after the owner disconnects',
+    async (phase) => {
+      await register();
+      async function disconnect() {
+        await call(accountPath, 'DELETE');
+        return new Response(null, { status: 401 });
+      }
+      if (phase === 'login') login.mockImplementationOnce(disconnect);
+      else {
+        if (phase === 'sync') charges.mockResolvedValueOnce(page());
+        charges.mockImplementationOnce(disconnect);
+      }
+
+      const pending: Promise<unknown>[] = [];
+      await worker.scheduled({ cron: DAILY_CRON } as ScheduledEvent, env, {
+        waitUntil: (p: Promise<unknown>) => pending.push(p),
+      } as unknown as ExecutionContext);
+      await Promise.all(pending);
+
+      expect(account()).toMatchObject({
+        state: 'disconnected',
+        last_sync_result: null,
+      });
+      expect(
+        db
+          .prepare(
+            "SELECT phase, status FROM cron_runs WHERE phase IN ('renewal','sync') ORDER BY phase",
+          )
+          .all(),
+      ).toEqual([
+        { phase: 'renewal', status: 'skipped' },
+        { phase: 'sync', status: 'skipped' },
+      ]);
+      expect(notifications).toEqual([]);
+    },
+  );
+
   it('excludes an overlapping job and ignores a late rejection after a verified edit', async () => {
     await register();
     let release!: (response: Response) => void;
