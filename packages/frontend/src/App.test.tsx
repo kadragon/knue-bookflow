@@ -313,6 +313,40 @@ describe('App Component', () => {
     expect(screen.getByText('new note')).toBeDefined();
   });
 
+  it.each(['/', '/books/1'])(
+    'refreshes the loan countdown on %s when returning after KST midnight',
+    async (path) => {
+      vi.useFakeTimers({
+        toFake: ['Date'],
+        now: new Date('2026-12-31T23:59:50+09:00'),
+      });
+      try {
+        const midnight = Date.parse('2027-01-01T00:00:00+09:00');
+        const loads = vi.fn(() =>
+          createBook({
+            dueDate: '2027-01-01',
+            daysLeft: Date.now() < midnight ? 1 : 0,
+          }),
+        );
+        fetchMock.mockImplementation(async (url: string) => {
+          if (url === '/api/me') return Response.json({ isAdmin: false });
+          const book = loads();
+          return Response.json({ items: [book], book, notes: [] });
+        });
+        window.history.replaceState(null, '', path);
+        renderApp();
+        await screen.findByText(path === '/' ? '1일' : '1일 남음');
+        fireEvent(window, new Event('visibilitychange'));
+        vi.setSystemTime(midnight + 1000);
+        fireEvent(window, new Event('visibilitychange'));
+        await screen.findByText('오늘까지');
+        expect(loads).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('shows a book registered while the first shelf load is running', async () => {
     const books = [createBook()];
     let answerFirstLoad: () => void = () => {};
