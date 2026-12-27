@@ -241,7 +241,9 @@ except (Exception, KeyboardInterrupt):
 
 ### Personal due reminders (#321)
 
-Complete [private Telegram linking](#private-telegram-linking-320), including webhook activation and the private Start check, before verifying linked delivery. After daily sync, each linked reader gets one message for outstanding KNUE and Sejong loans due today through five days ahead (KST). Only KNUE entries show remaining renewals. No matching loans means no message.
+Complete [private Telegram linking](#private-telegram-linking-320), including webhook activation and the private Start check, before verifying linked delivery. After daily sync, each linked reader gets a reminder for outstanding KNUE and Sejong loans due today through five days ahead (KST). Only KNUE entries show remaining renewals. No matching loans means no message.
+
+Long reminders are split between loans to fit Telegram’s 4,096-character limit. Each part repeats the header and any warnings about stale loan data. A single oversized title is shortened to keep its due date visible. If a send fails, the Worker still tries the remaining parts and recipients. A failed reminder phase can therefore mean partial delivery.
 
 Keep `TELEGRAM_CHAT_ID` in place. The owner continues receiving reminders there while unlinked or waiting for Start. All other unlinked readers are skipped. If another reader has linked the legacy chat, that chat receives only that reader's loans. Each run reads the links once. The first run that sees the owner's completed link uses only that link, even on delivery failure. Verify the next scheduled reminder privately. Owner sync-failure alerts still use the existing binding.
 

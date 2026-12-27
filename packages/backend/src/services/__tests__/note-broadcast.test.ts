@@ -504,15 +504,23 @@ describe('broadcastDueSoonBooks', () => {
       expect(plain).toContain('연결 해제');
     });
 
-    it.each([false, true])(
-      'attempts each digest part in order with its warning (first part rejected: %s)',
-      async (rejectFirst) => {
+    it.each([
+      { rejectFirst: false, mixed: false },
+      { rejectFirst: true, mixed: false },
+      { rejectFirst: false, mixed: true },
+    ])(
+      'attempts each digest part in order with its warnings (first part rejected: $rejectFirst, mixed libraries: $mixed)',
+      async ({ rejectFirst, mixed }) => {
         const [book] = await findDueSoonBooks(1);
-        const loans = Array.from({ length: 30 }, (_, index) => ({
-          ...book,
-          charge_id: String(index),
-          title: `Volume ${index + 1}: A comparative study of teaching and learning in elementary and secondary schools across the Asia-Pacific region`,
-        }));
+        const loans = Array.from(
+          { length: 30 },
+          (_, index): BookRecord => ({
+            ...book,
+            library: mixed && index % 2 === 1 ? 'sejong' : 'knue',
+            charge_id: String(index),
+            title: `Volume ${index + 1}: A comparative study of teaching and learning in elementary and secondary schools across the Asia-Pacific region`,
+          }),
+        );
         const DB = linksDb([], () => null);
         const parts: string[] = [];
         const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -534,7 +542,9 @@ describe('broadcastDueSoonBooks', () => {
         else expect(await result).toBe('sent');
         expect(parts.length).toBeGreaterThan(1);
         for (const text of parts) {
+          expect(text.startsWith('📅 반납 예정 도서')).toBe(true);
           expect(text).toContain('한국교원대학교 도서관 · 연결 해제');
+          if (mixed) expect(text).toContain('국립세종도서관 · 연결 해제');
         }
         expect(
           parts.flatMap((text) =>
