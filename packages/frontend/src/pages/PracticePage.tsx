@@ -293,7 +293,7 @@ export default function PracticePage() {
 
       {isError && (
         <Box sx={{ displayPrint: 'none', textAlign: 'center', mt: 10 }}>
-          <Typography sx={{ color: 'error.main', mb: 2 }}>
+          <Typography role="alert" sx={{ color: 'error.main', mb: 2 }}>
             노트를 불러오지 못했습니다.
           </Typography>
           <Button
@@ -590,7 +590,7 @@ export default function PracticePage() {
             autoFocus
           />
           {saveError && (
-            <Typography variant="caption" color="error">
+            <Typography role="alert" variant="caption" color="error">
               {saveError}
             </Typography>
           )}
@@ -617,7 +617,7 @@ export default function PracticePage() {
 
       {redrawError && !editing && (
         <Box sx={{ displayPrint: 'none', px: 3, py: 1 }}>
-          <Typography variant="caption" color="error">
+          <Typography role="alert" variant="caption" color="error">
             {redrawError}
           </Typography>
         </Box>

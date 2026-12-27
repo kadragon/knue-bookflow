@@ -155,7 +155,7 @@ describe('PracticePage note editing', () => {
     fireEvent.click(screen.getByRole('button', { name: '저장' }));
 
     await waitFor(() => {
-      expect(screen.getByText('서버 오류')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe('서버 오류');
     });
     expect(screen.queryByRole('textbox')).not.toBeNull();
     expect(
@@ -236,7 +236,7 @@ describe('PracticePage note editing', () => {
     fireEvent.click(screen.getByRole('button', { name: /다시 뽑기/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('서버 오류')).toBeTruthy();
+      expect(screen.getByRole('alert').textContent).toBe('서버 오류');
     });
   });
 
@@ -455,7 +455,9 @@ describe('PracticePage note editing', () => {
         ),
     );
     act(() => refreshQuery(queryClient, ['practice']));
-    await screen.findByText('노트를 불러오지 못했습니다.');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      '노트를 불러오지 못했습니다.',
+    );
     expect(screen.getByText('수정')).toHaveProperty('disabled', true);
     fireEvent.click(screen.getByText('다시 시도'));
     await openEditor();
