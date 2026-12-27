@@ -137,6 +137,24 @@ describe.each(pages)(
       );
     });
 
+    it('moves focus to a neighboring title or the page heading after removal', async () => {
+      listed.push(toItem(3, '세 번째 책'));
+      await renderList();
+      for (const [index, destination] of [
+        [1, '세 번째 책'],
+        [1, '첫 번째 책'],
+        [0, '대출 예정'],
+      ] as const) {
+        const button = screen.getAllByRole('button', { name: '삭제' })[index];
+        button.focus();
+        fireEvent.click(button);
+        await waitFor(() => expect(button.isConnected).toBe(false));
+        expect(document.activeElement).toBe(
+          screen.getByRole('heading', { name: destination }),
+        );
+      }
+    });
+
     async function removeFirstBook() {
       const { client, unmount } = await renderList();
       fireEvent.click(screen.getAllByRole('button', { name: '삭제' })[0]);
