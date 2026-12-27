@@ -11,6 +11,7 @@ const ink = '#241705';
 const target = { minWidth: 44, minHeight: 44 };
 
 const theme = createTheme({
+  motion: { reducedMotion: 'system' },
   palette: {
     mode: 'dark',
     background: { default: ground, paper: surface },
