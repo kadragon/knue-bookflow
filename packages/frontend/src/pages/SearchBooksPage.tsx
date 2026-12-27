@@ -9,7 +9,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import type { ExternalSearchResultItem, Library, SearchBookItem } from '../api';
 import { searchBooks, searchExternalBooks } from '../api';
@@ -166,6 +166,7 @@ function SearchResults() {
     setSearchInput(queryParam);
   }, [queryParam]);
 
+  const summary = useRef<HTMLParagraphElement>(null);
   const offset = (pageParam - 1) * pageSize;
 
   const { data, isLoading, isError, isSuccess, refetch } = useQuery({
@@ -230,7 +231,7 @@ function SearchResults() {
     page: number,
   ) => {
     setSearchParams({ library, q: queryParam, page: page.toString() });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    summary.current?.focus();
   };
 
   const handlePlan = (book: SearchBookItem) => {
@@ -292,7 +293,12 @@ function SearchResults() {
           <>
             {(isSuccess || data.meta.totalCount > 0) && (
               <Box sx={{ mb: 3 }}>
-                <Typography variant="body2" color="text.secondary">
+                <Typography
+                  ref={summary}
+                  tabIndex={-1}
+                  variant="body2"
+                  color="text.secondary"
+                >
                   &quot;{queryParam}&quot; 검색 결과: 총 {data.meta.totalCount}
                   건{data.meta.isFuzzy && ' (일부 검색어 포함)'}
                 </Typography>

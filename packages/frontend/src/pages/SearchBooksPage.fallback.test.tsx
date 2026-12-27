@@ -181,6 +181,7 @@ describe('SearchBooksPage', () => {
     release(result('knue', 20));
     fireEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
     await screen.findByText('sejong 10');
+    expect(document.activeElement).toBe(screen.getByText(/검색 결과: 총 21건/));
     expect(screen.queryByText(/knue /)).toBeNull();
     fireEvent.click(
       screen.getByRole('button', { name: 'sejong 10 대출 예정에 담기' }),
