@@ -347,6 +347,72 @@ describe('App Component', () => {
     },
   );
 
+  it.each([201, 409])(
+    'keeps a late registration response (%i) out of the reopened dialog',
+    async (status) => {
+      let finish!: (response: Response) => void;
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return Response.json({ isAdmin: false });
+        if (url.startsWith('/api/external-search')) {
+          const first = url.includes('query=A');
+          return Response.json({
+            items: [
+              {
+                isbn13: first ? '9780000000002' : '9780000000003',
+                title: first ? 'Result A' : 'Result B',
+                author: '',
+              },
+            ],
+            meta: { totalResults: 1 },
+          });
+        }
+        if (init?.method === 'POST')
+          return new Promise<Response>((resolve) => {
+            finish = resolve;
+          });
+        return Response.json({ items: [] });
+      });
+      const client = renderApp();
+      const search = async (query: string) => {
+        fireEvent.click(screen.getByLabelText('직접 등록'));
+        fireEvent.change(screen.getByLabelText('도서 검색'), {
+          target: { value: query },
+        });
+        fireEvent.click(screen.getByRole('button', { name: '검색' }));
+        await screen.findByText(`Result ${query}`);
+      };
+      await search('A');
+      fireEvent.click(screen.getByRole('button', { name: '등록' }));
+      await waitFor(() => expect(finish).toBeDefined());
+      fireEvent.click(screen.getByLabelText('직접 등록 창 닫기'));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      await search('B');
+      // Let the dialog's exit transition finish if the late response closed it.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await act(async () => {
+          finish(
+            Response.json(
+              status === 201
+                ? { item: createBook() }
+                : { code: 'DUPLICATE_MANUAL_BOOK' },
+              { status },
+            ),
+          );
+          await vi.advanceTimersByTimeAsync(500);
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(client.isMutating()).toBe(0);
+      if (status === 201)
+        expect(screen.getByText(/책장에 등록했습니다/)).toBeDefined();
+      expect(screen.queryByText('이미 책장에 등록한 도서입니다.')).toBeNull();
+      expect(screen.getByRole('dialog')).toBeDefined();
+      expect(screen.getByLabelText('도서 검색')).toHaveProperty('value', 'B');
+    },
+  );
+
   it('shows a book registered while the first shelf load is running', async () => {
     const books = [createBook()];
     let answerFirstLoad: () => void = () => {};

@@ -422,7 +422,6 @@ function BookshelfPage() {
         open={isRegisterOpen}
         onClose={() => setIsRegisterOpen(false)}
         onRegistered={(book) => {
-          setIsRegisterOpen(false);
           setNotification({
             type: 'success',
             message: `'${book.title}'을(를) 책장에 등록했습니다.`,
