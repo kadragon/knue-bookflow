@@ -18,7 +18,7 @@ import type {
 } from '../types';
 import {
   getTodayString,
-  normalizeDateString,
+  matchesCheckoutDate,
   normalizeKstDate,
 } from '../utils/date';
 import { fromReadStatus } from '../utils/read-status';
@@ -345,32 +345,29 @@ export class BookRepository {
   ): Promise<BookRecord | null> {
     const result = await this.db
       .prepare(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ?",
       )
-      .bind(
-        userId,
-        library,
-        isbn,
-        chargeDate,
-        normalizeDateString(chargeDate),
-        normalizeKstDate(chargeDate) ?? chargeDate,
-      )
+      .bind(userId, library, isbn)
       .all<BookRecord>();
 
-    return result.results.length === 1 ? result.results[0] : null;
+    // Check every copy before deciding that a return is unambiguous.
+    const matches = result.results.filter((book) =>
+      matchesCheckoutDate(book.charge_date, chargeDate),
+    );
+    return matches.length === 1 ? matches[0] : null;
   }
 
   async findOutstandingLibraryLoans(
     userId: number,
     library: Library,
-  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn'>[]> {
+  ): Promise<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>[]> {
     const result = await this.db
       .prepare(
-        `SELECT charge_id, isbn FROM books
+        `SELECT charge_id, isbn, charge_date FROM books
          WHERE user_id = ? AND source = 'library' AND library = ? AND discharge_date IS NULL`,
       )
       .bind(userId, library)
-      .all<Pick<BookRecord, 'charge_id' | 'isbn'>>();
+      .all<Pick<BookRecord, 'charge_id' | 'isbn' | 'charge_date'>>();
 
     return result.results;
   }

@@ -26,6 +26,27 @@ export function normalizeDateString(value: string | null | undefined): string {
   return match ? match[1] : trimmed;
 }
 
+function libraryTimestamp(date: string): number | undefined {
+  const timestamp = date
+    .replace(' ', 'T')
+    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  if (!isoDateTime.safeParse(timestamp).success) return undefined;
+  const zoned = /(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp);
+  const time = Date.parse(zoned ? timestamp : `${timestamp}+09:00`);
+  return Number.isFinite(time) ? time : undefined;
+}
+
+// Older rows stored either a full timestamp or its unconverted date prefix.
+// Preserve the exact instant when both sides still have a time.
+export function matchesCheckoutDate(stored: string, history: string): boolean {
+  const day = normalizeKstDate(history);
+  if (!day) return false;
+  if (stored === day || stored === normalizeDateString(history)) return true;
+  if (history.trim() === day) return normalizeKstDate(stored) === day;
+  const time = libraryTimestamp(stored.trim());
+  return time !== undefined && time === libraryTimestamp(history.trim());
+}
+
 /**
  * Interpret date-only and local library values as KST, converting timestamps
  * that carry an explicit timezone before extracting the calendar date.
@@ -37,14 +58,8 @@ export function normalizeKstDate(
   const date = value.trim();
   if (isoDate.safeParse(date).success) return date;
 
-  const timestamp = date
-    .replace(' ', 'T')
-    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
-  if (!isoDateTime.safeParse(timestamp).success) return undefined;
-  if (!/(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)) return timestamp.slice(0, 10);
-
-  const time = Date.parse(timestamp);
-  if (!Number.isFinite(time)) return undefined;
+  const time = libraryTimestamp(date);
+  if (time === undefined) return undefined;
   const kstDate = formatDate(new Date(time + KST_OFFSET_MINUTES * 60_000));
   if (isoDate.safeParse(kstDate).success) return kstDate;
 }

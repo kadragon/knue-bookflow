@@ -37,7 +37,7 @@ import type {
   SyncSummary,
 } from '../types';
 import { KAKAO_LOOKUP_CONCURRENCY, parsePublication } from '../utils';
-import { normalizeDateString, normalizeKstDate } from '../utils/date';
+import { matchesCheckoutDate, normalizeKstDate } from '../utils/date';
 
 type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
@@ -484,18 +484,6 @@ export async function processChargesWithPlanningCleanup(
   return results;
 }
 
-// Older syncs stored the timestamp prefix instead of the Korean day.
-// Either date can identify a copy or make another candidate ambiguous.
-function fallbackKeys(history: ChargeHistory): string[] {
-  const isbn = history.biblio.isbn;
-  const day = normalizeKstDate(history.chargeDate);
-  if (!isbn || !day) return [];
-  const prefix = normalizeDateString(history.chargeDate);
-  return (prefix === day ? [day] : [day, prefix]).map((date) =>
-    JSON.stringify([isbn, date]),
-  );
-}
-
 async function fetchAndProcessReturns(
   userId: number,
   libraryClient: LibraryClient,
@@ -508,8 +496,7 @@ async function fetchAndProcessReturns(
       .filter((loan) => !currentIds.has(loan.charge_id))
       .map((loan) => [loan.charge_id, loan]),
   );
-  const recentFallbacks: ChargeHistory[] = [];
-  const fallbackIds = new Map<string, number | null>();
+  const recentFallbacks = new Map<string, ChargeHistory | null>();
   const historyIds = new Set<number>();
   let expectedTotal: number | undefined;
   let returned = 0;
@@ -531,14 +518,18 @@ async function fetchAndProcessReturns(
       if (!pendingLoans.has(chargeId)) {
         // A second copy can appear on a later page. Only the first page
         // supplies candidates, but every page can rule one out.
-        const keys = fallbackKeys(history);
-        if (offset === 0 && keys.length) recentFallbacks.push(history);
-        for (const key of keys) {
-          const prior = fallbackIds.get(key);
-          if (prior === undefined && offset === 0)
-            fallbackIds.set(key, history.id);
-          else if (prior !== undefined && prior !== history.id)
-            fallbackIds.set(key, null);
+        if (!history.biblio.isbn) continue;
+        for (const loan of pendingLoans.values()) {
+          const prior = recentFallbacks.get(loan.charge_id);
+          if (prior === null || (offset > 0 && !prior)) continue;
+          if (
+            loan.isbn !== history.biblio.isbn ||
+            !matchesCheckoutDate(loan.charge_date, history.chargeDate)
+          )
+            continue;
+          if (!prior) recentFallbacks.set(loan.charge_id, history);
+          else if (prior.id !== history.id)
+            recentFallbacks.set(loan.charge_id, null);
         }
         continue;
       }
@@ -560,9 +551,11 @@ async function fetchAndProcessReturns(
     // Only trust the recent fallback after a complete scan across pages.
     if (
       pendingLoans.size > 0 &&
-      offset > 0 &&
-      (totalCount !== expectedTotal ||
-        (offset + list.length >= totalCount && historyIds.size < totalCount))
+      (historyIds.size > totalCount ||
+        totalCount !== expectedTotal ||
+        (offset > 0 &&
+          offset + list.length >= totalCount &&
+          historyIds.size < totalCount))
     ) {
       throw new LibraryApiError('Incomplete charge history', 502);
     }
@@ -573,16 +566,10 @@ async function fetchAndProcessReturns(
   }
 
   // Keep the recent-history fallback after exact matches, including older pages.
-  for (const history of recentFallbacks) {
-    if (fallbackKeys(history).some((key) => fallbackIds.get(key) === null))
-      continue;
-    const isbn = history.biblio.isbn;
-    const chargeDate = history.chargeDate;
-    const possibleMatch = Array.from(pendingLoans.values()).some(
-      (loan) => loan.isbn === isbn,
-    );
+  for (const [loanId, history] of recentFallbacks) {
     if (
-      !possibleMatch ||
+      !history ||
+      !pendingLoans.has(loanId) ||
       (await bookRepository.findByChargeId(userId, 'knue', String(history.id)))
     ) {
       continue;
@@ -590,10 +577,10 @@ async function fetchAndProcessReturns(
     const match = await bookRepository.findByIsbnAndChargeDate(
       userId,
       'knue',
-      isbn,
-      chargeDate,
+      history.biblio.isbn,
+      history.chargeDate,
     );
-    if (match && pendingLoans.has(match.charge_id)) {
+    if (match?.charge_id === loanId) {
       if (
         await bookRepository.markLibraryLoanReturned(
           userId,

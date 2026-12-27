@@ -464,16 +464,9 @@ describe('BookRepository', () => {
 
       expect(result).toEqual(mockRecord);
       expect(mockDb.prepare).toHaveBeenCalledWith(
-        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ? AND charge_date IN (?, ?, ?) LIMIT 2",
+        "SELECT * FROM books WHERE user_id = ? AND source = 'library' AND library = ? AND isbn = ?",
       );
-      expect(mockBind).toHaveBeenCalledWith(
-        USER_ID,
-        'knue',
-        '9781234567890',
-        '2025-01-01 08:00:00',
-        '2025-01-01',
-        '2025-01-01',
-      );
+      expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue', '9781234567890');
     });
 
     it('should return null when not found', async () => {
