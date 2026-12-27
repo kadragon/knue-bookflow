@@ -37,7 +37,7 @@ import type {
   SyncSummary,
 } from '../types';
 import { KAKAO_LOOKUP_CONCURRENCY, parsePublication } from '../utils';
-import { normalizeKstDate } from '../utils/date';
+import { normalizeDateString, normalizeKstDate } from '../utils/date';
 
 type SyncStatus = 'added' | 'updated' | 'unchanged';
 type SyncErrorCode =
@@ -496,7 +496,7 @@ async function fetchAndProcessReturns(
       .filter((loan) => !currentIds.has(loan.charge_id))
       .map((loan) => [loan.charge_id, loan]),
   );
-  const recentFallbacks: ChargeHistory[] = [];
+  const recentFallbacks = new Map<string, ChargeHistory | null>();
   const historyIds = new Set<number>();
   let expectedTotal: number | undefined;
   let returned = 0;
@@ -516,8 +516,18 @@ async function fetchAndProcessReturns(
       }
 
       if (!pendingLoans.has(chargeId)) {
-        if (offset === 0 && history.biblio.isbn) {
-          recentFallbacks.push(history);
+        // A second copy can appear on a later page. Only the first page
+        // supplies candidates, but every page can rule one out.
+        const isbn = history.biblio.isbn;
+        if (isbn) {
+          const key = JSON.stringify([
+            isbn,
+            normalizeDateString(history.chargeDate),
+          ]);
+          const prior = recentFallbacks.get(key);
+          if (prior && prior.id !== history.id) recentFallbacks.set(key, null);
+          else if (offset === 0 && prior === undefined)
+            recentFallbacks.set(key, history);
         }
         continue;
       }
@@ -552,7 +562,8 @@ async function fetchAndProcessReturns(
   }
 
   // Keep the recent-history fallback after exact matches, including older pages.
-  for (const history of recentFallbacks) {
+  for (const history of recentFallbacks.values()) {
+    if (!history) continue;
     const isbn = history.biblio.isbn;
     const chargeDate = history.chargeDate;
     const possibleMatch = Array.from(pendingLoans.values()).some(

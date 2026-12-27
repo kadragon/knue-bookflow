@@ -1514,6 +1514,43 @@ describe('syncBooksCore request book sync behavior', () => {
 });
 
 describe('syncBooksCore return history ISBN fallback', () => {
+  it('leaves a loan open when two different returns match its ISBN and day', async () => {
+    const repository = new BookRepository(baseEnv.DB);
+    await repository.saveBook(
+      OWNER_USER_ID,
+      createBookRecord(createMockCharge()),
+    );
+    vi.mocked(createBookRepository).mockReturnValueOnce(repository);
+    mockLibraryClient.login.mockResolvedValue(undefined);
+    mockLibraryClient.getCharges.mockResolvedValue([]);
+    mockLibraryClient.getChargeHistories
+      .mockResolvedValueOnce({
+        list: [
+          createMockChargeHistory({ id: 20, dischargeDate: '2025-01-20' }),
+          ...Array.from({ length: 19 }, (_, i) =>
+            createMockChargeHistory({ id: 21 + i, chargeDate: '2024-12-01' }),
+          ),
+        ],
+        totalCount: 21,
+      })
+      .mockResolvedValueOnce({
+        list: [
+          createMockChargeHistory({
+            id: 40,
+            barcode: 'another-copy',
+            chargeDate: '2025-01-01 10:00:00',
+            dischargeDate: '2025-01-03',
+          }),
+        ],
+        totalCount: 21,
+      });
+
+    expect((await syncOwnerBooks(baseEnv)).returned).toBe(0);
+    expect(
+      await repository.findByChargeId(OWNER_USER_ID, 'knue', '1'),
+    ).toMatchObject({ discharge_date: null });
+  });
+
   it.each([
     ['date-only', '2025-01-01'],
     ['timestamp', '2025-01-01 08:00:00'],
