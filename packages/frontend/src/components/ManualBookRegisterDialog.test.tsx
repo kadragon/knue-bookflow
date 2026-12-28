@@ -134,11 +134,14 @@ describe('ManualBookRegisterDialog', () => {
       screen.getByRole<HTMLButtonElement>('button', { name });
 
     renderDialog();
+    const status = screen.getByRole('status');
     submitSearch('코드');
     await screen.findByText('코드 결과 0');
+    expect(status.textContent).toContain('1페이지, 1권 표시');
     expect(getPageButton('이전 페이지').disabled).toBe(true);
     fireEvent.click(getPageButton('다음 페이지'));
     await screen.findByText('이 페이지에 표시할 도서가 없어요.');
+    expect(status.textContent).toContain('2페이지, 0권 표시');
     fireEvent.click(getPageButton('다음 페이지'));
     await screen.findByText('코드 결과 20');
     expect(getPageButton('다음 페이지').disabled).toBe(true);

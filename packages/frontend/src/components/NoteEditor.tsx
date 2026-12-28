@@ -16,7 +16,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material/styles';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { NoteItem } from '../api';
 import type { useNoteEditor } from '../hooks/useNoteEditor';
 import { formatAddedDate } from '../pages/formatAddedDate';
@@ -176,6 +176,26 @@ export function NoteEditor({
   const suggestions = notes.filter(
     (note) => note.proofread?.status === 'ready',
   );
+  const addButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<HTMLButtonElement | 'add' | null>(null);
+
+  useLayoutEffect(() => {
+    if (isFormOpen) {
+      returnTo.current = editingNote ? editButton.current : 'add';
+      return;
+    }
+    const trigger = returnTo.current;
+    returnTo.current = null;
+    // A save can finish after the user has moved to another control.
+    if (trigger && document.activeElement === document.body) {
+      (trigger === 'add' || !trigger.isConnected
+        ? addButton.current
+        : trigger
+      )?.focus();
+    }
+  }, [isFormOpen, editingNote]);
+
   const isFormDeleting = editingNote?.id === deletingNoteId;
 
   return (
@@ -287,6 +307,7 @@ export function NoteEditor({
                   <Box sx={{ ml: 'auto' }}>
                     <IconButton
                       size="small"
+                      ref={editingNote?.id === note.id ? editButton : undefined}
                       onClick={() => handleEdit(note)}
                       disabled={
                         note.id === deletingNoteId ||
@@ -341,6 +362,7 @@ export function NoteEditor({
             <Button
               fullWidth
               variant="contained"
+              ref={addButton}
               onClick={openForm}
               sx={{
                 minHeight: 54,

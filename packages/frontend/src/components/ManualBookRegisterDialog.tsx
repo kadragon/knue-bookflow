@@ -15,6 +15,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import {
   useMutation,
   useMutationState,
@@ -194,6 +195,11 @@ export function ManualBookRegisterDialog({
             {registerError}
           </Alert>
         )}
+
+        <Box role="status" sx={visuallyHidden}>
+          {isSuccess &&
+            `"${query}" 검색 결과 ${offset / SEARCH_PAGE_SIZE + 1}페이지, ${data.items.length}권 표시`}
+        </Box>
 
         {isLoading && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 4 }}>

@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material/styles';
+import { PAGE_CONTAINER_PADDING_BOTTOM } from './constants';
 
 const ground = '#241F1D';
 const surface = '#332C28';
@@ -10,6 +11,7 @@ const ink = '#241705';
 const target = { minWidth: 44, minHeight: 44 };
 
 const theme = createTheme({
+  motion: { reducedMotion: 'system' },
   palette: {
     mode: 'dark',
     background: { default: ground, paper: surface },
@@ -39,9 +41,13 @@ const theme = createTheme({
   },
   shape: { borderRadius: 6 },
   components: {
+    MuiCircularProgress: { defaultProps: { 'aria-label': '불러오는 중' } },
     MuiCssBaseline: {
       styleOverrides: {
         body: { colorScheme: 'dark', overflowWrap: 'anywhere' },
+        '@media (max-width:899.95px)': {
+          html: { scrollPaddingBottom: PAGE_CONTAINER_PADDING_BOTTOM.xs },
+        },
         '@media print': {
           body: { colorScheme: 'light', backgroundColor: '#fff' },
         },
@@ -60,7 +66,12 @@ const theme = createTheme({
     },
     MuiButton: {
       defaultProps: { disableElevation: true },
-      styleOverrides: { root: { wordBreak: 'keep-all' } },
+      styleOverrides: {
+        root: {
+          wordBreak: 'keep-all',
+          '&.MuiButton-contained.Mui-focusVisible': { outlineOffset: -5 },
+        },
+      },
     },
     MuiLink: {
       defaultProps: { color: 'info.main' },
@@ -68,7 +79,14 @@ const theme = createTheme({
         root: { display: 'inline-flex', alignItems: 'center', ...target },
       },
     },
-    MuiToggleButton: { styleOverrides: { root: { borderColor: outline } } },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          borderColor: outline,
+          '&.Mui-focusVisible': { outlineOffset: -5 },
+        },
+      },
+    },
     MuiOutlinedInput: {
       styleOverrides: {
         root: {

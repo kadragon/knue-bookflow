@@ -801,6 +801,9 @@ describe('App Component', () => {
         target: { value: 'changed' },
       });
       fireEvent.click(screen.getByText('취소'));
+      expect(document.activeElement).toBe(
+        screen.getAllByLabelText('노트 수정')[0],
+      );
       fireEvent.click(screen.getByText('메모 쓰기'));
       expect(screen.getByLabelText('페이지 (선택)')).toHaveProperty(
         'value',
@@ -808,6 +811,8 @@ describe('App Component', () => {
       );
       expect(screen.getByLabelText(/내용/)).toHaveProperty('value', '');
       expect(screen.getByRole('button', { name: '추가' })).toBeDefined();
+      fireEvent.click(screen.getByText('취소'));
+      expect(document.activeElement).toBe(screen.getByText('메모 쓰기'));
       expect(writes).toEqual([]);
     });
 
@@ -1791,6 +1796,27 @@ describe('App Component', () => {
     expect(screen.queryByText('메모 0개')).toBeNull();
   });
 
+  it('announces the visible shelf count as the search changes', async () => {
+    mockBooks([
+      createBook(),
+      createBook({
+        dbId: 2,
+        title: '완독',
+        loanState: 'returned',
+        readStatus: 'finished',
+      }),
+    ]);
+    renderApp();
+    await screen.findByTitle('테스트책');
+    fireEvent.click(screen.getByRole('button', { name: '책장 검색' }));
+    const status = screen.getByRole('status');
+    const input = screen.getByRole('textbox', { name: '검색' });
+    fireEvent.change(input, { target: { value: '완독' } });
+    expect(status.textContent).toBe('책장 검색 결과 1권');
+    fireEvent.change(input, { target: { value: '없는 제목' } });
+    expect(status.textContent).toBe('책장 검색 결과 0권');
+  });
+
   it('distinguishes a filtered shelf from an empty one', async () => {
     const book = createBook({
       loanState: 'returned',
@@ -1854,7 +1880,9 @@ describe('App Component', () => {
       renderApp();
       fireEvent.click(await screen.findByText(`메모 ${noteCount}개`));
 
-      expect(screen.getByRole('progressbar')).toBeDefined();
+      expect(
+        screen.getByRole('progressbar', { name: '불러오는 중' }),
+      ).toBeDefined();
       expect(screen.getByText('메모 쓰기')).toBeDefined();
       expect(screen.queryByText('아직 작성된 노트가 없습니다.')).toBeNull();
 

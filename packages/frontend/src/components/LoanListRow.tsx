@@ -1,6 +1,6 @@
 import Close from '@mui/icons-material/Close';
 import { Box, IconButton, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import type { BookRequestViewModel, PlannedLoanItem } from '../api';
 
 export const loanListGrid = {
@@ -26,6 +26,8 @@ export function LoanListRow({
   children,
   onRemove,
 }: LoanListRowProps) {
+  const title = useRef<HTMLHeadingElement>(null);
+
   return (
     <Box
       component="article"
@@ -43,6 +45,9 @@ export function LoanListRow({
       <Box>
         <Typography
           component="h3"
+          ref={title}
+          tabIndex={-1}
+          data-loan-title=""
           variant="h6"
           sx={{ lineHeight: 1.35, mb: 0.5 }}
         >
@@ -53,7 +58,21 @@ export function LoanListRow({
       <IconButton
         aria-label="삭제"
         aria-description={item.title}
-        onClick={() => onRemove(item.id)}
+        onClick={(event) => {
+          if (event.currentTarget === document.activeElement && title.current) {
+            // The planned list groups books by availability, not API order.
+            const titles = Array.from(
+              document.querySelectorAll<HTMLElement>('[data-loan-title]'),
+            );
+            const index = titles.indexOf(title.current);
+            const next =
+              titles[index + 1] ??
+              titles[index - 1] ??
+              document.querySelector('h1');
+            next?.focus();
+          }
+          onRemove(item.id);
+        }}
         sx={{ color: 'text.secondary' }}
       >
         <Close fontSize="small" />

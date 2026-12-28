@@ -16,7 +16,14 @@ import {
   Typography,
 } from '@mui/material';
 import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useEffect, useReducer, useState } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { getPracticeNote, updateNote } from '../api';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
@@ -174,6 +181,17 @@ export default function PracticePage() {
   const [redrawError, setRedrawError] = useState<string | null>(null);
   const [redrawing, setRedrawing] = useState(false);
 
+  const editButton = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const wasEditing = useRef(false);
+  useLayoutEffect(() => {
+    if (wasEditing.current && document.activeElement === document.body) {
+      if (!editing) editButton.current?.focus();
+      else if (saveError) editor.current?.focus();
+    }
+    wasEditing.current = editing;
+  }, [editing, saveError]);
+
   // The day of the sheet on screen, not of an action: see `getKstToday`.
   const sheetDay = getKstToday();
   const [, renderCurrentDay] = useReducer((count: number) => count + 1, 0);
@@ -293,7 +311,7 @@ export default function PracticePage() {
 
       {isError && (
         <Box sx={{ displayPrint: 'none', textAlign: 'center', mt: 10 }}>
-          <Typography sx={{ color: 'error.main', mb: 2 }}>
+          <Typography role="alert" sx={{ color: 'error.main', mb: 2 }}>
             노트를 불러오지 못했습니다.
           </Typography>
           <Button
@@ -545,6 +563,7 @@ export default function PracticePage() {
           <Button
             color="inherit"
             variant="outlined"
+            ref={editButton}
             onClick={handleEditStart}
             disabled={
               !data || isError || isFetching || editing || saving || redrawing
@@ -579,6 +598,7 @@ export default function PracticePage() {
           }}
         >
           <TextField
+            inputRef={editor}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={saving}
@@ -590,7 +610,7 @@ export default function PracticePage() {
             autoFocus
           />
           {saveError && (
-            <Typography variant="caption" color="error">
+            <Typography role="alert" variant="caption" color="error">
               {saveError}
             </Typography>
           )}
@@ -617,7 +637,7 @@ export default function PracticePage() {
 
       {redrawError && !editing && (
         <Box sx={{ displayPrint: 'none', px: 3, py: 1 }}>
-          <Typography variant="caption" color="error">
+          <Typography role="alert" variant="caption" color="error">
             {redrawError}
           </Typography>
         </Box>
