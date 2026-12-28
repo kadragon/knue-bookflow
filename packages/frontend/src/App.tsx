@@ -369,7 +369,8 @@ function BookshelfPage() {
         <Box role="status" sx={visuallyHidden}>
           {searchOpen &&
             isSuccess &&
-            `책장 검색 결과 ${loans.length + others.length + finished.length}권`}
+            // A finished book still on loan is in two of these lists.
+            `책장 검색 결과 ${new Set([...loans, ...others, ...finished]).size}권`}
         </Box>
 
         {isLoading && (

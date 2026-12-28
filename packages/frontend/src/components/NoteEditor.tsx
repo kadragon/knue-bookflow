@@ -187,13 +187,12 @@ export function NoteEditor({
     }
     const trigger = returnTo.current;
     returnTo.current = null;
-    // A save can finish after the user has moved to another control.
-    if (trigger && document.activeElement === document.body) {
-      (trigger === 'add' || !trigger.isConnected
-        ? addButton.current
-        : trigger
-      )?.focus();
-    }
+    if (!trigger) return;
+    const target =
+      trigger === 'add' || !trigger.isConnected ? addButton.current : trigger;
+    // A save can finish after the user has moved to another control. Lost
+    // focus sits on an ancestor: the body, or a dialog's focus trap container.
+    if (document.activeElement?.contains(target)) target?.focus();
   }, [isFormOpen, editingNote]);
 
   const isFormDeleting = editingNote?.id === deletingNoteId;
