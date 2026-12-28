@@ -1177,6 +1177,50 @@ describe('App Component', () => {
       expect(screen.getByText('저장 중…')).toBeDefined();
     });
 
+    it.each(['new', 'edited'])(
+      'returns focus to the note action after a slow save of an %s note',
+      async (kind) => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        const isNew = kind === 'new';
+        const save = async (count: number) => {
+          fireEvent.click(
+            isNew
+              ? screen.getByText('메모 쓰기')
+              : screen.getAllByLabelText('노트 수정')[1],
+          );
+          typeContent('slow note');
+          fireEvent.click(
+            screen.getByRole('button', { name: isNew ? '추가' : '수정' }),
+          );
+          await screen.findByText('저장 중…');
+          await waitFor(() => expect(writes).toHaveLength(count));
+        };
+
+        await save(1);
+        // Browsers blur the disabled submit button; jsdom keeps it focused.
+        act(() => (document.activeElement as HTMLElement).blur());
+        // The dialog focus trap then takes focus to its container.
+        const parked =
+          path === '/'
+            ? document.querySelector('.MuiDialog-container')
+            : document.body;
+        await waitFor(() => expect(document.activeElement).toBe(parked));
+        writes[0].respond();
+        const add = await screen.findByText('메모 쓰기');
+        expect(document.activeElement).toBe(
+          isNew ? add : screen.getAllByLabelText('노트 수정')[1],
+        );
+
+        await save(2);
+        const elsewhere = screen.getAllByLabelText('노트 삭제')[0];
+        act(() => elsewhere.focus());
+        writes[1].respond();
+        await screen.findByText('메모 쓰기');
+        expect(document.activeElement).toBe(elsewhere);
+      },
+    );
+
     it('drops the error of an earlier note action when another one starts', async () => {
       const writes = holdWrites();
       await openHeldNotes();
@@ -1815,6 +1859,28 @@ describe('App Component', () => {
     expect(status.textContent).toBe('책장 검색 결과 1권');
     fireEvent.change(input, { target: { value: '없는 제목' } });
     expect(status.textContent).toBe('책장 검색 결과 0권');
+  });
+
+  it('announces a finished book that is still on loan once', async () => {
+    mockBooks([
+      createBook({ title: '겹친 책', readStatus: 'finished' }),
+      createBook({
+        dbId: 2,
+        title: '겹친 책 반납',
+        loanState: 'returned',
+        readStatus: 'finished',
+      }),
+      createBook({ dbId: 3, title: '겹친 책 등록', source: 'manual' }),
+      createBook({ dbId: 4, title: '다른 책' }),
+    ]);
+    renderApp();
+    fireEvent.click(await screen.findByRole('button', { name: '책장 검색' }));
+    const input = screen.getByRole('textbox', { name: '검색' });
+    fireEvent.change(input, { target: { value: '겹친 책' } });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('책장 검색 결과 3권'),
+    );
+    screen.getByRole('button', { name: '빌린 책 1권' });
   });
 
   it('distinguishes a filtered shelf from an empty one', async () => {
