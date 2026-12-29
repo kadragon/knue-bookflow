@@ -13,6 +13,7 @@ const unknown = { error: 'CONFIRM_SAME_LOGIN' };
 let db: DatabaseSync;
 let env: Env;
 let duringLogin: () => void;
+let rejected: boolean;
 const requests: string[] = [];
 
 const empty = (active: boolean) =>
@@ -98,6 +99,7 @@ beforeEach(async () => {
     TELEGRAM_CHAT_ID: '',
   };
   duringLogin = () => {};
+  rejected = false;
   vi.stubGlobal('fetch', async (url: string) => {
     requests.push(url);
     if (url.endsWith('/api/login'))
@@ -108,6 +110,7 @@ beforeEach(async () => {
       });
     if (url.endsWith('/actionLogin2.do')) {
       duringLogin();
+      if (rejected) return new Response('', { status: 401 });
       return new Response('', { headers: { 'Set-Cookie': 'sid=x; Path=/' } });
     }
     if (url.includes('/c801.jsp')) return new Response(empty(true));
@@ -205,3 +208,61 @@ it('accepts only a literal confirmation and leaves KNUE accounts unchanged', asy
   expect((await save(next, 'knue')).status).toBe(200);
   expect((await save({ ...next, confirmed: true }, 'knue')).status).toBe(400);
 });
+
+it.each([
+  ['connected', next],
+  ['connected', { ...next, confirmed: true }],
+  ['suspended', next],
+])(
+  'keeps the stored %s account when the library rejects a different login (%#)',
+  async (state, body) => {
+    if ('confirmed' in body) borrow();
+    db.prepare(`UPDATE library_accounts SET state=?, job_id='running',
+      job_expires_at=unixepoch()+60, last_sync_at='2026-12-28T03:00:00.000Z',
+      last_sync_result='success' WHERE library='sejong'`).run(state);
+    const before = row();
+    rejected = true;
+    const response = await save(body);
+    expect(response.status).toBe(422);
+    const text = await response.text();
+    expect(JSON.parse(text)).toMatchObject({ error: 'LOGIN_REJECTED' });
+    expect(text).not.toContain(old.loginId);
+    expect(row()).toEqual(before);
+  },
+);
+
+it.each([{}, { confirmed: true }])(
+  'suspends the account when the library rejects the stored login (%#)',
+  async (extra) => {
+    rejected = true;
+    const response = await save({ ...old, password: 'wrong-pass', ...extra });
+    expect(response.status).toBe(422);
+    expect(row()).toMatchObject({ state: 'suspended', revision: 2 });
+    expect(await stored()).toEqual(old);
+  },
+);
+
+it('suspends the account on a rejection when the stored credentials no longer decrypt', async () => {
+  db.exec(
+    "UPDATE library_accounts SET ciphertext='AAAA' WHERE library='sejong'",
+  );
+  rejected = true;
+  expect((await save(next)).status).toBe(422);
+  expect(row()).toMatchObject({ state: 'suspended', ciphertext: 'AAAA' });
+});
+
+it.each([old, next])(
+  'reports an account changed during a rejected login and leaves it alone (%#)',
+  async (body) => {
+    duringLogin = () =>
+      db.exec(
+        "UPDATE library_accounts SET revision=revision+1 WHERE library='sejong'",
+      );
+    rejected = true;
+    const before = row();
+    const response = await save(body);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'ACCOUNT_CHANGED' });
+    expect(row()).toEqual({ ...before, revision: Number(before.revision) + 1 });
+  },
+);
