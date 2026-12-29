@@ -15,6 +15,7 @@ import { type FormEvent, useState } from 'react';
 import {
   ApiError,
   type LibraryAccount,
+  SejongConfirmationError,
   SejongLoginError,
   updateLibraryAccount,
 } from '../api';
@@ -47,6 +48,11 @@ export function LibraryAccountActions({
   const [dialog, setDialog] = useState<'edit' | 'disconnect' | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  // Held only while the reader decides, so the password is not typed twice.
+  const [confirmation, setConfirmation] = useState<{
+    change: boolean;
+    credentials: { loginId: string; password: string };
+  } | null>(null);
   const saved = state === 'connected' || state === 'suspended';
   const action = saved ? '계정 수정' : '계정 연결';
   const disconnect = dialog === 'disconnect';
@@ -54,6 +60,11 @@ export function LibraryAccountActions({
   function open(next: 'edit' | 'disconnect') {
     setDialog(next);
     setError('');
+  }
+
+  function close() {
+    setDialog(null);
+    setConfirmation(null);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -64,20 +75,28 @@ export function LibraryAccountActions({
     // Read once from the form so credentials never enter React Query's mutation cache.
     const form = new FormData(event.currentTarget);
     event.currentTarget.reset();
+    const credentials = confirmation?.credentials ?? {
+      loginId: String(form.get('loginId')).trim(),
+      password: String(form.get('password')),
+    };
     try {
       const accounts = await updateLibraryAccount(
         library,
         disconnect
           ? null
-          : {
-              loginId: String(form.get('loginId')).trim(),
-              password: String(form.get('password')),
-            },
+          : confirmation
+            ? { ...credentials, confirmed: true }
+            : credentials,
       );
       await client.cancelQueries({ queryKey: libraryAccountsKey });
       client.setQueryData(libraryAccountsKey, accounts);
-      setDialog(null);
+      close();
     } catch (e) {
+      if (e instanceof SejongConfirmationError) {
+        setConfirmation({ change: e.change, credentials });
+        return;
+      }
+      setConfirmation(null);
       const code = e instanceof ApiError ? e.code : undefined;
       if (e instanceof SejongLoginError) {
         const step = stepLabels.get(e.step);
@@ -159,13 +178,19 @@ export function LibraryAccountActions({
       {dialog && (
         <Dialog
           open
-          onClose={() => !pending && setDialog(null)}
+          onClose={() => !pending && close()}
           fullWidth
           maxWidth="xs"
         >
           <Box component="form" onSubmit={submit}>
             <DialogTitle>
-              {disconnect ? '도서관 연결을 해제할까요?' : `${name} ${action}`}
+              {disconnect
+                ? '도서관 연결을 해제할까요?'
+                : confirmation
+                  ? confirmation.change
+                    ? '다른 아이디로 바꿀까요?'
+                    : '전에 연결한 아이디와 같은가요?'
+                  : `${name} ${action}`}
             </DialogTitle>
             <DialogContent>
               <Stack spacing={2}>
@@ -174,6 +199,18 @@ export function LibraryAccountActions({
                     저장한 로그인 정보를 삭제해요. 대출 기록과 노트는 그대로
                     남아요.
                   </Typography>
+                ) : confirmation ? (
+                  <>
+                    <Alert severity="warning">
+                      {confirmation.change
+                        ? '지금 연결한 아이디와 다른 아이디예요. 아직 반납하지 않은 책이 있어서, 바꾸면 그 책이 대출 중으로 남아 있는 동안 새 아이디로는 동기화할 수 없어요.'
+                        : '아직 반납하지 않은 책이 있어요. 그 책을 빌린 아이디와 같은지 확인해 주세요. 다른 아이디라면 그 책이 대출 중으로 남아 있는 동안 새 아이디로는 동기화할 수 없어요.'}
+                    </Alert>
+                    <Typography>
+                      다른 아이디를 쓰려면 먼저 책을 반납하고 이전 아이디로
+                      동기화한 뒤에 바꾸는 것이 좋아요.
+                    </Typography>
+                  </>
                 ) : (
                   <>
                     <Alert severity="info">
@@ -202,7 +239,13 @@ export function LibraryAccountActions({
               </Stack>
             </DialogContent>
             <DialogActions>
-              <Button disabled={pending} onClick={() => setDialog(null)}>
+              <Button
+                // Remount to move focus off the submit button for the warning.
+                key={String(!!confirmation)}
+                autoFocus={!!confirmation}
+                disabled={pending}
+                onClick={close}
+              >
                 취소
               </Button>
               <Button
@@ -211,7 +254,13 @@ export function LibraryAccountActions({
                 color={disconnect ? 'error' : 'primary'}
                 loading={pending}
               >
-                {disconnect ? '연결 해제' : '로그인 확인 후 저장'}
+                {disconnect
+                  ? '연결 해제'
+                  : confirmation
+                    ? confirmation.change
+                      ? '그래도 바꾸기'
+                      : '확인하고 연결'
+                    : '로그인 확인 후 저장'}
               </Button>
             </DialogActions>
           </Box>

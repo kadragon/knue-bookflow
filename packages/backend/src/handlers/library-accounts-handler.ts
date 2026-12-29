@@ -5,7 +5,10 @@ import {
   createLibraryClient,
   isLoginRejection,
 } from '../services/library-client';
-import { encryptCredentials } from '../services/library-credentials';
+import {
+  decryptCredentials,
+  encryptCredentials,
+} from '../services/library-credentials';
 import { verifySejongLogin } from '../services/sejong-client';
 import type { Env } from '../types';
 import { jsonResponse } from '../utils';
@@ -17,11 +20,31 @@ const credentials = z.strictObject({
 const sejongCredentials = credentials.extend({
   loginId: credentials.shape.loginId.regex(/^[a-zA-Z0-9]{3,}$/),
   password: credentials.shape.password.regex(/[^ ]/),
+  // The reader accepts that open loans of another login block its sync.
+  confirmed: z.literal(true).optional(),
 });
 const libraries = z.enum(['knue', 'sejong']);
 const headers = { 'Cache-Control': 'no-store' };
 function error(status: number, code: string) {
   return jsonResponse({ error: code }, { status, headers });
+}
+
+/** Null when the login IDs cannot be compared, for example after a disconnect. */
+async function isSameSejongLogin(
+  env: Env,
+  repo: ReturnType<typeof createLibraryAccountRepository>,
+  userId: number,
+  loginId: string,
+) {
+  const stored = await repo.getCredentials(userId, 'sejong');
+  if (!stored) return null;
+  try {
+    const login = await decryptCredentials(env, userId, 'sejong', stored);
+    return login.loginId === loginId;
+  } catch {
+    // The reader must be able to replace credentials that no longer decrypt.
+    return null;
+  }
 }
 
 export async function handleLibraryAccounts(
@@ -43,7 +66,22 @@ export async function handleLibraryAccounts(
         const current = await repo.get(userId, id);
         const revision = current?.revision ?? 0;
         const encrypted = await encryptCredentials(env, userId, id, input.data);
+        let refuseOpenLoans = false;
         if (id === 'sejong') {
+          if (!('confirmed' in input.data && input.data.confirmed)) {
+            const same = await isSameSejongLogin(
+              env,
+              repo,
+              userId,
+              input.data.loginId,
+            );
+            refuseOpenLoans = !same;
+            if (refuseOpenLoans && (await repo.hasOpenSejongLoans(userId)))
+              return error(
+                409,
+                same === null ? 'CONFIRM_SAME_LOGIN' : 'CONFIRM_LOGIN_CHANGE',
+              );
+          }
           const result = await verifySejongLogin(input.data);
           if (!result.ok) {
             const rejected = result.error === 'LOGIN_REJECTED';
@@ -75,7 +113,9 @@ export async function handleLibraryAccounts(
               : error(502, 'LOGIN_UNCONFIRMED');
           }
         }
-        if (!(await repo.save(userId, id, revision, encrypted)))
+        if (
+          !(await repo.save(userId, id, revision, encrypted, refuseOpenLoans))
+        )
           return error(409, 'ACCOUNT_CHANGED');
       } else if (request.method === 'DELETE') {
         await repo.disconnect(userId, id);

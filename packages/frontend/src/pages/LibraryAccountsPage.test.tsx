@@ -270,6 +270,85 @@ it('refreshes the suspended Sejong connection after a rejected edit and allows r
   expect(request).toHaveBeenCalledTimes(4);
 });
 
+it.each([
+  [
+    'connected',
+    '계정 수정',
+    'CONFIRM_LOGIN_CHANGE',
+    '다른 아이디로 바꿀까요?',
+    '그래도 바꾸기',
+  ],
+  [
+    'disconnected',
+    '계정 연결',
+    'CONFIRM_SAME_LOGIN',
+    '전에 연결한 아이디와 같은가요?',
+    '확인하고 연결',
+  ],
+] as const)(
+  'warns before a Sejong login that open loans would block (%s)',
+  async (state, action, error, title, proceed) => {
+    const { request, client } = await openSettings('disconnected', state);
+    const sejong = within(
+      screen.getByRole('region', { name: '국립세종도서관' }),
+    );
+    const refuse = () => Response.json({ error }, { status: 409 });
+    fireEvent.click(sejong.getByRole('button', { name: action }));
+    request.mockResolvedValueOnce(refuse());
+    submitCredentials();
+    const dialog = await screen.findByRole('dialog', { name: title });
+    expect(dialog.textContent).toMatch(/새 아이디로는 동기화할 수 없어요/);
+    expect(dialog.textContent).toMatch(/먼저 책을 반납하고 이전 아이디로/);
+    const cancel = screen.getByRole('button', { name: '취소' });
+    expect(document.activeElement).toBe(cancel);
+
+    // Cancelling drops the typed login and sends nothing.
+    fireEvent.click(cancel);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(request).toHaveBeenCalledTimes(2);
+    fireEvent.click(sejong.getByRole('button', { name: action }));
+    expect(screen.getByLabelText(/비밀번호/)).toHaveProperty('value', '');
+
+    request.mockResolvedValueOnce(refuse());
+    submitCredentials();
+    request.mockResolvedValueOnce(accounts('disconnected', 'connected'));
+    fireEvent.click(await screen.findByRole('button', { name: proceed }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sejong.getByText('연결됨')).toBeTruthy();
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request).toHaveBeenLastCalledWith(
+      '/api/library-accounts/sejong',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          loginId: 'reader',
+          password: ' synthetic pass ',
+          confirmed: true,
+        }),
+      }),
+    );
+    expect(client.getMutationCache().getAll()).toHaveLength(0);
+  },
+);
+
+it('returns to an empty form when a confirmed Sejong login is rejected', async () => {
+  const { request } = await openSettings('disconnected');
+  fireEvent.click(screen.getAllByRole('button', { name: '계정 연결' })[1]);
+  request.mockResolvedValueOnce(
+    Response.json({ error: 'CONFIRM_SAME_LOGIN' }, { status: 409 }),
+  );
+  submitCredentials();
+  request.mockResolvedValueOnce(
+    Response.json(
+      { error: 'LOGIN_REJECTED', step: 'login-response' },
+      { status: 422 },
+    ),
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '확인하고 연결' }));
+  expect(await screen.findByText(/아이디와 비밀번호를 확인/)).toBeTruthy();
+  expect(screen.getByLabelText(/비밀번호/)).toHaveProperty('value', '');
+});
+
 it('shows the Sejong failure code alongside the last sync time', async () => {
   await openSettings('connected', 'connected', 'HISTORY_PAGINATION');
   expect(screen.getByText(/13:05.*실패/)).toBeTruthy();

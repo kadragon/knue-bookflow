@@ -11,6 +11,11 @@ const leaseSeconds = 60;
 const currentJob =
   'library = ? AND job_id = ? AND job_expires_at > unixepoch()';
 
+// The loans Sejong sync expects to find again in the upstream lists.
+const openSejongLoan = `EXISTS (SELECT 1 FROM books WHERE books.user_id = ?
+  AND books.source = 'library' AND books.library = 'sejong'
+  AND books.discharge_date IS NULL)`;
+
 export type LibraryJobLease = { userId: number; id: string };
 
 // Include the lease in the write itself so an edit cannot race a prior check.
@@ -43,11 +48,28 @@ export function createLibraryAccountRepository(db: D1Database) {
         .bind(userId, library)
         .first<Account>();
     },
+    getCredentials(userId: number, library: Library) {
+      return db
+        .prepare(`SELECT ciphertext, iv, key_version AS keyVersion
+          FROM library_accounts
+          WHERE user_id = ? AND library = ? AND ciphertext IS NOT NULL`)
+        .bind(userId, library)
+        .first<EncryptedCredentials>();
+    },
+    async hasOpenSejongLoans(userId: number) {
+      const row = await db
+        .prepare(`SELECT ${openSejongLoan} AS open`)
+        .bind(userId)
+        .first<{ open: number }>();
+      return row?.open === 1;
+    },
     async save(
       userId: number,
       library: Library,
       revision: number,
       value: EncryptedCredentials,
+      // A running sync can store a loan after the caller's own check.
+      refuseOpenSejongLoans = false,
     ) {
       // A first registration can race a second registration or a disconnect.
       const result = await db
@@ -58,7 +80,7 @@ export function createLibraryAccountRepository(db: D1Database) {
           state = 'connected', revision = revision + 1, ciphertext = excluded.ciphertext,
           iv = excluded.iv, key_version = excluded.key_version, job_id = NULL, job_expires_at = NULL,
           last_sync_at = NULL, last_sync_result = NULL, last_sync_reason = NULL
-        WHERE revision = ?`)
+        WHERE revision = ? AND NOT (? AND ${openSejongLoan})`)
         .bind(
           userId,
           library,
@@ -66,6 +88,8 @@ export function createLibraryAccountRepository(db: D1Database) {
           value.iv,
           value.keyVersion,
           revision,
+          Number(refuseOpenSejongLoans),
+          userId,
         )
         .run();
       return result.meta.changes === 1;
