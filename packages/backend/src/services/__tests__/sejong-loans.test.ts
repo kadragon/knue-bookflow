@@ -17,7 +17,13 @@ function list(history: boolean, rows: string[]) {
 }
 const current = list(false, [row(1, '2026-12-11', '연장완료')]);
 const history = list(true, [row(1, '2026-11-20')]);
-function mock(loans: string, returns: string | Response) {
+// Synthetic variants. Nobody has seen the real markup of an empty list.
+function empty(body = '', pages = '1 / 1', returned = false) {
+  return list(returned, [])
+    .replace('1 / 1', pages)
+    .replace('<tbody>', `<tbody>${body}`);
+}
+function mock(loans: string | Response, returns: string | Response) {
   const request = vi
     .fn()
     .mockResolvedValueOnce(
@@ -27,7 +33,11 @@ function mock(loans: string, returns: string | Response) {
       new Response('<script>parent.location.href="/html/c7/c701.jsp"</script>'),
     )
     .mockResolvedValueOnce(
-      new Response(loans, { headers: { 'Set-Cookie': 'sid=rotated; Path=/' } }),
+      typeof loans === 'string'
+        ? new Response(loans, {
+            headers: { 'Set-Cookie': 'sid=rotated; Path=/' },
+          })
+        : loans,
     )
     .mockResolvedValueOnce(
       typeof returns === 'string' ? new Response(returns) : returns,
@@ -83,7 +93,64 @@ it('uses one session, reuses the probe and imports separate borrowing periods wi
 });
 
 it.each([
-  [list(false, []), history, 'CURRENT_EMPTY'],
+  ['', '1 / 1'],
+  ['', '1 / 0'],
+  ['', '0 / 0'],
+  ['<tr><td colspan="8">대출 내역이 없습니다.</td></tr>', '1 / 1'],
+  ['<tr><td colspan="8"></td></tr>', '1 / 0'],
+  [`<tr>${'<td></td>'.repeat(8)}</tr>`, '0 / 0'],
+])(
+  'accepts either list as empty when the counter says 0 (%#)',
+  async (body, pages) => {
+    const request = mock(empty(body, pages), history);
+    expect(await fetchSejongLoans(input, vi.fn())).toMatchObject({
+      ok: true,
+      loans: [{ chargeDate: '2026-11-20', returnedDate: '2026-12-15' }],
+    });
+    expect(request).toHaveBeenCalledTimes(4);
+    mock(current, empty(body, pages, true));
+    expect(await fetchSejongLoans(input, vi.fn())).toMatchObject({
+      ok: true,
+      loans: [{ chargeDate: '2026-12-11', returnedDate: null }],
+    });
+  },
+);
+
+it.each([
+  [current.replace('>1</strong>', '>0</strong>'), history, 'CURRENT_TOTAL'],
+  [current, history.replace('>1</strong>', '>0</strong>'), 'HISTORY_TOTAL'],
+  // A zero counter never excuses loan data in an unfamiliar row shape.
+  [empty('<tr><td>1</td><td>Example</td></tr>'), history, 'CURRENT_TOTAL'],
+  [
+    empty(
+      `<tr><td><a href="/search/searchDetail.do?rec_key=${key}">Example</a></td></tr>`,
+    ),
+    history,
+    'CURRENT_TOTAL',
+  ],
+  [empty('<tr></tr><tr></tr>'), history, 'CURRENT_TOTAL'],
+  [
+    empty().replace('<strong>0</strong>', '<strong></strong>'),
+    history,
+    'CURRENT_TOTAL',
+  ],
+  [empty('', '1 / 2'), history, 'CURRENT_PAGINATION'],
+  [empty().replace('value="1"', 'value="2"'), history, 'CURRENT_PAGINATION'],
+  [empty().replace('<th>제목</th>', ''), history, 'CURRENT_SHAPE'],
+  [empty().replace('board_table', 'other'), history, 'CURRENT_SHAPE'],
+  [
+    `<script>alert('로그인 후 이용 가능 합니다.')</script>${empty()}`,
+    history,
+    'CURRENT_SESSION',
+  ],
+  [
+    new Response(null, {
+      status: 302,
+      headers: { Location: '/html/error/block_web.jsp' },
+    }),
+    history,
+    'CURRENT_BLOCKED',
+  ],
   [current, '<p>private</p>', 'HISTORY_SHAPE'],
   [current.replace('1 / 1', '1 / 2'), history, 'CURRENT_PAGINATION'],
   [current, history.replace('1 / 1', '2 / 2'), 'HISTORY_PAGINATION'],

@@ -11,7 +11,6 @@ type PageError =
   | 'SESSION'
   | 'NETWORK'
   | 'SHAPE'
-  | 'EMPTY'
   | 'PAGINATION'
   | 'TOTAL'
   | 'IDENTITY';
@@ -72,6 +71,17 @@ function summaryText(node: DefaultTreeAdapterTypes.Node): string {
   return 'childNodes' in node ? node.childNodes.map(summaryText).join(' ') : '';
 }
 
+// The markup of an empty list is unverified. Allow one placeholder row of any
+// wording, but nothing that could be a loan: a link or a second filled cell.
+function placeholderOnly(rows: Element[]) {
+  return (
+    rows.length === 0 ||
+    (rows.length === 1 &&
+      ![...descendants(rows[0])].some((el) => el.tagName === 'a') &&
+      children(rows[0]).filter(label).length <= 1)
+  );
+}
+
 function parseList(elements: Element[], list: List): SejongLoan[] | PageError {
   const forms = elements.filter(
     (el) =>
@@ -95,16 +105,19 @@ function parseList(elements: Element[], list: List): SejongLoan[] | PageError {
   ];
   if (counts.length !== 1) return 'TOTAL';
   const [, total, current, pages] = counts[0];
-  if (Number(total) === 0) return 'EMPTY';
+  const empty = Number(total) === 0;
+  // An empty list may count its pages from 0 or 1.
+  const onlyPage = (value?: string) =>
+    value === '1' || (empty && (value === '0' || value === ''));
   // No evidence for page navigation yet. Reject before attempting another request.
   if (
-    current !== '1' ||
-    pages !== '1' ||
+    !onlyPage(current) ||
+    !onlyPage(pages) ||
     inside.some(
       (el) =>
         el.tagName === 'input' &&
         attr(el, 'name') === 'pageIndex' &&
-        attr(el, 'value') !== '1',
+        !onlyPage(attr(el, 'value')),
     )
   )
     return 'PAGINATION';
@@ -122,6 +135,7 @@ function parseList(elements: Element[], list: List): SejongLoan[] | PageError {
     (names !== expected && !(history && names === `${expected}|`))
   )
     return 'SHAPE';
+  if (empty) return placeholderOnly(rows) ? [] : 'TOTAL';
   if (rows.length !== Number(total)) return 'TOTAL';
   const loans: SejongLoan[] = [];
   const numbers = new Set<string>();
