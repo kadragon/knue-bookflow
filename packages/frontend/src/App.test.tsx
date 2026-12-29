@@ -932,12 +932,12 @@ describe('App Component', () => {
     );
 
     // Holds every write until the test answers it.
-    const holdWrites = () => {
+    const holdWrites = (proofread?: object) => {
       const writes: { request: string; respond: (error?: string) => void }[] =
         [];
-      let notes = [
-        { id: 7, pageNumber: 1, content: 'note A' },
-        { id: 8, pageNumber: 2, content: 'note B' },
+      let notes: { id: number; [field: string]: unknown }[] = [
+        { id: 7, bookId: 1, pageNumber: 1, content: 'note A', proofread },
+        { id: 8, bookId: 1, pageNumber: 2, content: 'note B' },
       ];
       fetchMock.mockImplementation((url: string, init?: RequestInit) => {
         const method = init?.method ?? 'GET';
@@ -957,7 +957,12 @@ describe('App Component', () => {
                 }
                 const { content, page_number } = JSON.parse(String(init?.body));
                 const id = method === 'POST' ? 9 : Number(url.split('/').pop());
-                const saved = { id, content, pageNumber: page_number };
+                const saved = {
+                  id,
+                  bookId: 1,
+                  content,
+                  pageNumber: page_number,
+                };
                 notes = notes.map((note) => (note.id === id ? saved : note));
                 resolve(Response.json({ note: saved }));
               },
@@ -966,6 +971,11 @@ describe('App Component', () => {
         }
         if (url === '/api/me') {
           return Promise.resolve(Response.json({ isAdmin: false }));
+        }
+        if (url === '/api/practice/today') {
+          return Promise.resolve(
+            Response.json({ note: notes[0], book: createBook() }),
+          );
         }
         return Promise.resolve(
           url === '/api/books/1/notes' || url === '/api/books/1'
@@ -1136,6 +1146,22 @@ describe('App Component', () => {
       },
     );
 
+    const reopenNotes = async () => {
+      if (path === '/') {
+        fireEvent.click(screen.getByLabelText('노트 창 닫기'));
+        await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+        fireEvent.click(await screen.findByText('메모 0개'));
+      } else {
+        fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
+        await screen.findByText('메모 0개');
+        act(() => window.history.back());
+      }
+      const dialog = (await screen.findByText('note A')).closest(
+        '.MuiDialogContent-root',
+      );
+      if (dialog) dialog.scrollTo = vi.fn();
+    };
+
     describe('a note reopened while its edit is saving', () => {
       const editNote = (index: number) =>
         fireEvent.click(screen.getAllByLabelText('노트 수정')[index]);
@@ -1149,22 +1175,6 @@ describe('App Component', () => {
         await screen.findByText('저장 중…');
         return writes;
       };
-      const reopenNotes = async () => {
-        if (path === '/') {
-          fireEvent.click(screen.getByLabelText('노트 창 닫기'));
-          await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
-          fireEvent.click(await screen.findByText('메모 0개'));
-        } else {
-          fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
-          await screen.findByText('메모 0개');
-          act(() => window.history.back());
-        }
-        const dialog = (await screen.findByText('note A')).closest(
-          '.MuiDialogContent-root',
-        );
-        if (dialog) dialog.scrollTo = vi.fn();
-      };
-
       it.each([
         { via: 'cancel', ok: true },
         { via: 'cancel', ok: false },
@@ -1213,6 +1223,205 @@ describe('App Component', () => {
           expect(contentField()).toHaveProperty('disabled', false);
         },
       );
+    });
+
+    describe('a note opened again while another write of it is pending', () => {
+      const goTo = async (page: string) => {
+        const close = screen.queryByLabelText('노트 창 닫기');
+        if (close) fireEvent.click(close);
+        // The navigation is hidden until every dialog has closed.
+        const nav = within(await screen.findByRole('navigation'));
+        fireEvent.click(nav.getByText(page));
+      };
+      const practiceEdit = () => screen.findByRole('button', { name: '수정' });
+      const openPracticeEditor = async () => {
+        const edit = await practiceEdit();
+        await waitFor(() => expect(edit).toHaveProperty('disabled', false));
+        fireEvent.click(edit);
+        return screen.getByLabelText('노트 내용 수정');
+      };
+      const editA = () => screen.getAllByLabelText('노트 수정')[0];
+      const expectEditable = (editable: boolean) =>
+        waitFor(() => expect(editA()).toHaveProperty('disabled', !editable));
+
+      it.each([true, false])(
+        'waits for the spelling suggestion (saved: %s)',
+        async (ok) => {
+          const writes = holdWrites({
+            status: 'ready',
+            version: 'v1',
+            suggested: 'note A, corrected',
+            changes: [{ before: 'A', after: 'A, corrected' }],
+          });
+          await openHeldNotes();
+          fireEvent.change(screen.getByLabelText('수정안'), {
+            target: { value: 'note A, my correction' },
+          });
+          fireEvent.click(screen.getByText('수정안 저장'));
+          await waitFor(() => expect(writes).toHaveLength(1));
+
+          await reopenNotes();
+          await expectEditable(false);
+          fireEvent.click(editA());
+          expect(screen.queryByLabelText(/^내용/)).toBeNull();
+          const proposal = screen.getByLabelText('수정안');
+          expect(proposal).toHaveProperty('value', 'note A, my correction');
+          expect(proposal).toHaveProperty('disabled', true);
+
+          writes[0].respond(ok ? undefined : 'Save failed');
+          if (ok) {
+            await screen.findByText('note A, my correction');
+            await expectEditable(true);
+            fireEvent.click(editA());
+            expect(contentField()).toHaveProperty(
+              'value',
+              'note A, my correction',
+            );
+          } else {
+            await screen.findByText('Save failed');
+            await expectEditable(true);
+            expect(screen.getByLabelText('수정안')).toHaveProperty(
+              'value',
+              'note A, my correction',
+            );
+          }
+        },
+      );
+
+      it.each([true, false])(
+        'waits for the delete (deleted: %s)',
+        async (ok) => {
+          const writes = holdWrites();
+          await openHeldNotes();
+          fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+          const confirm = await screen.findByText('삭제');
+          fireEvent.click(confirm);
+          await waitFor(() => expect(confirm.isConnected).toBe(false));
+          await waitFor(() => expect(writes).toHaveLength(1));
+
+          await reopenNotes();
+          await expectEditable(false);
+          fireEvent.click(editA());
+          expect(screen.queryByLabelText(/^내용/)).toBeNull();
+
+          writes[0].respond(ok ? undefined : 'Delete failed');
+          if (ok) {
+            await waitFor(() =>
+              expect(screen.queryByText('note A')).toBeNull(),
+            );
+          } else {
+            await screen.findByText('Delete failed');
+            await expectEditable(true);
+          }
+        },
+      );
+
+      it('keeps the practice page from editing a note being deleted', async () => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+        fireEvent.click(await screen.findByText('삭제'));
+        await waitFor(() => expect(writes).toHaveLength(1));
+
+        await goTo('연습장');
+        await screen.findByText(/note A/);
+        expect(await practiceEdit()).toHaveProperty('disabled', true);
+
+        writes[0].respond();
+        await screen.findByText(/note B/);
+        expect(await openPracticeEditor()).toHaveProperty('value', 'note B');
+      });
+
+      const savePractice = async () => {
+        const writes = holdWrites();
+        window.history.replaceState(null, '', '/practice');
+        renderApp();
+        fireEvent.change(await openPracticeEditor(), {
+          target: { value: 'note A, practiced' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: '저장' }));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        return writes;
+      };
+
+      it.each([true, false])(
+        'shows the practice text being saved (saved: %s)',
+        async (ok) => {
+          const writes = await savePractice();
+          await goTo('책장');
+          fireEvent.click(
+            path === '/'
+              ? await screen.findByText('메모 0개')
+              : await screen.findByTitle('테스트책'),
+          );
+          const dialog = (await screen.findByText('note A')).closest(
+            '.MuiDialogContent-root',
+          );
+          if (dialog) dialog.scrollTo = vi.fn();
+          fireEvent.click(editA());
+          expect(contentField()).toHaveProperty('value', 'note A, practiced');
+          expect(contentField()).toHaveProperty('disabled', true);
+
+          writes[0].respond(ok ? undefined : 'Save failed');
+          if (ok) {
+            await screen.findByText('메모 쓰기');
+            fireEvent.click(editA());
+          } else {
+            await screen.findByText('Save failed');
+          }
+          await waitFor(() =>
+            expect(contentField()).toHaveProperty('disabled', false),
+          );
+          expect(contentField()).toHaveProperty('value', 'note A, practiced');
+        },
+      );
+
+      it.each([true, false])(
+        'shows the text being saved on the practice page again (saved: %s)',
+        async (ok) => {
+          const writes = await savePractice();
+          await goTo('책장');
+          await screen.findByText('메모 0개');
+          await goTo('연습장');
+          const field = await openPracticeEditor();
+          expect(field).toHaveProperty('value', 'note A, practiced');
+          expect(field).toHaveProperty('disabled', true);
+
+          writes[0].respond(ok ? undefined : 'Save failed');
+          if (ok) {
+            await waitFor(() => expect(field.isConnected).toBe(false));
+            await screen.findByText(/note A, practiced/);
+          } else {
+            await screen.findByText('Save failed');
+            expect(field).toHaveProperty('value', 'note A, practiced');
+            expect(field).toHaveProperty('disabled', false);
+          }
+        },
+      );
+
+      it('retries a failed edit from the practice page with its page number', async () => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(editA());
+        typeContent('note A, rewritten');
+        fireEvent.change(screen.getByLabelText('페이지 (선택)'), {
+          target: { value: '99' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        await waitFor(() => expect(writes).toHaveLength(1));
+
+        await goTo('연습장');
+        const field = await openPracticeEditor();
+        expect(field).toHaveProperty('value', 'note A, rewritten');
+        writes[0].respond('Save failed');
+        await screen.findByText('Save failed');
+        fireEvent.click(screen.getByRole('button', { name: '저장' }));
+        await waitFor(() => expect(writes).toHaveLength(2));
+        expect(JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body))).toEqual({
+          content: 'note A, rewritten',
+          page_number: 99,
+        });
+      });
     });
 
     it('locks only the form whose save is pending', async () => {
