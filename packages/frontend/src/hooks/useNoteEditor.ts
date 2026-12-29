@@ -5,9 +5,10 @@ import type {
 import {
   type QueryClient,
   useMutation,
+  useMutationState,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   createNote,
   deleteNote,
@@ -55,8 +56,15 @@ interface NoteForm {
   // The text the form opened with, to tell whether anything was typed.
   initialData: NoteFormData;
   data: NoteFormData;
-  // The note to edit next, while the user is asked to drop the typed text.
-  nextNote: NoteItem | null;
+  // The form to open next, while the user is asked to drop the typed text.
+  nextForm: NoteForm | null;
+}
+
+interface NoteUpdate {
+  // The form as it was submitted.
+  form: NoteForm;
+  noteId: number;
+  data: UpdateNoteRequest;
 }
 
 const createForm = (note: NoteItem | null): NoteForm => {
@@ -68,16 +76,13 @@ const createForm = (note: NoteItem | null): NoteForm => {
     note,
     initialData: data,
     data,
-    nextNote: null,
+    nextForm: null,
   };
 };
 
 const hasUnsavedText = ({ data, initialData }: NoteForm) =>
   data.content !== initialData.content ||
   data.pageNumber !== initialData.pageNumber;
-
-// Once the text is saved or its note deleted, a note waiting for an answer opens.
-const closeForm = ({ nextNote }: NoteForm) => nextNote && createForm(nextNote);
 
 // A refetch may fail. Keep confirmed changes in both existing lists so the
 // next edit cannot start from the old text. Never seed a partial list.
@@ -134,18 +139,52 @@ export function useNoteEditor(bookId: number) {
     onError: (failure: Error) => setError(failure),
   };
 
+  // Once the text is saved, a form waiting for an answer opens.
   const closeSession = (session: symbol) =>
     setForm((current) =>
-      current?.session === session ? closeForm(current) : current,
+      current?.session === session ? current.nextForm : current,
     );
 
-  const handleEdit = (note: NoteItem) =>
+  // Read edits from the cache: one may outlive the screen it was sent from.
+  const updateKey = ['update-note', bookId];
+  const pendingUpdates = useMutationState({
+    filters: { mutationKey: updateKey, status: 'pending' },
+    select: ({ state }) => state.variables as NoteUpdate,
+  });
+
+  useEffect(
+    () =>
+      queryClient.getMutationCache().subscribe((event) => {
+        if (event.type !== 'updated') return;
+        const { mutation, action } = event;
+        const [name, id] = mutation.options.mutationKey ?? [];
+        if (name !== 'update-note' || id !== bookId) return;
+        if (action.type === 'error') setError(action.error);
+        if (action.type !== 'success') return;
+        const { session } = (mutation.state.variables as NoteUpdate).form;
+        const { note } = action.data as { note: NoteItem };
+        setForm((current) => {
+          if (current?.session === session) return current.nextForm;
+          return current?.nextForm?.session === session
+            ? { ...current, nextForm: createForm(note) }
+            : current;
+        });
+      }),
+    [queryClient, bookId],
+  );
+
+  const handleEdit = (note: NoteItem) => {
+    // The list still shows the old text of a note that is being saved.
+    const next =
+      pendingUpdates.find(({ noteId }) => noteId === note.id)?.form ??
+      createForm(note);
     setForm((current) => {
       if (current?.note?.id === note.id) return current;
       return current && hasUnsavedText(current)
-        ? { ...current, nextNote: note }
-        : createForm(note);
+        ? { ...current, nextForm: next }
+        : next;
     });
+  };
 
   const createMutation = useMutation({
     ...reportError,
@@ -162,19 +201,11 @@ export function useNoteEditor(bookId: number) {
   });
 
   const updateMutation = useMutation({
-    ...reportError,
-    mutationFn: ({
-      noteId,
-      data,
-    }: {
-      session: symbol;
-      noteId: number;
-      data: UpdateNoteRequest;
-    }) => updateNote(noteId, data),
-    onSuccess: ({ note }, { session }) => {
-      refreshNotes(replaceNote(note));
-      closeSession(session);
-    },
+    mutationKey: updateKey,
+    mutationFn: ({ noteId, data }: NoteUpdate) => updateNote(noteId, data),
+    // The subscription above closes the form or shows the error.
+    onMutate: reportError.onMutate,
+    onSuccess: ({ note }) => refreshNotes(replaceNote(note)),
   });
 
   // Reviewing a saved note never opens, replaces or closes the main form.
@@ -210,16 +241,16 @@ export function useNoteEditor(bookId: number) {
     onSuccess: (_result, noteId) => {
       refreshNotes((notes) => notes.filter((note) => note.id !== noteId));
       setForm((current) =>
-        current?.note?.id === noteId ? closeForm(current) : current,
+        current?.note?.id === noteId ? current.nextForm : current,
       );
     },
   });
 
   // A successful save closes its form, so text typed meanwhile would be lost.
-  const isFormSaving = [createMutation, updateMutation].some(
-    ({ isPending, variables }) =>
-      isPending && variables?.session === form?.session,
-  );
+  const isFormSaving =
+    (createMutation.isPending &&
+      createMutation.variables.session === form?.session) ||
+    pendingUpdates.some((update) => update.form.session === form?.session);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -232,7 +263,7 @@ export function useNoteEditor(bookId: number) {
     };
 
     if (note) {
-      updateMutation.mutate({ session, noteId: note.id, data });
+      updateMutation.mutate({ form, noteId: note.id, data });
     } else {
       createMutation.mutate({ session, data });
     }
@@ -253,7 +284,7 @@ export function useNoteEditor(bookId: number) {
     setFormData: (data: NoteFormData) =>
       setForm((current) => current && { ...current, data }),
     deleteConfirmId,
-    isSaving: createMutation.isPending || updateMutation.isPending,
+    isSaving: createMutation.isPending || pendingUpdates.length > 0,
     isFormSaving,
     isDeleting: deleteMutation.isPending,
     deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
@@ -264,12 +295,12 @@ export function useNoteEditor(bookId: number) {
     handleReview: reviewMutation.mutate,
     handleSubmit,
     handleEdit,
-    isDiscardConfirmOpen: Boolean(form?.nextNote),
+    isDiscardConfirmOpen: Boolean(form?.nextForm),
     handleDiscardConfirm: () =>
-      // A second press finds no waiting note and must not close the new form.
-      setForm((current) => (current?.nextNote ? closeForm(current) : current)),
+      // A second press finds no waiting form and must not close the new one.
+      setForm((current) => current?.nextForm ?? current),
     handleDiscardCancel: () =>
-      setForm((current) => current && { ...current, nextNote: null }),
+      setForm((current) => current && { ...current, nextForm: null }),
     handleCancel: () => setForm(null),
     handleDeleteClick: (noteId: number) => setDeleteConfirmId(noteId),
     handleDeleteConfirm,

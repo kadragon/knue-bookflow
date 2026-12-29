@@ -957,11 +957,9 @@ describe('App Component', () => {
                 }
                 const { content, page_number } = JSON.parse(String(init?.body));
                 const id = method === 'POST' ? 9 : Number(url.split('/').pop());
-                resolve(
-                  Response.json({
-                    note: { id, content, pageNumber: page_number },
-                  }),
-                );
+                const saved = { id, content, pageNumber: page_number };
+                notes = notes.map((note) => (note.id === id ? saved : note));
+                resolve(Response.json({ note: saved }));
               },
             });
           });
@@ -1137,6 +1135,85 @@ describe('App Component', () => {
         expect(contentField()).toHaveProperty('value', 'note B');
       },
     );
+
+    describe('a note reopened while its edit is saving', () => {
+      const editNote = (index: number) =>
+        fireEvent.click(screen.getAllByLabelText('노트 수정')[index]);
+      const saveNoteA = async () => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        editNote(0);
+        typeContent('note A, rewritten');
+        fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        await screen.findByText('저장 중…');
+        return writes;
+      };
+      const reopenNotes = async () => {
+        if (path === '/') {
+          fireEvent.click(screen.getByLabelText('노트 창 닫기'));
+          await waitFor(() => expect(screen.queryByText('note A')).toBeNull());
+          fireEvent.click(await screen.findByText('메모 0개'));
+        } else {
+          fireEvent.click(screen.getByLabelText('내 책장으로 돌아가기'));
+          await screen.findByText('메모 0개');
+          act(() => window.history.back());
+        }
+        const dialog = (await screen.findByText('note A')).closest(
+          '.MuiDialogContent-root',
+        );
+        if (dialog) dialog.scrollTo = vi.fn();
+      };
+
+      it.each([
+        { via: 'cancel', ok: true },
+        { via: 'cancel', ok: false },
+        { via: 'another page', ok: true },
+        { via: 'another page', ok: false },
+      ])('shows the text being saved after $via (saved: $ok)', async (test) => {
+        const writes = await saveNoteA();
+        if (test.via === 'cancel') fireEvent.click(screen.getByText('취소'));
+        else await reopenNotes();
+        editNote(0);
+
+        expect(contentField()).toHaveProperty('value', 'note A, rewritten');
+        expect(contentField()).toHaveProperty('disabled', true);
+        expect(screen.getByText('저장 중…')).toHaveProperty('disabled', true);
+
+        writes[0].respond(test.ok ? undefined : 'Save failed');
+        if (test.ok) {
+          await screen.findByText('메모 쓰기');
+          editNote(0);
+        } else {
+          await screen.findByText('Save failed');
+        }
+        await waitFor(() =>
+          expect(contentField()).toHaveProperty('disabled', false),
+        );
+        expect(contentField()).toHaveProperty('value', 'note A, rewritten');
+      });
+
+      it.each([true, false])(
+        'keeps its text while a draft of another note is discarded (saved: %s)',
+        async (ok) => {
+          const writes = await saveNoteA();
+          fireEvent.click(screen.getByText('취소'));
+          editNote(1);
+          typeContent('note B, rewritten');
+          editNote(0);
+          await discardDialog();
+
+          writes[0].respond(ok ? undefined : 'Save failed');
+          await waitFor(() =>
+            expect(screen.queryByText('저장 중…')).toBeNull(),
+          );
+          await pressInDiscardDialog('버리기');
+
+          expect(contentField()).toHaveProperty('value', 'note A, rewritten');
+          expect(contentField()).toHaveProperty('disabled', false);
+        },
+      );
+    });
 
     it('locks only the form whose save is pending', async () => {
       const writes = holdWrites();
