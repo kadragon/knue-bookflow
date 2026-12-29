@@ -68,13 +68,13 @@ export async function handleLibraryAccounts(
         const encrypted = await encryptCredentials(env, userId, id, input.data);
         let refuseOpenLoans = false;
         if (id === 'sejong') {
+          const same = await isSameSejongLogin(
+            env,
+            repo,
+            userId,
+            input.data.loginId,
+          );
           if (!('confirmed' in input.data && input.data.confirmed)) {
-            const same = await isSameSejongLogin(
-              env,
-              repo,
-              userId,
-              input.data.loginId,
-            );
             refuseOpenLoans = !same;
             if (refuseOpenLoans && (await repo.hasOpenSejongLoans(userId)))
               return error(
@@ -85,13 +85,14 @@ export async function handleLibraryAccounts(
           const result = await verifySejongLogin(input.data);
           if (!result.ok) {
             const rejected = result.error === 'LOGIN_REJECTED';
-            if (
-              rejected &&
-              current &&
-              current.state !== 'disconnected' &&
-              !(await repo.suspendSejong(userId, revision))
-            )
-              return error(409, 'ACCOUNT_CHANGED');
+            if (rejected && current && current.state !== 'disconnected') {
+              // Rejecting another login says nothing about the stored one.
+              const unchanged =
+                same === false
+                  ? (await repo.get(userId, id))?.revision === revision
+                  : await repo.suspendSejong(userId, revision);
+              if (!unchanged) return error(409, 'ACCOUNT_CHANGED');
+            }
             return jsonResponse(
               {
                 error: result.error,
