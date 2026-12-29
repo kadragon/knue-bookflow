@@ -3,6 +3,7 @@ import type {
   UpdateNoteRequest,
 } from '@knue-bookflow/shared';
 import {
+  matchMutation,
   type QueryClient,
   useMutation,
   useMutationState,
@@ -47,7 +48,7 @@ interface NoteFormData {
 
 const EMPTY_FORM: NoteFormData = { pageNumber: '', content: '' };
 
-interface NoteForm {
+export interface NoteForm {
   // Identifies one opening of the form, so a late response can tell whether
   // the form it was sent from is still the one on screen.
   session: symbol;
@@ -60,14 +61,64 @@ interface NoteForm {
   nextForm: NoteForm | null;
 }
 
-interface NoteUpdate {
+export interface NoteUpdate {
+  kind: 'update';
+  noteId: number;
   // The form as it was submitted.
   form: NoteForm;
-  noteId: number;
   data: UpdateNoteRequest;
 }
 
-const createForm = (note: NoteItem | null): NoteForm => {
+interface NoteReview {
+  kind: 'review';
+  noteId: number;
+  version: string;
+  // Left out to dismiss the suggestion.
+  content?: string;
+}
+
+interface NoteDelete {
+  kind: 'delete';
+  noteId: number;
+}
+
+export type NoteWrite = NoteUpdate | NoteReview | NoteDelete;
+
+// Every page writes saved notes under this key. The mutation cache then shows a
+// write that outlived the screen it was sent from.
+export const noteWriteKey = (bookId?: number) =>
+  bookId === undefined ? ['note-write'] : ['note-write', bookId];
+
+/** The pending writes of one book, or of every book. */
+export const usePendingNoteWrites = (bookId?: number) =>
+  useMutationState({
+    filters: { mutationKey: noteWriteKey(bookId), status: 'pending' },
+    select: ({ state }) => state.variables as NoteWrite,
+  });
+
+/** Reports how each update, review or delete ends, whichever screen sent it. */
+export function useNoteWriteResult(
+  onResult: (write: NoteWrite, error: Error | null, data: unknown) => void,
+  bookId?: number,
+) {
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      queryClient.getMutationCache().subscribe((event) => {
+        if (event.type !== 'updated') return;
+        const { mutation, action } = event;
+        if (!matchMutation({ mutationKey: noteWriteKey(bookId) }, mutation)) {
+          return;
+        }
+        const write = mutation.state.variables as NoteWrite;
+        if (action.type === 'error') onResult(write, action.error, undefined);
+        if (action.type === 'success') onResult(write, null, action.data);
+      }),
+    [queryClient, bookId, onResult],
+  );
+}
+
+export const createForm = (note: NoteItem | null): NoteForm => {
   const data = note
     ? { pageNumber: String(note.pageNumber ?? ''), content: note.content }
     : EMPTY_FORM;
@@ -134,10 +185,7 @@ export function useNoteEditor(bookId: number) {
     refreshQuery(queryClient, ['practice']);
   };
 
-  const reportError = {
-    onMutate: () => setError(null),
-    onError: (failure: Error) => setError(failure),
-  };
+  const onMutate = () => setError(null);
 
   // Once the text is saved, a form waiting for an answer opens.
   const closeSession = (session: symbol) =>
@@ -145,33 +193,25 @@ export function useNoteEditor(bookId: number) {
       current?.session === session ? current.nextForm : current,
     );
 
-  // Read edits from the cache: one may outlive the screen it was sent from.
-  const updateKey = ['update-note', bookId];
-  const pendingUpdates = useMutationState({
-    filters: { mutationKey: updateKey, status: 'pending' },
-    select: ({ state }) => state.variables as NoteUpdate,
-  });
+  const mutationKey = noteWriteKey(bookId);
+  const pendingWrites = usePendingNoteWrites(bookId);
+  const pendingUpdates = pendingWrites.filter((it) => it.kind === 'update');
+  const pendingReview = pendingWrites.find((it) => it.kind === 'review');
+  const pendingDelete = pendingWrites.find((it) => it.kind === 'delete');
 
-  useEffect(
-    () =>
-      queryClient.getMutationCache().subscribe((event) => {
-        if (event.type !== 'updated') return;
-        const { mutation, action } = event;
-        const [name, id] = mutation.options.mutationKey ?? [];
-        if (name !== 'update-note' || id !== bookId) return;
-        if (action.type === 'error') setError(action.error);
-        if (action.type !== 'success') return;
-        const { session } = (mutation.state.variables as NoteUpdate).form;
-        const { note } = action.data as { note: NoteItem };
-        setForm((current) => {
-          if (current?.session === session) return current.nextForm;
-          return current?.nextForm?.session === session
-            ? { ...current, nextForm: createForm(note) }
-            : current;
-        });
-      }),
-    [queryClient, bookId],
-  );
+  useNoteWriteResult((write, failure, data) => {
+    if (failure) setError(failure);
+    else if (write.kind === 'update') {
+      const { session } = write.form;
+      const { note } = data as { note: NoteItem };
+      setForm((current) => {
+        if (current?.session === session) return current.nextForm;
+        return current?.nextForm?.session === session
+          ? { ...current, nextForm: createForm(note) }
+          : current;
+      });
+    }
+  }, bookId);
 
   const handleEdit = (note: NoteItem) => {
     // The list still shows the old text of a note that is being saved.
@@ -187,7 +227,8 @@ export function useNoteEditor(bookId: number) {
   };
 
   const createMutation = useMutation({
-    ...reportError,
+    onMutate,
+    onError: setError,
     mutationFn: ({ data }: { session: symbol; data: CreateNoteRequest }) =>
       createNote(bookId, data),
     onSuccess: ({ note }, { session }) => {
@@ -201,25 +242,19 @@ export function useNoteEditor(bookId: number) {
   });
 
   const updateMutation = useMutation({
-    mutationKey: updateKey,
+    mutationKey,
     mutationFn: ({ noteId, data }: NoteUpdate) => updateNote(noteId, data),
-    // The subscription above closes the form or shows the error.
-    onMutate: reportError.onMutate,
+    // `useNoteWriteResult` above closes the form or shows the error.
+    onMutate,
     onSuccess: ({ note }) => refreshNotes(replaceNote(note)),
   });
 
   // Reviewing a saved note never opens, replaces or closes the main form.
   const reviewMutation = useMutation({
-    ...reportError,
-    mutationFn: ({
-      noteId,
-      version,
-      content,
-    }: {
-      noteId: number;
-      version: string;
-      content?: string;
-    }) => updateNote(noteId, { proofread_version: version, content }),
+    mutationKey,
+    onMutate,
+    mutationFn: ({ noteId, version, content }: NoteReview) =>
+      updateNote(noteId, { proofread_version: version, content }),
     onSettled: (result, _error, { version }) => {
       refreshNotes(
         result &&
@@ -236,9 +271,10 @@ export function useNoteEditor(bookId: number) {
   });
 
   const deleteMutation = useMutation({
-    ...reportError,
-    mutationFn: (noteId: number) => deleteNote(noteId),
-    onSuccess: (_result, noteId) => {
+    mutationKey,
+    onMutate,
+    mutationFn: ({ noteId }: NoteDelete) => deleteNote(noteId),
+    onSuccess: (_result, { noteId }) => {
       refreshNotes((notes) => notes.filter((note) => note.id !== noteId));
       setForm((current) =>
         current?.note?.id === noteId ? current.nextForm : current,
@@ -263,7 +299,7 @@ export function useNoteEditor(bookId: number) {
     };
 
     if (note) {
-      updateMutation.mutate({ form, noteId: note.id, data });
+      updateMutation.mutate({ kind: 'update', form, noteId: note.id, data });
     } else {
       createMutation.mutate({ session, data });
     }
@@ -273,7 +309,7 @@ export function useNoteEditor(bookId: number) {
     if (deleteConfirmId === null) return;
     // Close first, so a second press finds nothing to delete.
     setDeleteConfirmId(null);
-    deleteMutation.mutate(deleteConfirmId);
+    deleteMutation.mutate({ kind: 'delete', noteId: deleteConfirmId });
   };
 
   return {
@@ -286,13 +322,12 @@ export function useNoteEditor(bookId: number) {
     deleteConfirmId,
     isSaving: createMutation.isPending || pendingUpdates.length > 0,
     isFormSaving,
-    isDeleting: deleteMutation.isPending,
-    deletingNoteId: deleteMutation.isPending ? deleteMutation.variables : null,
+    isDeleting: pendingDelete !== undefined,
+    deletingNoteId: pendingDelete?.noteId ?? null,
     error,
-    reviewingNoteId: reviewMutation.isPending
-      ? reviewMutation.variables.noteId
-      : null,
-    handleReview: reviewMutation.mutate,
+    pendingReview,
+    handleReview: (review: Omit<NoteReview, 'kind'>) =>
+      reviewMutation.mutate({ kind: 'review', ...review }),
     handleSubmit,
     handleEdit,
     isDiscardConfirmOpen: Boolean(form?.nextForm),

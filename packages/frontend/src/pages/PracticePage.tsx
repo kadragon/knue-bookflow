@@ -15,7 +15,12 @@ import {
   ToggleButtonGroup,
   Typography,
 } from '@mui/material';
-import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  focusManager,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   Fragment,
   useEffect,
@@ -27,7 +32,17 @@ import {
 import { getPracticeNote, updateNote } from '../api';
 import { Header } from '../components/Header';
 import { PAGE_CONTAINER_PADDING_BOTTOM } from '../constants';
-import { refreshBookNotes, replaceNote } from '../hooks/useNoteEditor';
+import {
+  createForm,
+  type NoteForm,
+  type NoteUpdate,
+  type NoteWrite,
+  noteWriteKey,
+  refreshBookNotes,
+  replaceNote,
+  useNoteWriteResult,
+  usePendingNoteWrites,
+} from '../hooks/useNoteEditor';
 import { refreshQuery } from '../refreshQuery';
 import { fillPracticeContent } from './practiceFill';
 
@@ -173,9 +188,10 @@ export default function PracticePage() {
   const [edited, setEdited] = useState<{
     sheet: PracticeSheetResponse;
     day: string;
+    form: NoteForm;
   } | null>(null);
   const editing = edited !== null;
-  const [draft, setDraft] = useState('');
+  const draft = edited?.form.data.content ?? '';
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [redrawError, setRedrawError] = useState<string | null>(null);
@@ -249,35 +265,72 @@ export default function PracticePage() {
     }
   };
 
-  const handleEditStart = () => {
-    if (!data) return;
-    setDraft(data.note.content);
-    setSaveError(null);
-    setRedrawError(null);
-    setEdited({ sheet: data, day: sheetDay });
-  };
+  // The suggestion of the note is being saved, or the note is being deleted.
+  const isReplacing = usePendingNoteWrites().some(
+    ({ kind, noteId }) => noteId === data?.note.id && kind !== 'update',
+  );
 
-  const handleEditSave = async () => {
-    if (!edited) return;
-    const { sheet, day } = edited;
-    setSaving(true);
-    setSaveError(null);
-    let result: Awaited<ReturnType<typeof updateNote>> | undefined;
-    try {
-      result = await updateNote(sheet.note.id, { content: draft });
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : '저장에 실패했습니다.');
-    } finally {
-      setSaving(false);
-    }
-    if (result) {
-      const { bookId } = sheet.note;
-      showSheet({ ...sheet, note: result.note }, day);
+  useNoteWriteResult((write, failure) => {
+    if (write.kind !== 'update' || write.form.session !== edited?.form.session)
+      return;
+    setSaving(false);
+    if (failure) setSaveError(failure.message);
+    else setEdited(null);
+  });
+
+  const saveMutation = useMutation({
+    mutationKey: noteWriteKey(edited?.sheet.note.bookId),
+    mutationFn: ({ noteId, data }: NoteUpdate) => updateNote(noteId, data),
+    // Offline, fail at once instead of locking the text until the network is back.
+    networkMode: 'always',
+    // This runs even after the page is left.
+    onSuccess: ({ note }) => {
+      if (!edited) return;
+      const { sheet, day } = edited;
+      showSheet({ ...sheet, note }, day);
       // The sheet of the new day may show the same note.
       if (day !== getKstToday()) refreshQuery(queryClient, ['practice']);
-      refreshBookNotes(queryClient, bookId, replaceNote(result.note));
-      setEdited(null);
-    }
+      refreshBookNotes(queryClient, note.bookId, replaceNote(note));
+    },
+  });
+
+  const handleEditStart = () => {
+    if (!data) return;
+    // The sheet still shows the old text of a note that is being saved. Ask the
+    // cache itself: a save that ended since the last render never unlocks the form.
+    const pending = queryClient
+      .getMutationCache()
+      .findAll({ mutationKey: noteWriteKey(), status: 'pending' })
+      .map(({ state }) => state.variables as NoteWrite)
+      .find((it) => it.kind === 'update' && it.noteId === data.note.id);
+    setSaving(pending !== undefined);
+    setSaveError(null);
+    setRedrawError(null);
+    setEdited({
+      sheet: data,
+      day: sheetDay,
+      form: pending?.kind === 'update' ? pending.form : createForm(data.note),
+    });
+  };
+
+  const handleEditSave = () => {
+    if (!edited) return;
+    const { sheet, form } = edited;
+    const { content, pageNumber } = form.data;
+    setSaving(true);
+    setSaveError(null);
+    saveMutation.mutate({
+      kind: 'update',
+      noteId: sheet.note.id,
+      form,
+      data: {
+        content,
+        // Changed only in a form that the notes window or book page submitted.
+        ...(pageNumber !== form.initialData.pageNumber && {
+          page_number: pageNumber ? Number(pageNumber) : null,
+        }),
+      },
+    });
   };
 
   const handleRetry = () => {
@@ -566,7 +619,13 @@ export default function PracticePage() {
             ref={editButton}
             onClick={handleEditStart}
             disabled={
-              !data || isError || isFetching || editing || saving || redrawing
+              !data ||
+              isError ||
+              isFetching ||
+              editing ||
+              saving ||
+              redrawing ||
+              isReplacing
             }
           >
             수정
@@ -600,7 +659,19 @@ export default function PracticePage() {
           <TextField
             inputRef={editor}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              const content = e.target.value;
+              setEdited(
+                (current) =>
+                  current && {
+                    ...current,
+                    form: {
+                      ...current.form,
+                      data: { ...current.form.data, content },
+                    },
+                  },
+              );
+            }}
             disabled={saving}
             multiline
             minRows={4}

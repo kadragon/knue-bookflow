@@ -204,7 +204,7 @@ describe('PracticePage: daily sheet', () => {
     await screen.findByText(/새 날의 문장/);
 
     fireEvent.click(await button('저장'));
-    expect(sent()).toEqual(['PUT /api/notes/5']);
+    await waitFor(() => expect(sent()).toEqual(['PUT /api/notes/5']));
     await answer('/api/notes/5', { note: firstDay });
     await answer(TODAY, sheet(newDay));
     await waitFor(() =>

@@ -190,6 +190,7 @@ describe('PracticePage note editing', () => {
     // The editor closes on success, so text typed now would be lost.
     expect(field.disabled).toBe(true);
     field.blur();
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
 
     answerSave(Response.json({ error: '서버 오류' }, { status: 500 }));
     await screen.findByText('서버 오류');

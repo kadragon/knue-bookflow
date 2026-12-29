@@ -63,17 +63,20 @@ function ConfirmDialog({
 function NoteReview({
   noteId,
   result,
+  submitted,
   editing,
   disabled,
   onReview,
 }: {
   noteId: number;
   result: Extract<NoteItem['proofread'], { status: 'ready' }>;
+  // The text being saved, when the notes are opened again meanwhile.
+  submitted?: string;
   editing: boolean;
   disabled: boolean;
   onReview: ReturnType<typeof useNoteEditor>['handleReview'];
 }) {
-  const [text, setText] = useState(result.suggested);
+  const [text, setText] = useState(submitted ?? result.suggested);
   return (
     <Stack
       id={`review-${noteId}`}
@@ -162,7 +165,7 @@ export function NoteEditor({
     isDeleting,
     deletingNoteId,
     handleReview,
-    reviewingNoteId,
+    pendingReview,
     handleSubmit,
     handleEdit,
     handleCancel,
@@ -310,7 +313,7 @@ export function NoteEditor({
                       onClick={() => handleEdit(note)}
                       disabled={
                         note.id === deletingNoteId ||
-                        note.id === reviewingNoteId
+                        note.id === pendingReview?.noteId
                       }
                       aria-label="노트 수정"
                     >
@@ -320,7 +323,7 @@ export function NoteEditor({
                       size="small"
                       onClick={() => handleDeleteClick(note.id)}
                       color="error"
-                      disabled={isDeleting || note.id === reviewingNoteId}
+                      disabled={isDeleting || note.id === pendingReview?.noteId}
                       aria-label="노트 삭제"
                     >
                       <DeleteIcon fontSize="small" />
@@ -332,8 +335,15 @@ export function NoteEditor({
                     key={note.proofread.version}
                     noteId={note.id}
                     result={note.proofread}
+                    submitted={
+                      // A newer suggestion corrects other text.
+                      note.id === pendingReview?.noteId &&
+                      note.proofread.version === pendingReview.version
+                        ? pendingReview.content
+                        : undefined
+                    }
                     disabled={
-                      reviewingNoteId !== null ||
+                      pendingReview !== undefined ||
                       note.id === deletingNoteId ||
                       isSaving
                     }
