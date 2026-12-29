@@ -106,9 +106,20 @@ export class SejongLoginError extends ApiError {
   }
 }
 
+/** Open loans would block sync for this login, so the reader must confirm it. */
+export class SejongConfirmationError extends ApiError {
+  constructor(public readonly change: boolean) {
+    super('Sejong login needs confirmation', '409');
+  }
+}
+
 export const updateLibraryAccount = async (
   library: Library,
-  credentials: { loginId: string; password: string } | null,
+  credentials: {
+    loginId: string;
+    password: string;
+    confirmed?: true;
+  } | null,
 ): Promise<LibraryAccount[]> => {
   const response = await fetch(
     `/api/library-accounts/${library}`,
@@ -134,6 +145,16 @@ export const updateLibraryAccount = async (
         body?.error === 'SESSION_EXPIRED',
         typeof body?.responseKind === 'string' ? body.responseKind : '',
       );
+    }
+    if (response.status === 409) {
+      const body = await response.json().catch(() => null);
+      if (
+        body?.error === 'CONFIRM_LOGIN_CHANGE' ||
+        body?.error === 'CONFIRM_SAME_LOGIN'
+      )
+        throw new SejongConfirmationError(
+          body.error === 'CONFIRM_LOGIN_CHANGE',
+        );
     }
     throw new ApiError(
       'Failed to update library account',
