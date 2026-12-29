@@ -76,6 +76,9 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Sejong sync MUST import current loans and return history, including previously unseen returns.
 - Repeated imports MUST preserve distinct borrowing periods and avoid duplicate records.
 - Sync MUST NOT infer a return from a missing row, an incomplete page or a failed login.
+- A recognized list whose counter reports 0 MUST count as a valid empty list, for current loans and history alike. A reader without past returns has an empty history.
+- A zero counter with loan data in the table MUST fail as a mismatched total.
+- An open Sejong loan in D1 that appears in neither list MUST fail the sync with `LOAN_MISSING` and leave all stored loans unchanged.
 - Sejong sync MUST use the signed-in table descriptions below for current loans and history.
 - The client MUST treat the login alert or redirect as an expired or failed session, never as an empty list.
 - The client MUST check page progression and reconcile parsed row counts with the reported totals for each list.
@@ -144,7 +147,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 - Owner migration tests MUST cover an unregistered owner, verified registration, disconnect without fallback and operation after binding removal.
 - Tests MUST inspect logs and API errors for sensitive data using synthetic inputs.
 - Client and sync tests MUST use synthetic rows based on the observed current and history columns, including the empty eighth history cell.
-- Tests MUST reject false success on login redirects, login alerts, unknown empty markup, repeated pages and mismatched totals.
+- Tests MUST reject false success on login redirects, login alerts, unrecognized markup, repeated pages, mismatched totals and open loans missing from both lists.
 - Tests MUST cover repeat borrowing, ambiguous matches and the absence of a loan ID or ISBN.
 - Tests MUST NOT treat `연장완료` as a numeric renewal count or evidence of a renewable action.
 - Sync tests MUST verify failure isolation, per-user KNUE renewal order and no Sejong renewal during import.
@@ -167,7 +170,7 @@ Telegram and calendar subscriptions belong to the reader across both libraries. 
 ### Evidence and limits on 2026-12-26
 
 - The public [Sejong login form](https://sejong.nl.go.kr/html/c7/c701.jsp) posts to `/lgn/actionLogin2.do` with `site=sejong` and `popup=N`. The page pads each input with spaces based on JavaScript string length, adding a full block when aligned. The intake identified AES-128-ECB and hex encoding for the form. This describes wire compatibility only. Non-ASCII handling remains unverified.
-- The Sejong client has two evidence gaps. Nobody observed the login request or its success and failure responses. The markup for an empty loan list is also unknown. A signed-out current-loans page displays `로그인 후 이용 가능 합니다.` and redirects to login. The first user registration can verify the session against a recognizable authenticated page without requiring a deliberate failed login.
+- The Sejong client has two evidence gaps. Nobody observed the login request or its success and failure responses. The markup for an empty loan list is only partly known, as described under Empty lists. A signed-out current-loans page displays `로그인 후 이용 가능 합니다.` and redirects to login. The first user registration can verify the session against a recognizable authenticated page without requiring a deliberate failed login.
 - The public [new arrivals page](https://sejong.nl.go.kr/search/newBookListAll.do?menuId=O241&upperMenuId=O200) renders HTML with `dt_gap`, `pageIndex`, `pageUnit=10` and string IDs in `fn_searchStorageDetail`. The search form posts to `/search/searchStorage.do` with `kwd`, `topF1`, `subCategory`, `menuId=O201` and `upperMenuId=O200`. No search or login was submitted.
 - See [Web Crypto AES-GCM parameters](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams) and [Cloudflare Access policies](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/). Encryption protects stored data. A Worker with access to the key can still decrypt it.
 
@@ -191,6 +194,7 @@ The home session inspected the user's existing session read-only. It retained no
 | 8        | 대출연장                  | `state`            | Empty in the observed row |
 
 - **Completeness.** Both lists report `총 게시물 수 : N 현재 페이지 : a / b`. Only one page was available. The script defines `fn_egov_link_page`, but its role in pagination remains unconfirmed.
+- **Empty lists.** On 2026-12-29 a scheduled sync failed with the former code `CURRENT_EMPTY`. The parser reached that code only after finding one `listForm`, one `board_table` and one counter with a total of 0, and the session check had found the current-loan column names. Nobody has seen the raw HTML. The placeholder row, its wording, the page counter (`1 / 1`, `1 / 0` or `0 / 0`) and the hidden `pageIndex` value remain unverified, as does every part of an empty history page. The parser accepts these variants and rejects links or more than one filled cell in the placeholder row.
 - **Identity.** The current loan and all seven history titles linked to `/search/searchDetail.do` with one `rec_key` starting with `SH1_KMO` followed by nine digits. The digit in the prefix was masked in the original notes. Accept only `^SH[0-9]_KMO[0-9]{9}$`. Keep the full key with the loan date, volume and call number in the stored identity. Strip the prefix only when matching current loans to planned catalog IDs. Public catalog detail pages echo the full key in a hidden `rec_key` input and can repeat the same ISBN in a hidden `ISBN` input.
 - **Renewal.** An already renewed loan showed `연장완료` without a count. The script references `/mylib/lonReturnPostpone.do`. Its purpose, parameters and the controls for a renewable row remain unconfirmed. Keep renewal disabled pending that evidence.
 

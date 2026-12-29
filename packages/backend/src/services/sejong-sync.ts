@@ -69,8 +69,11 @@ export async function syncSejong(
     if (!(await accounts.extend(userId, id, 'sejong')))
       throw new InactiveLibraryJob();
   }
-  let reason: SejongLoanError | 'CREDENTIAL_UNAVAILABLE' | 'SYNC_FAILED' =
-    'CREDENTIAL_UNAVAILABLE';
+  let reason:
+    | SejongLoanError
+    | 'LOAN_MISSING'
+    | 'CREDENTIAL_UNAVAILABLE'
+    | 'SYNC_FAILED' = 'CREDENTIAL_UNAVAILABLE';
   let summary: SyncSummary;
   try {
     const input = await decryptCredentials(env, userId, 'sejong', account);
@@ -87,11 +90,19 @@ export async function syncSejong(
     }
     const { loans } = result;
     const repo = createSejongLoanRepository(env.DB, { userId, id });
-    const saved = await repo.findByDates(loans.map((loan) => loan.chargeDate));
+    const saved = await repo.findOpenOrByDates(
+      loans.map((loan) => loan.chargeDate),
+    );
     const matches = matchLoans(loans, saved);
     if (!matches) {
       reason = 'AMBIGUOUS_LOAN';
       throw new LibraryApiError('Conflicting loan records', 502);
+    }
+    // A loan in neither list is no proof of a return. Keep the snapshot.
+    const matched = new Set(matches.values());
+    if (saved.some((row) => !row.discharge_date && !matched.has(row))) {
+      reason = 'LOAN_MISSING';
+      throw new LibraryApiError('Open loan missing from both lists', 502);
     }
     // Rotate retries daily so a few titles without ISBNs cannot starve the rest.
     const fresh = loans.filter((loan) => !matches.has(loan));
