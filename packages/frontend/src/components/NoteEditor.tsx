@@ -336,7 +336,9 @@ export function NoteEditor({
                     noteId={note.id}
                     result={note.proofread}
                     submitted={
-                      note.id === pendingReview?.noteId
+                      // A newer suggestion corrects other text.
+                      note.id === pendingReview?.noteId &&
+                      note.proofread.version === pendingReview.version
                         ? pendingReview.content
                         : undefined
                     }

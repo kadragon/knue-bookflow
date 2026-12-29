@@ -595,8 +595,9 @@ describe('App Component', () => {
   ])('note editor on the $surface', ({ path }) => {
     const openNotes = async () => {
       window.history.replaceState(null, '', path);
-      renderApp();
+      const client = renderApp();
       if (path === '/') fireEvent.click(await screen.findByText('메모 0개'));
+      return client;
     };
 
     it.each(['transient', 'persistent'])(
@@ -987,10 +988,11 @@ describe('App Component', () => {
     };
 
     const openHeldNotes = async () => {
-      await openNotes();
+      const client = await openNotes();
       const note = await screen.findByText('note A');
       const dialog = note.closest('.MuiDialogContent-root');
       if (dialog) dialog.scrollTo = vi.fn();
+      return client;
     };
 
     const contentField = () => screen.getByLabelText(/내용/);
@@ -1315,6 +1317,49 @@ describe('App Component', () => {
           }
         },
       );
+
+      it('keeps submitted suggestion text out of a newer suggestion', async () => {
+        const proofread = {
+          status: 'ready',
+          version: 'v1',
+          suggested: 'note A, corrected',
+          changes: [{ before: 'A', after: 'A, corrected' }],
+        };
+        const writes = holdWrites(proofread);
+        const client = await openHeldNotes();
+        fireEvent.change(screen.getByLabelText('수정안'), {
+          target: { value: 'note A, my correction' },
+        });
+        fireEvent.click(screen.getByText('수정안 저장'));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        await reopenNotes();
+
+        // Another device changed the note meanwhile.
+        Object.assign(proofread, { version: 'v2', suggested: 'newer text' });
+        await act(() => client.invalidateQueries());
+
+        await waitFor(() =>
+          expect(screen.getByLabelText('수정안')).toHaveProperty(
+            'value',
+            'newer text',
+          ),
+        );
+      });
+
+      it('keeps the practice page from editing a note deleted during its save', async () => {
+        const writes = holdWrites();
+        await openHeldNotes();
+        fireEvent.click(editA());
+        fireEvent.click(screen.getByRole('button', { name: '수정' }));
+        await waitFor(() => expect(writes).toHaveLength(1));
+        fireEvent.click(screen.getAllByLabelText('노트 삭제')[0]);
+        fireEvent.click(await screen.findByText('삭제'));
+        await waitFor(() => expect(writes).toHaveLength(2));
+
+        await goTo('연습장');
+        await screen.findByText(/note A/);
+        expect(await practiceEdit()).toHaveProperty('disabled', true);
+      });
 
       it('keeps the practice page from editing a note being deleted', async () => {
         const writes = holdWrites();

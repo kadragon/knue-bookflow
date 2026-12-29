@@ -265,8 +265,9 @@ export default function PracticePage() {
     }
   };
 
-  const pendingWrite = usePendingNoteWrites().find(
-    ({ noteId }) => noteId === data?.note.id,
+  // The suggestion of the note is being saved, or the note is being deleted.
+  const isReplacing = usePendingNoteWrites().some(
+    ({ kind, noteId }) => noteId === data?.note.id && kind !== 'update',
   );
 
   useNoteWriteResult((write, failure) => {
@@ -624,8 +625,7 @@ export default function PracticePage() {
               editing ||
               saving ||
               redrawing ||
-              // Its suggestion is being saved, or the note is being deleted.
-              (pendingWrite !== undefined && pendingWrite.kind !== 'update')
+              isReplacing
             }
           >
             수정
