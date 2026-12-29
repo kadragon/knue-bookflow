@@ -20,11 +20,12 @@ export function createSejongLoanRepository(
 ) {
   const guard = jobGuard(job, 'sejong');
   return {
-    async findByDates(dates: string[]) {
+    /** Loans charged on the given dates, plus every loan still open. */
+    async findOpenOrByDates(dates: string[]) {
       const { results } = await db
         .prepare(`SELECT charge_id,title,author,charge_date,due_date,discharge_date,isbn,isbn13,cover_url
        FROM books WHERE user_id=? AND source='library' AND library='sejong'
-       AND charge_date IN (SELECT value FROM json_each(?))`)
+       AND (discharge_date IS NULL OR charge_date IN (SELECT value FROM json_each(?)))`)
         .bind(job.userId, JSON.stringify(dates))
         .all<StoredLoan>();
       return results;

@@ -210,7 +210,8 @@ it('keeps the snapshot and returns only a safe account reason until a successful
   const before = books();
   current = list(true, ['2027-01-01']);
   for (const [html, reason] of [
-    [list(false, []), 'HISTORY_EMPTY'],
+    [list(false, []), 'LOAN_MISSING'],
+    [list(false, ['2026-10-01', '2026-11-01']), 'LOAN_MISSING'],
     [history.replace('1 / 1', '1 / 2'), 'HISTORY_PAGINATION'],
     [list(false, ['2027-01-01']), 'AMBIGUOUS_LOAN'],
     [
@@ -241,6 +242,55 @@ it('keeps the snapshot and returns only a safe account reason until a successful
     accounts: [{}, { lastSyncResult: 'success' }],
   });
   expect(JSON.stringify(status)).not.toContain('AMBIGUOUS_LOAN');
+});
+
+it('records the return of the last loan when no current loans remain', async () => {
+  await run();
+  const before = books();
+  current = list(true, []);
+  history = list(false, ['2026-10-01', '2026-11-01', '2026-12-01']);
+
+  await run('daily');
+  expect(books()).toEqual([
+    ...before.slice(0, 2),
+    { ...before[2], discharge_date: '2026-12-28' },
+  ]);
+  const account = async () =>
+    createLibraryAccountRepository(env.DB).get(2, 'sejong');
+  expect(await account()).toMatchObject({
+    lastSyncResult: 'success',
+    lastSyncReason: null,
+  });
+
+  // With nothing on loan, a shorter history cannot undo or block anything.
+  history = list(false, []);
+  const returned = books();
+  await run('daily');
+  expect(books()).toEqual(returned);
+  expect((await account())?.lastSyncResult).toBe('success');
+});
+
+it('fails without changes when an open loan is in neither list, scoped to the reader and library', async () => {
+  // Another reader's loan and a KNUE loan must not block this sync.
+  db.exec(`INSERT INTO books(user_id,library,source,charge_id,title,author,isbn,charge_date,due_date) VALUES
+    (1,'sejong','library','other-reader','a','b','','2026-12-01','2026-12-28'),
+    (2,'knue','library','other-library','a','b','','2026-12-01','2026-12-28')`);
+  expect((await run())?.status).toBe(200);
+  const before = books();
+  current = list(true, []);
+
+  await run();
+  expect(books()).toEqual(before);
+  expect(await (await run(accountPath))?.json()).toMatchObject({
+    accounts: [
+      {},
+      {
+        state: 'connected',
+        lastSyncResult: 'failure',
+        lastSyncReason: 'LOAN_MISSING',
+      },
+    ],
+  });
 });
 
 it('suspends definitive rejections and never automatically retries them', async () => {
