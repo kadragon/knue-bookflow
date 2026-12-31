@@ -15,15 +15,10 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import type { SxProps, Theme } from '@mui/material/styles';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { NoteItem } from '../api';
 import type { useNoteEditor } from '../hooks/useNoteEditor';
 import { formatAddedDate } from '../pages/formatAddedDate';
-
-// Notes flow with the page height instead of creating an inner scrollbar.
-// Trace: spec_id: SPEC-book-detail-001, task_id: TASK-031
-export const NOTES_LIST_SX: SxProps<Theme> = {};
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -280,7 +275,7 @@ export function NoteEditor({
             </Box>
           )
         ) : (
-          <Stack spacing={1.25} sx={NOTES_LIST_SX}>
+          <Stack spacing={1.25}>
             {notes.map((note) => (
               <Paper
                 key={note.id}
