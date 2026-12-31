@@ -2,7 +2,15 @@ import { ThemeProvider } from '@mui/material';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import type { BookItem } from '../api';
 import theme from '../theme';
 import BookDetailPage from './BookDetailPage';
@@ -250,6 +258,30 @@ describe('BookDetailPage optimistic read-status', () => {
     ).toBeDefined();
     expect(screen.getByText('Cached note')).toBeDefined();
     expect(screen.getByText('메모 1개')).toBeDefined();
+  });
+
+  // Trace: spec_id: SPEC-book-detail-001, task_id: TASK-031
+  it('lets the notes list grow with the page without an inner scrollbar', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({
+        book: makeBook({ noteCount: 2 }),
+        notes: [
+          { id: 1, content: 'First note', createdAt: '2025-01-01' },
+          { id: 2, content: 'Second note', createdAt: '2025-01-02' },
+        ],
+      }),
+    );
+    renderDetail();
+    const first = await screen.findByText('First note');
+    const second = screen.getByText('Second note');
+    let list = first.parentElement;
+    while (list && !list.contains(second)) list = list.parentElement;
+    assert(list);
+
+    const style = getComputedStyle(list);
+    expect(['', 'none']).toContain(style.maxHeight);
+    expect(['', 'visible']).toContain(style.overflow);
+    expect(['', 'visible']).toContain(style.overflowY);
   });
 
   it('offers Markdown download when notes exist', async () => {
