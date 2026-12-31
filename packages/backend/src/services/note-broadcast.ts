@@ -10,12 +10,12 @@ import {
   DUE_SOON_BROADCAST_DAYS,
   daysFromToday,
   formatDate,
-  getTodayString,
   KST_OFFSET_MINUTES,
   MAX_RENEWALS_PER_LOAN,
   OWNER_USER_ID,
 } from '../utils';
 import { createBookRepository } from './book-repository';
+import { createCronRunRepository } from './cron-run-repository';
 import { createLibraryAccountRepository } from './library-account-repository';
 import { libraryNames, staleReason } from './loan-freshness';
 import { createTelegramLinkRepository } from './telegram-link-repository';
@@ -133,7 +133,15 @@ export interface DueSoonBroadcastDeps {
 }
 
 export type DueSoonBroadcastOutcome =
-  'sent' | 'no_due_books' | 'missing_credentials';
+  'sent' | 'already_sent' | 'no_due_books' | 'missing_credentials';
+
+// Scope receipts to a reader across legacy and linked chats without storing
+// raw reader or chat IDs in cron history.
+async function deliveryKey(day: string, userId: number): Promise<string> {
+  const bytes = new TextEncoder().encode(`${day}:${userId}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return btoa(String.fromCharCode(...new Uint8Array(digest)));
+}
 
 /**
  * Sends each linked reader their own due books. The owner uses the legacy chat
@@ -164,16 +172,23 @@ export async function broadcastDueSoonBooks(
   }
   if (recipients.length === 0) return 'missing_credentials';
 
-  const kstOffsetMs = KST_OFFSET_MINUTES * 60 * 1000;
-  const today = getTodayString();
+  const nowKst = Date.now() + KST_OFFSET_MINUTES * 60_000;
+  const today = formatDate(new Date(nowKst));
   const futureDate = formatDate(
-    new Date(Date.now() + kstOffsetMs + DUE_SOON_BROADCAST_DAYS * DAY_MS),
+    new Date(nowKst + DUE_SOON_BROADCAST_DAYS * DAY_MS),
   );
+  const runs = createCronRunRepository(env.DB);
+  const delivered = await runs.loadDueSoonDeliveries(today);
   const accounts = createLibraryAccountRepository(env.DB);
   let outcome: DueSoonBroadcastOutcome = 'no_due_books';
   const failures: unknown[] = [];
   for (const { userId, chatId } of recipients) {
     try {
+      const key = await deliveryKey(today, userId);
+      if (delivered.has(key)) {
+        if (outcome === 'no_due_books') outcome = 'already_sent';
+        continue;
+      }
       const dueSoonBooks = await bookRepository.findDueSoonBooks(
         userId,
         today,
@@ -197,6 +212,7 @@ export async function broadcastDueSoonBooks(
         }
         if (reason) warnings.push(`⚠️ ${libraryNames[library]} · ${reason}`);
       }
+      let complete = true;
       for (const text of dueSoonMessages(dueSoonBooks, warnings)) {
         try {
           await sendTelegramMessage(
@@ -205,10 +221,14 @@ export async function broadcastDueSoonBooks(
             text,
             fetchFn,
           );
-          outcome = 'sent';
         } catch (error) {
+          complete = false;
           failures.push(error);
         }
+      }
+      if (complete) {
+        await runs.recordDueSoonDelivery(today, key);
+        outcome = 'sent';
       }
     } catch (error) {
       failures.push(error);

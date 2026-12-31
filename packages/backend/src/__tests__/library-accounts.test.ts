@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker from '../index';
 import { DAILY_CRON } from '../services';
 import type { Env, LoginRequest } from '../types';
+import { DAY_MS } from '../utils/constants';
 import { getTodayString } from '../utils/date';
 import { createMigratedDatabase, createSqliteD1 } from './helpers/sqlite-d1';
 
@@ -722,7 +723,13 @@ describe('personal KNUE jobs', () => {
     ]);
     env.DEV_AUTH_EMAIL = 'member@example.com';
     await call('/trigger');
-    await daily();
+    // The next daily job may notify the owner again after KST midnight.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + DAY_MS });
+    try {
+      await daily();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(events.filter((e) => e.includes(saved.loginId))).toEqual([
       `login ${saved.loginId}`,
     ]);

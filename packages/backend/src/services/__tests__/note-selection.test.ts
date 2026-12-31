@@ -108,6 +108,23 @@ describe('selectNoteCandidate', () => {
     expect(results.has(3)).toBe(true);
   });
 
+  it.each([
+    ['2026-05-19T03:00:00.001Z', 2],
+    ['2026-05-19T03:00:00.000Z', 2],
+    ['2026-05-19T02:59:59.999Z', 1],
+  ] as const)(
+    'requires more than seven days since %s',
+    (lastSentAt, expectedId) => {
+      const candidates = [
+        createCandidate({ note: { id: 1 }, sendCount: 1, lastSentAt }),
+        createCandidate({ note: { id: 2 } }),
+      ];
+      expect(
+        selectNoteCandidate(candidates, () => 0, { now: NOW })?.note.id,
+      ).toBe(expectedId);
+    },
+  );
+
   it('falls back to all candidates when all are within cooldown window', () => {
     const recentAt = new Date(
       NOW.getTime() - 1 * 24 * 60 * 60 * 1000,

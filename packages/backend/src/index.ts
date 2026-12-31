@@ -428,6 +428,10 @@ async function handleRenewalThenNotify(
 
 const DUE_SOON_PHASE_RESULTS: Record<DueSoonBroadcastOutcome, PhaseResult> = {
   sent: { status: 'success', detail: 'sent due-soon message' },
+  already_sent: {
+    status: 'skipped',
+    detail: 'due-soon message already sent today',
+  },
   no_due_books: { status: 'skipped', detail: 'no due-soon books' },
   missing_credentials: {
     status: 'skipped',
