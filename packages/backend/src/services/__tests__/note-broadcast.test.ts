@@ -456,6 +456,45 @@ describe('broadcastDueSoonBooks', () => {
         return [body.chat_id, body.text.match(/loan\d+/)[0]];
       });
 
+    it('still attempts every reader when D1 only allows reads', async () => {
+      const db = createMigratedDatabase();
+      onTestFinished(() => db.close());
+      db.exec(`
+        INSERT INTO users (id, email) VALUES (2, 'two@example.com');
+        INSERT INTO telegram_links (user_id, chat_id) VALUES (2, 20);
+        PRAGMA query_only = ON;
+      `);
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB: createSqliteD1(db) },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow(/readonly/);
+      expect(deliveries(fetchFn)).toEqual([
+        ['chat', 'loan1'],
+        [20, 'loan2'],
+      ]);
+    });
+
+    it('does not risk duplicates when delivery history cannot be read', async () => {
+      const DB = linksDb([]);
+      const prepare = DB.prepare;
+      DB.prepare = (sql) => {
+        if (sql.includes('SELECT') && sql.includes('cron_runs'))
+          throw new Error('history unavailable');
+        return prepare(sql);
+      };
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow('history unavailable');
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
     it('retries only failed readers until the next KST day without exposing delivery history', async () => {
       const db = createMigratedDatabase();
       vi.useFakeTimers();

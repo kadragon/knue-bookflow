@@ -178,6 +178,7 @@ export async function broadcastDueSoonBooks(
     new Date(nowKst + DUE_SOON_BROADCAST_DAYS * DAY_MS),
   );
   const runs = createCronRunRepository(env.DB);
+  // An unreadable history is not an empty one. Retry once D1 can read it.
   const delivered = await runs.loadDueSoonDeliveries(today);
   const accounts = createLibraryAccountRepository(env.DB);
   let outcome: DueSoonBroadcastOutcome = 'no_due_books';
@@ -233,6 +234,11 @@ export async function broadcastDueSoonBooks(
     } catch (error) {
       failures.push(error);
     }
+  }
+  try {
+    await runs.pruneDueSoonDeliveries(today);
+  } catch {
+    console.warn('[DueSoonBroadcast] Could not prune old delivery receipts');
   }
   if (failures.length > 0) throw failures[0];
   return outcome;

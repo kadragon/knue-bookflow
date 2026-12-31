@@ -36,12 +36,6 @@ export class CronRunRepository implements ICronRunRepository {
   // Internal receipts use the KST calendar date as their bucket. Keep them
   // separate from the aggregate phase history served by both admin endpoints.
   async loadDueSoonDeliveries(day: string): Promise<Set<string>> {
-    await this.db
-      .prepare(
-        "DELETE FROM cron_runs WHERE phase = 'due_soon_delivery' AND started_at < ?",
-      )
-      .bind(day)
-      .run();
     const { results } = await this.db
       .prepare(
         "SELECT detail FROM cron_runs WHERE phase = 'due_soon_delivery' AND started_at = ?",
@@ -59,6 +53,15 @@ export class CronRunRepository implements ICronRunRepository {
          VALUES ('due_soon_delivery', 'success', ?, ?, 0, ?, 'internal')`,
       )
       .bind(day, day, readerKey)
+      .run();
+  }
+
+  async pruneDueSoonDeliveries(day: string): Promise<void> {
+    await this.db
+      .prepare(
+        "DELETE FROM cron_runs WHERE phase = 'due_soon_delivery' AND started_at < ?",
+      )
+      .bind(day)
       .run();
   }
 
