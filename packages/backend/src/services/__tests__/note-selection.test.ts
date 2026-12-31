@@ -18,9 +18,6 @@ import {
 
 const USER_ID = 7;
 
-// KST = UTC+9
-const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
-
 function kstDayStart(dateStr: string): Date {
   return new Date(`${dateStr}T00:00:00+09:00`);
 }
@@ -327,12 +324,6 @@ describe('drawPracticeNote', () => {
   });
 
   it('returns the already-drawn note without re-recording when called again today', async () => {
-    // lastSentAt is within today KST (2026-06-09)
-    const todayKSTIso = new Date(
-      KST_TODAY_UTC.getTime() - KST_OFFSET_MS + 1000,
-    ).toISOString();
-    // Ensure it's today: 2026-06-09T00:00:01+09:00 = 2026-06-08T15:00:01Z → wait, let me just make it clearly today
-    // KST today = 2026-06-09, so anything from 2026-06-08T15:00:00Z to 2026-06-09T14:59:59Z is "2026-06-09 KST"
     const clearlyTodayKST = '2026-06-09T00:00:00+09:00'; // midnight KST = 2026-06-08T15:00:00Z
     const alreadyDrawn = createCandidate({
       note: { id: 5 },
