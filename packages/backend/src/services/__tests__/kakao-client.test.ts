@@ -42,10 +42,10 @@ function mockDocsOnce(documents: unknown[], pageable = documents.length) {
 }
 
 describe('parseKakaoIsbn', () => {
-  it('splits "isbn10 isbn13"', () => {
-    expect(parseKakaoIsbn('0132350882 9780132350884')).toEqual({
+  it('prefers the explicit ISBN-13 when it disagrees with the ISBN-10', () => {
+    expect(parseKakaoIsbn('0132350882 9788966262472')).toEqual({
       isbn: '0132350882',
-      isbn13: '9780132350884',
+      isbn13: '9788966262472',
     });
   });
 

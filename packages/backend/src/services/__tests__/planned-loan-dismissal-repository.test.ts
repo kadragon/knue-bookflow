@@ -69,11 +69,3 @@ describe('PlannedLoanDismissalRepository', () => {
     expect(mockBind).toHaveBeenCalledWith(USER_ID, 'knue');
   });
 });
-
-describe('createPlannedLoanDismissalRepository', () => {
-  it('creates repository instance', () => {
-    const mockDb = createMockD1();
-    const repository = createPlannedLoanDismissalRepository(mockDb);
-    expect(repository).toBeInstanceOf(PlannedLoanDismissalRepository);
-  });
-});

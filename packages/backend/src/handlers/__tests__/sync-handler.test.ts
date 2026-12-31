@@ -545,6 +545,34 @@ describe('processCharge', () => {
     expect(mockBookRepository.saveBook).not.toHaveBeenCalled();
   });
 
+  it('saves a corrected due date when nothing else changes', async () => {
+    const db = createMigratedDatabase();
+    try {
+      const repository = new BookRepository(createSqliteD1(db));
+      const charge = createMockCharge({ dueDate: '2025-01-15' });
+      const stored = createBookRecord(charge, mockKakaoResponse);
+      await repository.saveBook(OWNER_USER_ID, stored);
+
+      const dueDate = '2025-01-22';
+      await processCharge(
+        OWNER_USER_ID,
+        { ...charge, dueDate },
+        repository,
+        createMockKakaoClient(null),
+      );
+
+      expect(
+        await repository.findByChargeId(
+          OWNER_USER_ID,
+          'knue',
+          stored.charge_id,
+        ),
+      ).toMatchObject({ ...stored, due_date: dueDate });
+    } finally {
+      db.close();
+    }
+  });
+
   it('updates when due_date changes', async () => {
     const charge = createMockCharge({ dueDate: '2025-01-22' });
 
