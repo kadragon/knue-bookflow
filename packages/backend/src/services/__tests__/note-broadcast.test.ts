@@ -292,7 +292,7 @@ describe('broadcastDueSoonBooks', () => {
       ok: true,
       status: 200,
       statusText: 'OK',
-      json: async () => ({ result: { message_id: 100 } }),
+      json: async () => ({ ok: true, result: { message_id: 100 } }),
     });
 
     const dueSoonBook: BookRecord = {
@@ -334,7 +334,7 @@ describe('broadcastDueSoonBooks', () => {
       ok: true,
       status: 200,
       statusText: 'OK',
-      json: async () => ({ result: { message_id: 100 } }),
+      json: async () => ({ ok: true, result: { message_id: 100 } }),
     });
 
     const bookRepository = {
@@ -429,7 +429,7 @@ describe('broadcastDueSoonBooks', () => {
 
   describe('recipients', () => {
     const accepted = async (_url?: unknown, _init?: RequestInit) =>
-      Response.json({ result: { message_id: 1 } });
+      Response.json({ ok: true, result: { message_id: 1 } });
 
     // Each reader has one loan titled after their user id.
     const findDueSoonBooks = async (userId: number): Promise<BookRecord[]> => [
@@ -455,6 +455,25 @@ describe('broadcastDueSoonBooks', () => {
         const body = JSON.parse(init.body as string);
         return [body.chat_id, body.text.match(/loan\d+/)[0]];
       });
+
+    it('does not retry or record a receipt when Telegram rejects a message with an ID', async () => {
+      const db = createMigratedDatabase();
+      onTestFinished(() => db.close());
+      const fetchFn = vi
+        .fn(accepted)
+        .mockResolvedValueOnce(
+          Response.json({ ok: false, result: { message_id: 1 } }),
+        );
+
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB: createSqliteD1(db) },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow();
+      expect(fetchFn).toHaveBeenCalledTimes(1);
+      expect(db.prepare('SELECT * FROM cron_runs').all()).toEqual([]);
+    });
 
     it('still attempts every reader when D1 only allows reads', async () => {
       const db = createMigratedDatabase();

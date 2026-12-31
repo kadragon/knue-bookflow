@@ -105,34 +105,6 @@ describe('scheduled handler', () => {
     );
   });
 
-  it('should send a Telegram alert when scheduled sync fails', async () => {
-    const error = new Error('boom');
-    vi.mocked(syncBooksCore).mockRejectedValueOnce(error);
-
-    const mockFetch = vi
-      .fn()
-      .mockResolvedValue(new Response('ok', { status: 200 }));
-    globalThis.fetch = mockFetch as typeof fetch;
-
-    const mockEvent = {
-      cron: DAILY_CRON,
-      scheduledTime: Date.now(),
-    } as ScheduledEvent;
-
-    await worker.scheduled(mockEvent, mockEnv, mockCtx);
-
-    const pending = collectWaitUntilPromises();
-    await Promise.allSettled(pending);
-
-    expect(mockFetch).toHaveBeenCalled();
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('sendMessage'),
-      expect.objectContaining({
-        body: expect.stringContaining('Library sync failed'),
-      }),
-    );
-  });
-
   it('should log a scheduled sync summary when completed', async () => {
     consoleLogSpy.mockClear();
     const mockEvent = {
@@ -192,7 +164,7 @@ describe('scheduled handler', () => {
     // Runs the cron and returns the [status, detail] recorded for the phase.
     const runDueSoon = async (
       books: unknown[],
-      telegram: () => Response,
+      telegram: (init?: RequestInit) => Response,
       env: Partial<Env> = {},
     ) => {
       const recorded: unknown[][] = [];
@@ -215,9 +187,9 @@ describe('scheduled handler', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const fetchSpy = vi
         .spyOn(globalThis, 'fetch')
-        .mockImplementation(async (input) =>
+        .mockImplementation(async (input, init) =>
           String(input).startsWith('https://api.telegram.org/')
-            ? telegram()
+            ? telegram(init)
             : new Response('{}', { status: 500 }),
         );
 
@@ -236,7 +208,87 @@ describe('scheduled handler', () => {
       return [row?.[1], row?.[5]];
     };
 
-    const accepted = () => Response.json({ result: { message_id: 1 } });
+    const accepted = () =>
+      Response.json({ ok: true, result: { message_id: 1 } });
+
+    it.each([
+      ['success', accepted, false],
+      [
+        'HTTP failure',
+        () =>
+          Response.json(
+            { ok: true, result: { message_id: 1 } },
+            { status: 500 },
+          ),
+        true,
+      ],
+      [
+        'rejection',
+        () =>
+          Response.json({
+            ok: false,
+            description: 'private-chat-details',
+            result: { message_id: 1 },
+          }),
+        true,
+      ],
+      [
+        'missing flag',
+        () => Response.json({ result: { message_id: 1 } }),
+        true,
+      ],
+      ['missing result', () => Response.json({ ok: true }), true],
+      ['invalid JSON', () => new Response('private-chat-details'), true],
+      [
+        'timeout',
+        () => {
+          throw new Error('test-token test-chat-id private-chat-details');
+        },
+        true,
+      ],
+    ])(
+      'handles sync alert %s once and continues to reminders',
+      async (_name, response, failed) => {
+        vi.mocked(syncBooksCore)
+          .mockClear()
+          .mockRejectedValueOnce(new Error('sync'));
+        const telegram = vi
+          .fn((_init?: RequestInit) => accepted())
+          .mockImplementationOnce(response);
+        const errors = vi.spyOn(console, 'error').mockClear();
+        consoleLogSpy.mockClear();
+        consoleWarnSpy.mockClear();
+
+        expect(await runDueSoon([dueBook], telegram)).toEqual([
+          'success',
+          'sent due-soon message',
+        ]);
+        expect(telegram).toHaveBeenCalledTimes(2);
+        expect(JSON.parse(String(telegram.mock.calls[0][0]?.body))).toEqual({
+          chat_id: 'test-chat-id',
+          text: '[ScheduledSync] Library sync failed',
+          disable_web_page_preview: true,
+        });
+        expect(syncBooksCore).toHaveBeenCalledTimes(1);
+        expect(
+          consoleLogSpy.mock.calls.filter(([line]: unknown[]) =>
+            String(line).includes('Starting scheduled renewal'),
+          ),
+        ).toHaveLength(1);
+        expect(
+          errors.mock.calls.filter(([line]) =>
+            String(line).includes('[ScheduledSync] Telegram alert failed'),
+          ),
+        ).toHaveLength(failed ? 1 : 0);
+        expect(
+          JSON.stringify([
+            errors.mock.calls,
+            consoleLogSpy.mock.calls,
+            consoleWarnSpy.mock.calls,
+          ]),
+        ).not.toMatch(/test-token|test-chat-id|private-chat-details|Due book/);
+      },
+    );
 
     it.each([
       [
@@ -246,6 +298,18 @@ describe('scheduled handler', () => {
             { ok: false, description: 'private-chat-details' },
             { status: 400 },
           ),
+      ],
+      [
+        'a rejection with an ID',
+        () => Response.json({ ok: false, result: { message_id: 1 } }),
+      ],
+      [
+        'a string ID',
+        () => Response.json({ ok: true, result: { message_id: '1' } }),
+      ],
+      [
+        'a zero ID',
+        () => Response.json({ ok: true, result: { message_id: 0 } }),
       ],
       ['a response without a message id', () => Response.json({ ok: true })],
       ['a response that is not JSON', () => new Response('<html>')],

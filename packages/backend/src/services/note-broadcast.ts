@@ -4,6 +4,7 @@
  */
 
 import type { Library } from '@knue-bookflow/shared';
+import { z } from 'zod';
 import type { BookRecord, Env } from '../types';
 import {
   DAY_MS,
@@ -86,11 +87,17 @@ function dueSoonMessages(books: BookRecord[], warnings: string[]): string[] {
   ];
 }
 
-async function sendTelegramMessage(
+const telegramAcknowledgement = z.object({
+  ok: z.literal(true),
+  result: z.object({ message_id: z.number().int().positive() }),
+});
+
+export async function sendTelegramMessage(
   token: string,
   chatId: string | number,
   text: string,
   fetchFn: typeof fetch,
+  parseMode?: 'MarkdownV2',
 ): Promise<void> {
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
 
@@ -103,7 +110,7 @@ async function sendTelegramMessage(
     body: JSON.stringify({
       chat_id: chatId,
       text,
-      parse_mode: 'MarkdownV2',
+      parse_mode: parseMode,
       disable_web_page_preview: true,
     }),
   });
@@ -112,11 +119,9 @@ async function sendTelegramMessage(
     throw new Error(`Telegram send failed: ${response.status}`);
   }
 
-  const data = await response
-    .json<{ result?: { message_id?: number } } | null>()
-    .catch(() => null);
-  if (!data?.result?.message_id) {
-    throw new Error('Telegram response missing result.message_id');
+  const data = await response.json().catch(() => null);
+  if (!telegramAcknowledgement.safeParse(data).success) {
+    throw new Error('Telegram delivery not confirmed');
   }
 }
 
@@ -221,6 +226,7 @@ export async function broadcastDueSoonBooks(
             chatId,
             text,
             fetchFn,
+            'MarkdownV2',
           );
         } catch (error) {
           complete = false;
