@@ -42,6 +42,13 @@ function mockDocsOnce(documents: unknown[], pageable = documents.length) {
 }
 
 describe('parseKakaoIsbn', () => {
+  it('prefers the explicit ISBN-13 when it disagrees with the ISBN-10', () => {
+    expect(parseKakaoIsbn('0132350882 9788966262472')).toEqual({
+      isbn: '0132350882',
+      isbn13: '9788966262472',
+    });
+  });
+
   it('derives the ISBN-13 when only an ISBN-10 is present', () => {
     expect(parseKakaoIsbn('8966262473')).toEqual({
       isbn: '8966262473',
