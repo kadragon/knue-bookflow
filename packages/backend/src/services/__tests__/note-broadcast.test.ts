@@ -3,9 +3,22 @@
  * (Note broadcast tests moved to note-selection.test.ts)
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
+import {
+  createMigratedDatabase,
+  createSqliteD1,
+} from '../../__tests__/helpers/sqlite-d1';
 import type { BookRecord, Env } from '../../types';
 import { OWNER_USER_ID } from '../../utils/constants';
+import { createCronRunRepository } from '../cron-run-repository';
 import { broadcastDueSoonBooks, formatDueSoonMessage } from '../note-broadcast';
 
 describe('formatDueSoonMessage', () => {
@@ -246,12 +259,22 @@ describe('broadcastDueSoonBooks', () => {
       lastSyncResult: 'success',
     }),
   ) => {
-    const prepare = vi.fn(() => ({
-      bind: (userId: number, library: string) => ({
-        first: async () => account(userId, library),
-      }),
-      all: async () => ({ results: [...results] }),
-    }));
+    const prepare = vi.fn((sql: string) => {
+      if (sql.includes('cron_runs')) {
+        return {
+          bind: () => ({
+            all: async () => ({ results: [] }),
+            run: async () => ({ success: true }),
+          }),
+        };
+      }
+      return {
+        bind: (userId: number, library: string) => ({
+          first: async () => account(userId, library),
+        }),
+        all: async () => ({ results: [...results] }),
+      };
+    });
     return { prepare } as unknown as D1Database;
   };
 
@@ -433,6 +456,92 @@ describe('broadcastDueSoonBooks', () => {
         return [body.chat_id, body.text.match(/loan\d+/)[0]];
       });
 
+    it('still attempts every reader when D1 only allows reads', async () => {
+      const db = createMigratedDatabase();
+      onTestFinished(() => db.close());
+      db.exec(`
+        INSERT INTO users (id, email) VALUES (2, 'two@example.com');
+        INSERT INTO telegram_links (user_id, chat_id) VALUES (2, 20);
+        PRAGMA query_only = ON;
+      `);
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB: createSqliteD1(db) },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow(/readonly/);
+      expect(deliveries(fetchFn)).toEqual([
+        ['chat', 'loan1'],
+        [20, 'loan2'],
+      ]);
+    });
+
+    it('does not risk duplicates when delivery history cannot be read', async () => {
+      const DB = linksDb([]);
+      const prepare = DB.prepare;
+      DB.prepare = (sql) => {
+        if (sql.includes('SELECT') && sql.includes('cron_runs'))
+          throw new Error('history unavailable');
+        return prepare(sql);
+      };
+      const fetchFn = vi.fn(accepted);
+      await expect(
+        broadcastDueSoonBooks(
+          { ...baseEnv, DB },
+          { fetchFn, bookRepository: { findDueSoonBooks } },
+        ),
+      ).rejects.toThrow('history unavailable');
+      expect(fetchFn).not.toHaveBeenCalled();
+    });
+
+    it('retries only failed readers until the next KST day without exposing delivery history', async () => {
+      const db = createMigratedDatabase();
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(new Date('2025-01-15T14:59:59Z'));
+        db.exec(`
+          INSERT INTO users (id, email) VALUES (2, 'two@example.com'), (3, 'three@example.com');
+          INSERT INTO telegram_links (user_id, chat_id) VALUES (2, 20), (3, 30);
+        `);
+        const DB = createSqliteD1(db);
+        const fetchFn = vi
+          .fn(accepted)
+          .mockImplementationOnce(accepted)
+          .mockResolvedValueOnce(new Response(null, { status: 503 }));
+        const run = () =>
+          broadcastDueSoonBooks(
+            { ...baseEnv, DB },
+            { fetchFn, bookRepository: { findDueSoonBooks } },
+          );
+        const everyone = [
+          ['chat', 'loan1'],
+          [20, 'loan2'],
+          [30, 'loan3'],
+        ];
+
+        await expect(run()).rejects.toThrow('Telegram send failed: 503');
+        expect(deliveries(fetchFn)).toEqual(everyone);
+        fetchFn.mockClear();
+        expect(await run()).toBe('sent');
+        expect(deliveries(fetchFn)).toEqual([[20, 'loan2']]);
+        fetchFn.mockClear();
+        expect(await run()).toBe('already_sent');
+        expect(fetchFn).not.toHaveBeenCalled();
+
+        const cron = createCronRunRepository(DB);
+        expect(await cron.findRecent(10)).toEqual([]);
+        expect(await cron.findLatestPerPhase()).toEqual([]);
+
+        vi.setSystemTime(new Date('2025-01-15T15:00:00Z'));
+        await run();
+        expect(deliveries(fetchFn)).toEqual(everyone);
+      } finally {
+        vi.useRealTimers();
+        db.close();
+      }
+    });
+
     it.each([
       ['disconnected', null, '연결 해제'],
       ['suspended', 'failure', '로그인 확인 필요'],
@@ -521,7 +630,9 @@ describe('broadcastDueSoonBooks', () => {
             title: `Volume ${index + 1}: A comparative study of teaching and learning in elementary and secondary schools across the Asia-Pacific region`,
           }),
         );
-        const DB = linksDb([], () => null);
+        const db = createMigratedDatabase();
+        onTestFinished(() => db.close());
+        const DB = createSqliteD1(db);
         const parts: string[] = [];
         const fetchFn = vi.fn(async (_url: unknown, init?: RequestInit) => {
           const { text } = JSON.parse(String(init?.body));
@@ -533,13 +644,17 @@ describe('broadcastDueSoonBooks', () => {
           return accepted();
         });
 
-        const result = broadcastDueSoonBooks(
-          { ...baseEnv, DB },
-          { fetchFn, bookRepository: { findDueSoonBooks: async () => loans } },
-        );
+        const run = () =>
+          broadcastDueSoonBooks(
+            { ...baseEnv, DB },
+            {
+              fetchFn,
+              bookRepository: { findDueSoonBooks: async () => loans },
+            },
+          );
         if (rejectFirst)
-          await expect(result).rejects.toThrow('Telegram send failed: 503');
-        else expect(await result).toBe('sent');
+          await expect(run()).rejects.toThrow('Telegram send failed: 503');
+        else expect(await run()).toBe('sent');
         expect(parts.length).toBeGreaterThan(1);
         for (const text of parts) {
           expect(text.startsWith('📅 반납 예정 도서')).toBe(true);
@@ -551,6 +666,12 @@ describe('broadcastDueSoonBooks', () => {
             text.split('\n').filter((line) => line.startsWith('• ')),
           ),
         ).toEqual(formatDueSoonMessage(loans).split('\n').slice(2));
+        if (rejectFirst) {
+          const rejected = parts[0];
+          const attempts = parts.length;
+          expect(await run()).toBe('sent');
+          expect(parts.slice(attempts)).toContain(rejected);
+        }
       },
     );
 
@@ -582,10 +703,14 @@ describe('broadcastDueSoonBooks', () => {
         );
         expect(outcome).toBe('sent');
         expect(deliveries(fetchFn)).toEqual([[20, 'loan2']]);
-        expect(DB.prepare).toHaveBeenCalledTimes(2);
-        expect(DB.prepare).toHaveBeenCalledWith(
+        const reads = vi
+          .mocked(DB.prepare)
+          .mock.calls.map(([sql]) => sql)
+          .filter((sql) => !sql.includes('cron_runs'));
+        expect(reads).toEqual([
+          expect.stringContaining('FROM telegram_links'),
           expect.stringContaining('FROM library_accounts'),
-        );
+        ]);
       },
     );
 

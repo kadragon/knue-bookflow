@@ -171,7 +171,7 @@ describe('personal due reminders', () => {
     vi.useRealTimers();
   });
 
-  async function daily(failFirst = false) {
+  async function daily(failFirst = false, expectedCount = 2) {
     const sent: { chat_id: string | number; text: string }[] = [];
     const waitUntil = vi.mocked(ctx.waitUntil).mockClear();
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
@@ -185,13 +185,14 @@ describe('personal due reminders', () => {
       ctx,
     );
     await Promise.all(waitUntil.mock.calls.map(([work]) => work));
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(expectedCount);
     return Object.fromEntries(sent.map(({ chat_id, text }) => [chat_id, text]));
   }
 
   it('keeps one owner destination through Start and isolates both libraries', async () => {
     const links = createTelegramLinkRepository(env.DB);
     await links.issue(OWNER_ID, 'pending');
+    db.exec('SAVEPOINT before_delivery');
     const pending = await daily();
     expect(pending).toEqual({
       chat: expect.stringContaining('Owner Book'),
@@ -205,8 +206,20 @@ describe('personal due reminders', () => {
     expect(pending['202'].match(/연장 가능/g)).toHaveLength(1);
 
     await links.consume('pending', 101);
+    expect(await daily(false, 0)).toEqual({});
+    expect(
+      scalar(
+        "SELECT detail FROM cron_runs WHERE phase = 'due_soon_broadcast' ORDER BY id DESC LIMIT 1",
+      ),
+    ).toBe('due-soon message already sent today');
+
+    // Compare each destination against the same loans before any delivery.
+    db.exec('ROLLBACK TO before_delivery');
+    await links.consume('pending', 101);
+    db.exec('SAVEPOINT linked');
     const linked = { '101': pending.chat, '202': pending['202'] };
     expect(await daily()).toEqual(linked);
+    db.exec('ROLLBACK TO linked');
     env.TELEGRAM_CHAT_ID = '';
     expect(await daily()).toEqual(linked);
   });
