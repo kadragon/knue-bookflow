@@ -177,7 +177,7 @@ describe('personal due reminders', () => {
     vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
       sent.push(JSON.parse(String(init.body)));
       if (failFirst && sent.length === 1) throw new Error('private failure');
-      return Response.json({ result: { message_id: 10 } });
+      return Response.json({ ok: true, result: { message_id: 10 } });
     });
     await worker.scheduled(
       { cron: DAILY_CRON, scheduledTime: Date.now() } as ScheduledEvent,

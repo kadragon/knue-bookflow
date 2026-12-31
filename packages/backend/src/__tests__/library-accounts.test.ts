@@ -620,7 +620,7 @@ describe('personal KNUE jobs', () => {
       if (url.endsWith('/sendMessage')) {
         notifications.push(String(init.body));
         events.push('reminder');
-        return Response.json({ result: { message_id: 1 } });
+        return Response.json({ ok: true, result: { message_id: 1 } });
       }
       const headers = new Headers(init.headers);
       const token = headers.get('pyxis-auth-token');

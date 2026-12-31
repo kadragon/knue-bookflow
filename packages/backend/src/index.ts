@@ -65,6 +65,7 @@ import {
   LibraryApiError,
   logRenewalResults,
   type RenewalConfig,
+  sendTelegramMessage,
 } from './services';
 import { createLibraryJob, InactiveLibraryJob } from './services/library-job';
 import {
@@ -550,25 +551,13 @@ async function sendScheduledSyncAlert(env: Env): Promise<void> {
     return;
   }
 
-  const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(5000),
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: env.TELEGRAM_CHAT_ID,
-        text: '[ScheduledSync] Library sync failed',
-        disable_web_page_preview: true,
-      }),
-    });
-
-    if (!response.ok) {
-      console.error(
-        `[ScheduledSync] Telegram alert failed: ${response.status}`,
-      );
-    }
+    await sendTelegramMessage(
+      env.TELEGRAM_BOT_TOKEN,
+      env.TELEGRAM_CHAT_ID,
+      '[ScheduledSync] Library sync failed',
+      fetch,
+    );
   } catch {
     console.error('[ScheduledSync] Telegram alert failed');
   }
